@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { DriverStatus, Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type DriversPageProps = {
   searchParams: Promise<{
@@ -215,21 +216,22 @@ function getNotice(searchParams: {
 export default async function DriversPage({
   searchParams,
 }: DriversPageProps) {
-  const session = await auth();
-  const sessionUser = session?.user;
-
-  if (
-    !sessionUser?.id ||
-    !sessionUser.organizationId ||
-    !sessionUser.role ||
-    !ALLOWED_ROLES.includes(
-      sessionUser.role as (typeof ALLOWED_ROLES)[number],
-    )
-  ) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
     redirect("/login");
   }
 
-  const organizationId = sessionUser.organizationId;
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW)
+  ) {
+    redirect("/transport");
+  }
+
+  const organizationId = authContext.organizationId;
+  const canCreate =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE);
   const params = await searchParams;
   const notice = getNotice(params);
 
@@ -433,12 +435,14 @@ export default async function DriversPage({
           </p>
         </div>
 
-        <Link
-          href="/transport/drivers/new"
-          className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-        >
-          + Add driver
-        </Link>
+        {canCreate && (
+          <Link
+            href="/transport/drivers/new"
+            className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+          >
+            + Add driver
+          </Link>
+        )}
       </div>
 
       {/* Notice Banner */}

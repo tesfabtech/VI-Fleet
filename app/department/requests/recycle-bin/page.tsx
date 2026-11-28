@@ -2,16 +2,11 @@ import Link from "next/link";
 import type { Prisma, TransportationRequestStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  canHardDeleteTransportationRequest,
   decodeSpecialRequirements,
   formatAddisDateTime,
   requireDepartmentUserContext,
 } from "@/lib/department-auth";
-import {
-  EmptyRecycleBinButton,
-  PermanentDeleteButton,
-  RestoreRequestButton,
-} from "../request-form";
+import { RestoreRequestButton } from "../request-form";
 
 const STATUSES: TransportationRequestStatus[] = [
   "PENDING",
@@ -34,7 +29,6 @@ type PageProps = {
     q?: string;
     status?: string;
     trashed?: string;
-    deleted?: string;
   }>;
 };
 
@@ -82,10 +76,6 @@ export default async function DepartmentRecycleBinPage({
     },
   });
 
-  const hardDeletableCount = trashedRequests.filter((r) =>
-    canHardDeleteTransportationRequest(r.trip?.status, r.deletedAt),
-  ).length;
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
@@ -100,11 +90,9 @@ export default async function DepartmentRecycleBinPage({
             Recycle Bin — Deleted Requests
           </h1>
           <p className="mt-1 text-sm text-slate-600">
-            Restore soft-deleted transportation requests back to your active list or permanently remove them.
+            Restore soft-deleted transportation requests back to your active list.
           </p>
         </div>
-
-        <EmptyRecycleBinButton count={hardDeletableCount} />
       </div>
 
       {params.trashed === "1" && (
@@ -112,16 +100,7 @@ export default async function DepartmentRecycleBinPage({
           role="status"
           className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900"
         >
-          Request moved to the Recycle Bin. You can restore it or delete it permanently below.
-        </div>
-      )}
-
-      {params.deleted === "1" && (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-900"
-        >
-          Transportation request permanently deleted from the database.
+          Request moved to the Recycle Bin. You can restore it back to your active list below.
         </div>
       )}
 
@@ -145,10 +124,10 @@ export default async function DepartmentRecycleBinPage({
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs">
           <p className="text-xs font-semibold text-slate-500 uppercase">
-            Eligible for Permanent Delete
+            Data Retention
           </p>
-          <p className="mt-1 text-2xl font-bold text-rose-600">
-            {hardDeletableCount}
+          <p className="mt-1 text-sm font-semibold text-slate-700">
+            Archived for Audit History
           </p>
         </div>
       </div>
@@ -214,7 +193,7 @@ export default async function DepartmentRecycleBinPage({
               Your Recycle Bin is empty.
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Requests that you delete from your active list will appear here so you can restore or permanently remove them.
+              Requests that you delete from your active list will appear here so you can restore them back to your active requests.
             </p>
           </div>
         ) : (
@@ -232,10 +211,6 @@ export default async function DepartmentRecycleBinPage({
               <tbody className="divide-y divide-slate-100">
                 {trashedRequests.map((req) => {
                   const meta = decodeSpecialRequirements(req.specialRequirements);
-                  const allowHardDelete = canHardDeleteTransportationRequest(
-                    req.trip?.status,
-                    req.deletedAt,
-                  );
 
                   return (
                     <tr key={req.id} className="hover:bg-slate-50">
@@ -289,16 +264,12 @@ export default async function DepartmentRecycleBinPage({
                             View
                           </Link>
                           <RestoreRequestButton requestId={req.id} compact />
-                          {allowHardDelete ? (
-                            <PermanentDeleteButton requestId={req.id} />
-                          ) : (
-                            <span
-                              title="Completed trip records are retained for audit history"
-                              className="text-[11px] text-slate-400"
-                            >
-                              Audit-locked
-                            </span>
-                          )}
+                          <span
+                            title="Transportation requests remain archived for organizational audit history"
+                            className="text-[11px] text-slate-400"
+                          >
+                            Archived
+                          </span>
                         </div>
                       </td>
                     </tr>

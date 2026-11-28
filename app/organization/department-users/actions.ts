@@ -11,7 +11,7 @@ import {
   sendEmailVerificationEmail,
 } from "@/lib/gmail-email";
 import { prisma } from "@/lib/prisma";
-import { createPendingRoleAssignment } from "@/lib/rbac";
+import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const BASE_PATH = "/organization/department-users";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -33,27 +33,31 @@ function done(path: string, param: "message" | "error", code: string): never {
 }
 
 async function requireAdmin(path = BASE_PATH) {
-  const session = await auth();
-  const { id, role, organizationId } = session?.user ?? {};
-  if (!id) redirect("/login");
-  if (!organizationId || !ALLOWED_ROLES.includes(role as (typeof ALLOWED_ROLES)[number])) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext?.userId) redirect("/login");
+  if (
+    !authContext.organizationId ||
+    (!authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE))
+  ) {
     done(path, "error", "unauthorized");
   }
 
-  const admin = await prisma.user.findFirst({
+  const organization = await prisma.organization.findFirst({
     where: {
-      id,
-      organizationId,
-      role: { in: [...ALLOWED_ROLES] },
+      id: authContext.organizationId,
       status: "ACTIVE",
       deletedAt: null,
-      organization: { status: "ACTIVE", deletedAt: null },
     },
-    select: { id: true, organizationId: true, organization: { select: { name: true } } },
+    select: { name: true },
   });
 
-  if (!admin?.organizationId || !admin.organization) done(path, "error", "inactive");
-  return { userId: admin.id, organizationId: admin.organizationId, orgName: admin.organization.name };
+  if (!organization) done(path, "error", "inactive");
+  return {
+    userId: authContext.userId,
+    organizationId: authContext.organizationId,
+    orgName: organization.name,
+  };
 }
 
 export async function markDepartmentUserApplicationUnderReview(fd: FormData) {

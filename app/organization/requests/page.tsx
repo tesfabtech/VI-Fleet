@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import type { Prisma, TransportationRequestStatus } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -46,30 +47,18 @@ export default async function OrganizationRequestsReviewPage({
 }: PageProps) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role)) notFound();
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    include: {
-      organization: {
-        select: { id: true, name: true, status: true, deletedAt: true },
-      },
-    },
-  });
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) notFound();
 
   if (
-    !user ||
-    user.deletedAt !== null ||
-    user.status !== "ACTIVE" ||
-    !user.organizationId ||
-    !user.organization ||
-    user.organization.deletedAt !== null ||
-    user.organization.status !== "ACTIVE"
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.REQUESTS_VIEW)
   ) {
     notFound();
   }
 
-  const organizationId = user.organizationId;
+  const organizationId = authContext.organizationId;
   const params = await searchParams;
 
   // Strict server-side query param validation
@@ -230,7 +219,7 @@ export default async function OrganizationRequestsReviewPage({
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <p className="text-xs font-semibold tracking-wider text-blue-600 uppercase">
-            {user.organization.name} • Request Governance
+            {authContext.organizationName} • Request Governance
           </p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900">
             Transportation Request Review & Approval

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatVehicleLabel } from "@/lib/drivers/preferred-vehicle";
 import {
   decodeSpecialRequirements,
@@ -32,13 +33,20 @@ export default async function ScheduleApprovedRequestPage({
 }: PageProps) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role)) notFound();
+
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) notFound();
+
+  const hasAccess =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH);
+
+  if (!hasAccess) notFound();
 
   const { requestId } = await params;
   if (!isUuid(requestId)) notFound();
 
-  const organizationId = session.user.organizationId;
-  if (!organizationId) notFound();
+  const organizationId = authContext.organizationId;
 
   const request = await prisma.transportationRequest.findFirst({
     where: {

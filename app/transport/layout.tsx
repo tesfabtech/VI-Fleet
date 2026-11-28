@@ -1,17 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
-
-const navigation = [
-  { label: "Overview", href: "/transport" },
-  { label: "Approvals Inbox", href: "/approvals" },
-  { label: "Trips", href: "/transport/trips" },
-  { label: "Vehicles", href: "/transport/vehicles" },
-  { label: "Drivers", href: "/transport/drivers" },
-  { label: "Maintenance", href: "/transport/maintenance" },
-  { label: "Fuel Records" },
-  { label: "Reports" },
-];
 
 export default async function TransportLayout({
   children,
@@ -22,27 +12,70 @@ export default async function TransportLayout({
     redirect("/login");
   }
 
-  const allowedRoles = [
-    "SYSTEM_ADMINISTRATOR",
-    "TRANSPORT_MANAGER",
-    "VICE_TRANSPORT_MANAGER",
-  ];
-
-  if (!allowedRoles.includes(session.user.role)) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext) {
     notFound();
   }
+
+  const hasTransportAccess =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH) ||
+    authContext.hasPermission(PERMISSIONS.VEHICLES_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE);
+
+  if (!hasTransportAccess) {
+    notFound();
+  }
+
+  const canViewTrips =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH);
+  const canViewVehicles =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.VEHICLES_VIEW);
+  const canViewDrivers =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW);
+  const canViewMaintenance =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW);
+  const canViewFuel =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE);
+
+  const navigation = [
+    { label: "Overview", href: "/transport" },
+    { label: "Approvals Inbox", href: "/approvals" },
+    ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
+    ...(canViewVehicles
+      ? [{ label: "Vehicles", href: "/transport/vehicles" }]
+      : []),
+    ...(canViewDrivers
+      ? [{ label: "Drivers", href: "/transport/drivers" }]
+      : []),
+    ...(canViewMaintenance
+      ? [{ label: "Maintenance", href: "/transport/maintenance" }]
+      : []),
+    ...(canViewFuel ? [{ label: "Fuel Records" }] : []),
+    { label: "Reports" },
+  ];
+
+  const roleLabel = authContext.isSystemAdministrator
+    ? "System Administrator"
+    : authContext.assignments[0]?.roleName ||
+    (authContext.legacyRole === "VICE_TRANSPORT_MANAGER"
+      ? "Vice Transport Manager"
+      : "Transport Manager");
 
   return (
     <ManagementDashboardShell
       brand="Transport"
-      roleLabel={
-        session.user.role === "VICE_TRANSPORT_MANAGER"
-          ? "Vice Transport Manager"
-          : session.user.role === "SYSTEM_ADMINISTRATOR"
-            ? "System Administrator"
-            : "Transport Manager"
-      }
-      userName={session.user.name?.trim() || "User"}
+      roleLabel={roleLabel}
+      userName={authContext.userName || session.user.name?.trim() || "User"}
       navigation={navigation}
       homeHref="/transport"
     >

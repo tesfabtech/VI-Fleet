@@ -7,7 +7,7 @@ import {
   getAppUrl,
   sendTransportManagerInvitationEmail,
 } from "@/lib/gmail-email";
-import { createPendingRoleAssignment } from "@/lib/rbac";
+import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
@@ -29,22 +29,20 @@ function hashToken(token: string): string {
 }
 
 export async function createDriver(formData: FormData): Promise<void> {
-  const session = await auth();
-  const sessionUser = session?.user;
-
-  if (
-    !sessionUser?.id ||
-    !sessionUser.organizationId ||
-    !sessionUser.role ||
-    !ALLOWED_ROLES.includes(
-      sessionUser.role as (typeof ALLOWED_ROLES)[number],
-    )
-  ) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
     redirect("/login");
   }
 
-  const organizationId = sessionUser.organizationId;
-  const createdById = sessionUser.id;
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE)
+  ) {
+    redirect("/transport/drivers?error=forbidden");
+  }
+
+  const organizationId = authContext.organizationId;
+  const createdById = authContext.userId;
 
   const firstName = normalizeText(formData.get("firstName"));
   const middleName = normalizeText(formData.get("middleName"));

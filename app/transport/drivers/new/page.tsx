@@ -1,7 +1,20 @@
 import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { createDriver } from "../actions";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
-export default function NewDriverPage() {
+export default async function NewDriverPage() {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    redirect("/login");
+  }
+
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE)
+  ) {
+    notFound();
+  }
   return (
     <div className="mx-auto w-full max-w-3xl space-y-6">
       <div className="flex items-center gap-3">

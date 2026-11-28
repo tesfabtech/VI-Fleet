@@ -53,6 +53,7 @@ export interface AuthContext {
   organizationId: string;
   organizationName: string;
   driver?: AuthenticatedDriverProfile | null;
+  permissions?: ReadonlySet<string> | Set<string>;
 }
 
 export class ServiceError extends Error {

@@ -11,7 +11,7 @@ import {
   sendTransportManagerInvitationEmail,
 } from "@/lib/gmail-email";
 import { prisma } from "@/lib/prisma";
-import { createPendingRoleAssignment } from "@/lib/rbac";
+import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const BASE_PATH = "/transport/drivers";
 const UUID_RE =
@@ -50,24 +50,25 @@ function respond(
   redirect(`${path}?${param}=${encodeURIComponent(code)}`);
 }
 
-async function requireTransportManager(path: string = BASE_PATH) {
-  const session = await auth();
-  const sessionUser = session?.user;
+async function requireTransportManager(
+  path: string = BASE_PATH,
+  requiredPermission: string = PERMISSIONS.DRIVERS_UPDATE,
+) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    redirect("/login");
+  }
 
   if (
-    !sessionUser?.id ||
-    !sessionUser.organizationId ||
-    !sessionUser.role ||
-    !ALLOWED_ROLES.includes(
-      sessionUser.role as (typeof ALLOWED_ROLES)[number],
-    )
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(requiredPermission)
   ) {
-    redirect("/login");
+    respond(path, "error", "forbidden");
   }
 
   const organization = await prisma.organization.findFirst({
     where: {
-      id: sessionUser.organizationId,
+      id: authContext.organizationId,
       status: "ACTIVE",
       deletedAt: null,
     },
@@ -82,9 +83,10 @@ async function requireTransportManager(path: string = BASE_PATH) {
   }
 
   return {
-    managerId: sessionUser.id,
-    organizationId: sessionUser.organizationId,
+    managerId: authContext.userId,
+    organizationId: authContext.organizationId,
     orgName: organization.name,
+    authContext,
   };
 }
 

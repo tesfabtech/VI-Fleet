@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { updateDriverProfile } from "../../management-actions";
 
 type EditDriverPageProps = {
@@ -36,18 +37,16 @@ export default async function EditDriverPage({
   params,
   searchParams,
 }: EditDriverPageProps) {
-  const session = await auth();
-  const sessionUser = session?.user;
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    redirect("/login");
+  }
 
   if (
-    !sessionUser?.id ||
-    !sessionUser.organizationId ||
-    !sessionUser.role ||
-    !ALLOWED_ROLES.includes(
-      sessionUser.role as (typeof ALLOWED_ROLES)[number],
-    )
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE)
   ) {
-    redirect("/login");
+    notFound();
   }
 
   const { id } = await params;
@@ -56,7 +55,7 @@ export default async function EditDriverPage({
   }
 
   const query = await searchParams;
-  const organizationId = sessionUser.organizationId;
+  const organizationId = authContext.organizationId;
 
   const [driver, activeVehicles] = await Promise.all([
     prisma.driver.findFirst({

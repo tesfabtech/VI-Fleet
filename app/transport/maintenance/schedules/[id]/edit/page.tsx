@@ -5,6 +5,7 @@ import MaintenanceContextPanel from "@/components/maintenance/maintenance-contex
 import MaintenanceScheduleForm from "@/components/maintenance/schedule-form";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 
 export default async function EditMaintenanceSchedulePage({
   params,
@@ -18,6 +19,10 @@ export default async function EditMaintenanceSchedulePage({
   const isSystemAdministrator =
     access.status === "select-organization" ||
     access.context.isSystemAdministrator;
+
+  if (!isSystemAdministrator) {
+    await requirePermission(PERMISSIONS.MAINTENANCE_UPDATE);
+  }
 
   if (access.status === "select-organization") {
     return (

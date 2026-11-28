@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   encodeSpecialRequirements,
@@ -61,56 +62,37 @@ function revalidateTripPaths(tripId?: string, requestId?: string) {
   }
 }
 
-async function requireTransportManagerContext() {
-  const session = await auth();
-  if (!session?.user?.id) {
+async function requireTransportManagerContext(
+  requiredPermission: string = PERMISSIONS.TRIPS_DISPATCH,
+) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext?.userId) {
     return {
       ok: false as const,
       error: "Your session has expired. Please sign in again.",
     };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    include: {
-      organization: {
-        select: { id: true, name: true, status: true, deletedAt: true },
-      },
-    },
-  });
-
   if (
-    !user ||
-    user.deletedAt !== null ||
-    user.status !== "ACTIVE" ||
-    !TRANSPORT_MANAGERS.includes(user.role) ||
-    !user.organizationId ||
-    !user.organization ||
-    user.organization.deletedAt !== null ||
-    user.organization.status !== "ACTIVE"
+    !authContext.organizationId ||
+    (!authContext.isSystemAdministrator &&
+      !authContext.hasPermission(requiredPermission))
   ) {
     return {
       ok: false as const,
-      error: "Only authorized Transport Managers can schedule or reassign trips.",
+      error:
+        "Only authorized Transport Managers can schedule or reassign trips.",
     };
   }
-
-  const actorName =
-    [user.firstName, user.middleName, user.lastName]
-      .filter(Boolean)
-      .join(" ")
-      .trim() ||
-    user.email ||
-    "Transport Manager";
 
   return {
     ok: true as const,
     ctx: {
-      userId: user.id,
-      userRole: user.role,
-      actorName,
-      organizationId: user.organizationId,
-      organizationName: user.organization.name,
+      userId: authContext.userId,
+      userRole: authContext.legacyRole,
+      actorName: authContext.userName,
+      organizationId: authContext.organizationId,
+      organizationName: authContext.organizationName ?? "Organization",
     },
   };
 }
@@ -533,9 +515,16 @@ export async function updateTripLifecycleStatus(
 
       if (!trip) return { ok: false as const, error: "Trip not found." };
 
-      const isManager = TRANSPORT_MANAGERS.includes(user.role);
+      const authContext = await getAuthorizationContext();
+      const isManager =
+        authContext?.isSystemAdministrator ||
+        (authContext?.hasPermission(PERMISSIONS.TRIPS_DISPATCH) ?? false) ||
+        (authContext?.hasPermission(PERMISSIONS.TRIPS_CANCEL) ?? false) ||
+        TRANSPORT_MANAGERS.includes(user.role);
       const isAssignedDriver =
-        user.role === "DRIVER" && trip.driver.userId === user.id;
+        trip.driver.userId === user.id &&
+        ((authContext?.hasPermission(PERMISSIONS.TRIPS_EXECUTE) ?? false) ||
+          user.role === "DRIVER");
 
       if (!isManager && !isAssignedDriver) {
         return {

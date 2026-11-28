@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, requirePermission, PERMISSIONS } from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   encodeSpecialRequirements,
@@ -32,33 +33,18 @@ const TRANSPORT_ROLES = [
   "VICE_ORGANIZATION_ADMINISTRATOR",
 ];
 
-async function requireVerifiedOrgRole(allowedRoles: string[]) {
-  const session = await auth();
-  if (!session?.user?.id) {
+async function requireVerifiedOrgPermission(permissionCode: string) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
     return {
       ok: false as const,
       error: "Your session has expired. Please sign in again.",
     };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    include: {
-      organization: {
-        select: { id: true, name: true, status: true, deletedAt: true },
-      },
-    },
-  });
-
   if (
-    !user ||
-    user.deletedAt !== null ||
-    user.status !== "ACTIVE" ||
-    !allowedRoles.includes(user.role) ||
-    !user.organizationId ||
-    !user.organization ||
-    user.organization.deletedAt !== null ||
-    user.organization.status !== "ACTIVE"
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(permissionCode)
   ) {
     return {
       ok: false as const,
@@ -66,22 +52,14 @@ async function requireVerifiedOrgRole(allowedRoles: string[]) {
     };
   }
 
-  const actorName =
-    [user.firstName, user.middleName, user.lastName]
-      .filter(Boolean)
-      .join(" ")
-      .trim() ||
-    user.email ||
-    "Administrator";
-
   return {
     ok: true as const,
     ctx: {
-      userId: user.id,
-      userRole: user.role,
-      actorName,
-      organizationId: user.organizationId,
-      organizationName: user.organization.name,
+      userId: authContext.userId,
+      userRole: authContext.legacyRole,
+      actorName: authContext.userName,
+      organizationId: authContext.organizationId,
+      organizationName: authContext.organizationName ?? "Organization",
     },
   };
 }
@@ -107,7 +85,7 @@ export async function approveTransportationRequest(
   formData: FormData,
 ): Promise<ReviewActionState> {
   try {
-    const authRes = await requireVerifiedOrgRole(ORG_ADMIN_ROLES);
+    const authRes = await requireVerifiedOrgPermission(PERMISSIONS.REQUESTS_APPROVE);
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
@@ -266,7 +244,7 @@ export async function rejectTransportationRequest(
   formData: FormData,
 ): Promise<ReviewActionState> {
   try {
-    const authRes = await requireVerifiedOrgRole(ORG_ADMIN_ROLES);
+    const authRes = await requireVerifiedOrgPermission(PERMISSIONS.REQUESTS_REJECT);
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
@@ -401,7 +379,7 @@ export async function adminCancelApprovedRequest(
   formData: FormData,
 ): Promise<ReviewActionState> {
   try {
-    const authRes = await requireVerifiedOrgRole(ORG_ADMIN_ROLES);
+    const authRes = await requireVerifiedOrgPermission(PERMISSIONS.REQUESTS_CANCEL);
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
@@ -532,7 +510,7 @@ export async function flagUnfulfillableRequest(
   reason: string,
 ): Promise<ReviewActionState> {
   try {
-    const authRes = await requireVerifiedOrgRole(TRANSPORT_ROLES);
+    const authRes = await requireVerifiedOrgPermission(PERMISSIONS.TRIPS_DISPATCH);
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
