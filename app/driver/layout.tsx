@@ -1,6 +1,7 @@
 import { redirect, notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { DriverHeader } from "@/components/driver/driver-header";
 import { DriverBottomNav } from "@/components/driver/driver-bottom-nav";
 
@@ -11,15 +12,27 @@ export default async function DriverLayout({
 }) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  if (session.user.role !== "DRIVER") notFound();
 
-  const organizationId = session.user.organizationId;
-  if (!organizationId) notFound();
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    notFound();
+  }
+
+  const hasDriverAccess =
+    authContext.hasPermission(PERMISSIONS.TRIPS_EXECUTE) ||
+    authContext.assignments.some((a) => a.roleSlug === "driver") ||
+    authContext.legacyRole === "DRIVER";
+
+  if (!hasDriverAccess) {
+    notFound();
+  }
+
+  const organizationId = authContext.organizationId;
 
   const driver = await prisma.driver.findFirst({
     where: {
       organizationId,
-      userId: session.user.id,
+      userId: authContext.userId,
       deletedAt: null,
     },
     include: {
@@ -34,9 +47,12 @@ export default async function DriverLayout({
           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-700 font-bold text-xl">
             !
           </div>
-          <h1 className="text-lg font-bold text-slate-900">Driver Profile Not Linked</h1>
+          <h1 className="text-lg font-bold text-slate-900">
+            Driver Profile Not Linked
+          </h1>
           <p className="text-xs text-slate-600">
-            Your user account is not yet linked to an active driver profile in your organization. Please contact your Transport Manager.
+            Your user account is not yet linked to an active driver profile in
+            your organization. Please contact your Transport Manager.
           </p>
         </div>
       </div>

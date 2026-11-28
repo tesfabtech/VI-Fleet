@@ -4,7 +4,6 @@ import { prisma } from "@/lib/prisma";
 import {
   canCancelTransportationRequest,
   canEditTransportationRequest,
-  canHardDeleteTransportationRequest,
   canSoftDeleteTransportationRequest,
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -14,7 +13,6 @@ import {
 } from "@/lib/department-auth";
 import RequestForm, {
   CancelRequestCard,
-  PermanentDeleteButton,
   RestoreRequestButton,
   SoftDeleteButton,
 } from "../request-form";
@@ -121,8 +119,6 @@ export default async function DepartmentRequestDetailPage({
   const canSoftDelete =
     isOwner &&
     canSoftDeleteTransportationRequest(request.status, request.trip?.status, request.deletedAt);
-  const canHardDelete =
-    isOwner && canHardDeleteTransportationRequest(request.trip?.status, request.deletedAt);
   const isEditing = canEdit && query.edit === "1";
 
   const requesterName =
@@ -221,14 +217,11 @@ export default async function DepartmentRequestDetailPage({
               This request is in your Recycle Bin
             </h2>
             <p className="mt-1 text-xs text-rose-800">
-              Moved to Recycle Bin on {formatAddisDateTime(request.deletedAt)}. Restore it to return it to your active requests list, or delete it permanently.
+              Moved to Recycle Bin on {formatAddisDateTime(request.deletedAt)}. Restore it to return it to your active requests list.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <RestoreRequestButton requestId={request.id} />
-            {canHardDelete && (
-              <PermanentDeleteButton requestId={request.id} redirectAfter />
-            )}
           </div>
         </section>
       )}

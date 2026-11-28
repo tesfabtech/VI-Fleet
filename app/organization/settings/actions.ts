@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const SETTINGS_PATH = "/organization/settings";
 
@@ -32,27 +33,26 @@ function redirectWithSuccess(success: string): never {
 }
 
 async function getAuthorizedOrganizationAdmin() {
-  const session = await auth();
-
-  if (!session?.user?.id) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext?.userId) {
     redirect("/login");
   }
 
   if (
-    !session.user.role ||
-    !ALLOWED_ROLES.includes(
-      session.user.role as (typeof ALLOWED_ROLES)[number],
-    ) ||
-    !session.user.organizationId
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.ORG_UPDATE)
   ) {
     redirect("/dashboard");
   }
 
+  if (!authContext.organizationId) {
+    redirect("/login");
+  }
+
   const adminUser = await prisma.user.findFirst({
     where: {
-      id: session.user.id,
-      organizationId: session.user.organizationId,
-      role: { in: [...ALLOWED_ROLES] },
+      id: authContext.userId,
+      organizationId: authContext.organizationId,
       status: "ACTIVE",
       deletedAt: null,
       organization: {

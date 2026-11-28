@@ -2,9 +2,13 @@ import Link from "next/link";
 import { createVehicle } from "@/app/transport/vehicles/actions";
 import VehicleForm from "@/components/vehicles/vehicle-form";
 import { requireVehicleContext } from "@/lib/vehicles/access";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 
 export default async function NewVehiclePage() {
-  await requireVehicleContext();
+  const context = await requireVehicleContext();
+  if (!context.isSystemAdministrator) {
+    await requirePermission(PERMISSIONS.VEHICLES_CREATE);
+  }
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">

@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 export const VEHICLE_ORGANIZATION_COOKIE = "vi-fleet-vehicle-organization";
 
@@ -79,23 +80,21 @@ export async function resolveVehicleAccess(): Promise<VehicleAccess> {
     };
   }
 
-  if (
-    user.role !== "TRANSPORT_MANAGER" &&
-    user.role !== "VICE_TRANSPORT_MANAGER"
-  ) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
     return { status: "forbidden" };
   }
 
   if (
-    !user.organizationId ||
-    session.user.organizationId !== user.organizationId
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.VEHICLES_VIEW)
   ) {
     return { status: "forbidden" };
   }
 
   const organization = await prisma.organization.findFirst({
     where: {
-      id: user.organizationId,
+      id: authContext.organizationId,
       status: "ACTIVE",
       deletedAt: null,
     },
@@ -106,8 +105,8 @@ export async function resolveVehicleAccess(): Promise<VehicleAccess> {
   return {
     status: "ready",
     context: {
-      userId: user.id,
-      role: user.role,
+      userId: authContext.userId,
+      role: authContext.legacyRole,
       organizationId: organization.id,
       organizationName: organization.name,
       isSystemAdministrator: false,

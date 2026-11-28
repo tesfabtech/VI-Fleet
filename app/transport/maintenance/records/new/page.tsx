@@ -4,12 +4,17 @@ import MaintenanceRecordForm from "@/components/maintenance/maintenance-form";
 import { createMaintenanceRecord } from "@/app/transport/maintenance/actions";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 
 export default async function NewMaintenanceRecordPage() {
   const { access, organizations } = await getMaintenancePageState();
   const isSystemAdministrator =
     access.status === "select-organization" ||
     access.context.isSystemAdministrator;
+
+  if (!isSystemAdministrator) {
+    await requirePermission(PERMISSIONS.MAINTENANCE_CREATE);
+  }
 
   if (access.status === "select-organization") {
     return (

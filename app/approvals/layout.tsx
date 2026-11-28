@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext } from "@/lib/rbac";
+import { resolveUserDashboardPath } from "@/lib/dashboard";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function ApprovalsLayout({
@@ -15,56 +17,50 @@ export default async function ApprovalsLayout({
     redirect("/login");
   }
 
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    notFound();
+  }
+
   const user = await prisma.user.findFirst({
     where: {
-      id: session.user.id,
+      id: authContext.userId,
       status: "ACTIVE",
       deletedAt: null,
       organization: { deletedAt: null, status: "ACTIVE" },
     },
     select: {
-      id: true,
-      firstName: true,
-      middleName: true,
-      lastName: true,
-      role: true,
-      organizationId: true,
       department: { select: { name: true } },
     },
   });
 
-  if (!user || !user.organizationId) {
-    notFound();
-  }
+  const userName = authContext.userName || "User";
+  const homeHref = resolveUserDashboardPath(authContext);
 
-  const userName =
-    [user.firstName, user.middleName, user.lastName]
-      .filter(Boolean)
-      .join(" ")
-      .trim() || "User";
-
-  let homeHref = "/organization";
   let brand = "Approvals";
-  let roleLabel = "Approver";
+  let roleLabel = authContext.assignments[0]?.roleName || "Approver";
 
   if (
-    user.role === "ORGANIZATION_ADMINISTRATOR" ||
-    user.role === "VICE_ORGANIZATION_ADMINISTRATOR"
+    authContext.legacyRole === "ORGANIZATION_ADMINISTRATOR" ||
+    authContext.legacyRole === "VICE_ORGANIZATION_ADMINISTRATOR"
   ) {
-    homeHref = "/organization";
     brand = "Organization";
-    roleLabel = "Organization Administrator";
-  } else if (user.role === "DEPARTMENT_USER") {
-    homeHref = "/department";
+    if (!authContext.assignments[0]?.roleName) {
+      roleLabel = "Organization Administrator";
+    }
+  } else if (authContext.legacyRole === "DEPARTMENT_USER") {
     brand = "Department";
-    roleLabel = `${user.department?.name ?? "Department"} • Approver`;
+    if (!authContext.assignments[0]?.roleName) {
+      roleLabel = `${user?.department?.name ?? "Department"} • Approver`;
+    }
   } else if (
-    user.role === "TRANSPORT_MANAGER" ||
-    user.role === "VICE_TRANSPORT_MANAGER"
+    authContext.legacyRole === "TRANSPORT_MANAGER" ||
+    authContext.legacyRole === "VICE_TRANSPORT_MANAGER"
   ) {
-    homeHref = "/transport";
     brand = "Transport";
-    roleLabel = "Transport Manager";
+    if (!authContext.assignments[0]?.roleName) {
+      roleLabel = "Transport Manager";
+    }
   }
 
   const navigation = [

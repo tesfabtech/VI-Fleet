@@ -4,6 +4,7 @@ import { updateVehicle } from "@/app/transport/vehicles/actions";
 import VehicleForm from "@/components/vehicles/vehicle-form";
 import { requireVehicleContext } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -17,6 +18,9 @@ export default async function EditVehiclePage({
     params,
     requireVehicleContext(),
   ]);
+  if (!context.isSystemAdministrator) {
+    await requirePermission(PERMISSIONS.VEHICLES_UPDATE);
+  }
   if (!UUID_RE.test(id)) notFound();
 
   const vehicle = await prisma.vehicle.findFirst({

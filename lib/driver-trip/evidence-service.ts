@@ -13,6 +13,7 @@ import {
   MAX_EVIDENCE_FILE_SIZE_BYTES,
 } from "./types";
 import { Prisma } from "@prisma/client";
+import { PERMISSIONS } from "@/lib/rbac";
 
 const ALLOWED_MIME_TYPES = ALLOWED_EVIDENCE_MIME_TYPES;
 const MAX_FILE_SIZE_BYTES = MAX_EVIDENCE_FILE_SIZE_BYTES;
@@ -81,8 +82,11 @@ export async function uploadTripEvidence(
   }
 
   const isAssignedDriver =
-    authContext.role === "DRIVER" && authContext.driver?.id === trip.driverId;
-  const isManager = TRANSPORT_MANAGERS.includes(authContext.role);
+    Boolean(authContext.driver?.id && authContext.driver.id === trip.driverId);
+  const isManager =
+    authContext.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+    authContext.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
+    TRANSPORT_MANAGERS.includes(authContext.role);
 
   if (!isAssignedDriver && !isManager) {
     throw new ForbiddenError("Only the assigned driver or a transport manager can upload evidence for this trip.");
@@ -170,8 +174,11 @@ export async function getEvidenceSignedUrl(
   }
 
   const isAssignedDriver =
-    authContext.role === "DRIVER" && authContext.driver?.id === evidence.trip.driverId;
-  const isManager = TRANSPORT_MANAGERS.includes(authContext.role);
+    Boolean(authContext.driver?.id && authContext.driver.id === evidence.trip.driverId);
+  const isManager =
+    authContext.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+    authContext.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
+    TRANSPORT_MANAGERS.includes(authContext.role);
 
   if (!isAssignedDriver && !isManager) {
     throw new ForbiddenError("You are not authorized to view evidence for this trip.");

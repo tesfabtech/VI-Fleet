@@ -15,6 +15,7 @@ import {
   type TripTypeOption,
   type VehiclePreferenceOption,
 } from "@/lib/department-auth";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 
 export type RequestActionState = {
   ok?: boolean;
@@ -212,9 +213,16 @@ export async function createTransportationRequest(
   formData: FormData,
 ): Promise<RequestActionState> {
   try {
-    const authRes = await requireDepartmentActionContext();
+    const authRes = await requireDepartmentActionContext(
+      PERMISSIONS.REQUESTS_CREATE,
+    );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
+      organizationId: ctx.organizationId,
+      departmentId: ctx.departmentId,
+    });
 
     const { data, fieldErrors, error } = validateRequestForm(formData, true);
     if (!data) return { error, fieldErrors };
@@ -365,9 +373,16 @@ export async function updateTransportationRequest(
   formData: FormData,
 ): Promise<RequestActionState> {
   try {
-    const authRes = await requireDepartmentActionContext();
+    const authRes = await requireDepartmentActionContext(
+      PERMISSIONS.REQUESTS_CREATE,
+    );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
+      organizationId: ctx.organizationId,
+      departmentId: ctx.departmentId,
+    });
 
     const requestId = String(formData.get("requestId") ?? "").trim();
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
@@ -410,9 +425,9 @@ export async function updateTransportationRequest(
       requestId,
       message: "Transportation request updated.",
     };
-  } catch (err) {
+  } catch (err: any) {
     console.error("updateTransportationRequest failed:", err);
-    return { error: "Could not save your changes. Please try again." };
+    return { error: err?.message || "Could not save your changes. Please try again." };
   }
 }
 
@@ -421,9 +436,16 @@ export async function cancelTransportationRequest(
   formData: FormData,
 ): Promise<RequestActionState> {
   try {
-    const authRes = await requireDepartmentActionContext();
+    const authRes = await requireDepartmentActionContext(
+      PERMISSIONS.REQUESTS_CANCEL,
+    );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    await requirePermission(PERMISSIONS.REQUESTS_CANCEL, {
+      organizationId: ctx.organizationId,
+      departmentId: ctx.departmentId,
+    });
 
     const requestId = String(formData.get("requestId") ?? "").trim();
     const cancellationReason = String(
@@ -553,9 +575,16 @@ export async function resubmitTransportationRequest(
   formData: FormData,
 ): Promise<RequestActionState> {
   try {
-    const authRes = await requireDepartmentActionContext();
+    const authRes = await requireDepartmentActionContext(
+      PERMISSIONS.REQUESTS_CREATE,
+    );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
+      organizationId: ctx.organizationId,
+      departmentId: ctx.departmentId,
+    });
 
     const requestId = String(formData.get("requestId") ?? "").trim();
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
@@ -667,9 +696,16 @@ export async function softDeleteTransportationRequest(
   arg2?: FormData,
 ): Promise<RequestActionState> {
   try {
-    const authRes = await requireDepartmentActionContext();
+    const authRes = await requireDepartmentActionContext(
+      PERMISSIONS.REQUESTS_CANCEL,
+    );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    await requirePermission(PERMISSIONS.REQUESTS_CANCEL, {
+      organizationId: ctx.organizationId,
+      departmentId: ctx.departmentId,
+    });
 
     const requestId = extractRequestId(arg1, arg2);
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
@@ -719,10 +755,10 @@ export async function softDeleteTransportationRequest(
       requestId,
       message: "Request moved to the Recycle Bin.",
     };
-  } catch (err) {
+  } catch (err: any) {
     console.error("softDeleteTransportationRequest failed:", err);
     return {
-      error: "Failed to move request to the Recycle Bin. Please try again.",
+      error: err?.message || "Failed to move request to the Recycle Bin. Please try again.",
     };
   }
 }
@@ -732,9 +768,16 @@ export async function restoreTransportationRequest(
   arg2?: FormData,
 ): Promise<RequestActionState> {
   try {
-    const authRes = await requireDepartmentActionContext();
+    const authRes = await requireDepartmentActionContext(
+      PERMISSIONS.REQUESTS_CREATE,
+    );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
+      organizationId: ctx.organizationId,
+      departmentId: ctx.departmentId,
+    });
 
     const requestId = extractRequestId(arg1, arg2);
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
@@ -760,164 +803,36 @@ export async function restoreTransportationRequest(
       requestId,
       message: "Request restored from the Recycle Bin.",
     };
-  } catch (err) {
+  } catch (err: any) {
     console.error("restoreTransportationRequest failed:", err);
-    return { error: "Failed to restore request. Please try again." };
+    return { error: err?.message || "Failed to restore request. Please try again." };
   }
 }
 
 export async function permanentlyDeleteTransportationRequest(
-  arg1?: RequestActionState | FormData | string,
-  arg2?: FormData,
+  _arg1?: RequestActionState | FormData | string,
+  _arg2?: FormData,
 ): Promise<RequestActionState> {
-  try {
-    const authRes = await requireDepartmentActionContext();
-    if (!authRes.ok) return { error: authRes.error };
-    const { ctx } = authRes;
-
-    const requestId = extractRequestId(arg1, arg2);
-    if (!isUuid(requestId)) return { error: "Invalid request ID." };
-
-    const res = await prisma.$transaction(async (tx) => {
-      const req = await tx.transportationRequest.findFirst({
-        where: {
-          id: requestId,
-          organizationId: ctx.organizationId,
-          departmentId: ctx.departmentId,
-          requestedById: ctx.userId,
-          deletedAt: { not: null },
-        },
-        include: { trip: { select: { id: true, status: true } } },
-      });
-
-      if (!req) {
-        return {
-          ok: false as const,
-          error:
-            "Only requests inside the Recycle Bin can be permanently deleted.",
-        };
-      }
-
-      if (!canHardDeleteStatus(req.trip?.status, req.deletedAt)) {
-        return {
-          ok: false as const,
-          error:
-            "Requests linked to a completed or active trip record must remain archived for fleet audit history.",
-        };
-      }
-
-      if (req.trip) {
-        await tx.alert.deleteMany({
-          where: { organizationId: ctx.organizationId, tripId: req.trip.id },
-        });
-        await tx.trip.delete({
-          where: { id: req.trip.id },
-        });
-      }
-
-      await tx.transportationRequest.delete({
-        where: { id: req.id },
-      });
-
-      return { ok: true as const };
-    });
-
-    if (!res.ok) return { error: res.error };
-
-    revalidateDepartmentPaths();
-    return {
-      ok: true,
-      deletedPermanently: true,
-      message: "Transportation request permanently deleted.",
-    };
-  } catch (err) {
-    console.error("permanentlyDeleteTransportationRequest failed:", err);
-    return {
-      error: "Failed to permanently delete request. Please try again.",
-    };
-  }
+  // Policy Issue #49: The permission catalog has no dedicated request-delete permission (requests:delete).
+  // Cancellation authority (REQUESTS_CANCEL) must not be assumed to grant permanent deletion authority.
+  // Permanent deletion is disabled for department users until an explicit organization data retention policy is approved.
+  // Rejection occurs immediately before any database reads, writes, transactions, mutations, or side effects.
+  return {
+    error:
+      "Permanent deletion of transportation requests is disabled pending organization data retention policy approval.",
+  };
 }
 
 export async function emptyDepartmentRecycleBin(
   _prev?: RequestActionState,
   _formData?: FormData,
 ): Promise<RequestActionState> {
-  try {
-    const authRes = await requireDepartmentActionContext();
-    if (!authRes.ok) return { error: authRes.error };
-    const { ctx } = authRes;
-
-    const res = await prisma.$transaction(async (tx) => {
-      const trashed = await tx.transportationRequest.findMany({
-        where: {
-          organizationId: ctx.organizationId,
-          departmentId: ctx.departmentId,
-          requestedById: ctx.userId,
-          deletedAt: { not: null },
-        },
-        select: {
-          id: true,
-          deletedAt: true,
-          trip: { select: { id: true, status: true } },
-        },
-      });
-
-      const deletable = trashed.filter((r) =>
-        canHardDeleteStatus(r.trip?.status, r.deletedAt),
-      );
-
-      if (deletable.length === 0) {
-        return {
-          ok: false as const,
-          error:
-            "No eligible requests in the Recycle Bin to delete permanently.",
-        };
-      }
-
-      const tripIds = deletable
-        .map((r) => r.trip?.id)
-        .filter((id): id is string => Boolean(id));
-      if (tripIds.length > 0) {
-        await tx.alert.deleteMany({
-          where: {
-            organizationId: ctx.organizationId,
-            tripId: { in: tripIds },
-          },
-        });
-        await tx.trip.deleteMany({
-          where: { id: { in: tripIds }, organizationId: ctx.organizationId },
-        });
-      }
-
-      const del = await tx.transportationRequest.deleteMany({
-        where: {
-          id: { in: deletable.map((r) => r.id) },
-          organizationId: ctx.organizationId,
-          departmentId: ctx.departmentId,
-          requestedById: ctx.userId,
-        },
-      });
-
-      return {
-        ok: true as const,
-        count: del.count,
-        skipped: trashed.length - del.count,
-      };
-    });
-
-    if (!res.ok) return { error: res.error };
-
-    revalidateDepartmentPaths();
-    return {
-      ok: true,
-      message: `Permanently deleted ${res.count} request(s) from the Recycle Bin${
-        res.skipped > 0
-          ? ` (${res.skipped} completed-trip audit record(s) retained).`
-          : "."
-      }`,
-    };
-  } catch (err) {
-    console.error("emptyDepartmentRecycleBin failed:", err);
-    return { error: "Failed to empty the Recycle Bin. Please try again." };
-  }
+  // Policy Issue #49: The permission catalog has no dedicated request-delete permission (requests:delete).
+  // Cancellation authority (REQUESTS_CANCEL) must not be assumed to grant permanent deletion authority.
+  // Emptying the department recycle bin is disabled for department users until an explicit organization data retention policy is approved.
+  // Rejection occurs immediately before any database reads, writes, transactions, mutations, or side effects.
+  return {
+    error:
+      "Emptying the department recycle bin is disabled pending organization data retention policy approval.",
+  };
 }

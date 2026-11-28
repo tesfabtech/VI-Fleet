@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import type { UserRole } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 export const MAINTENANCE_ORGANIZATION_COOKIE = "vi-fleet-maintenance-organization";
 
@@ -93,33 +94,33 @@ export async function resolveMaintenanceAccess(): Promise<MaintenanceAccess> {
     };
   }
 
-  if (!TRANSPORT_ROLES.includes(user.role as (typeof TRANSPORT_ROLES)[number])) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
     return { status: "forbidden" };
   }
 
   if (
-    !user.organizationId ||
-    session.user.organizationId !== user.organizationId
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW)
   ) {
     return { status: "forbidden" };
   }
 
   const organization = await prisma.organization.findFirst({
     where: {
-      id: user.organizationId,
+      id: authContext.organizationId,
       status: "ACTIVE",
       deletedAt: null,
     },
     select: { id: true, name: true },
   });
-
   if (!organization) return { status: "forbidden" };
 
   return {
     status: "ready",
     context: {
-      userId: user.id,
-      role: user.role,
+      userId: authContext.userId,
+      role: authContext.legacyRole,
       organizationId: organization.id,
       organizationName: organization.name,
       isSystemAdministrator: false,

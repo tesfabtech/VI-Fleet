@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import type { Prisma, TripStatus } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -45,10 +46,18 @@ type PageProps = {
 export default async function TransportTripsPage({ searchParams }: PageProps) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role)) notFound();
 
-  const organizationId = session.user.organizationId;
-  if (!organizationId) notFound();
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) notFound();
+
+  const hasAccess =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH);
+
+  if (!hasAccess) notFound();
+
+  const organizationId = authContext.organizationId;
 
   const params = await searchParams;
   const activeTab =

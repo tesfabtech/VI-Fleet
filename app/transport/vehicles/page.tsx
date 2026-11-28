@@ -8,6 +8,7 @@ import VehicleTable from "@/components/vehicles/vehicle-table";
 import VehicleOrganizationPicker from "@/components/vehicles/vehicle-organization-picker";
 import { getVehiclePageState } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -81,6 +82,10 @@ export default async function VehiclesPage({
     );
   }
   const context = pageState.access.context;
+  const authContext = await getAuthorizationContext();
+  const canCreate =
+    context.isSystemAdministrator ||
+    (authContext?.hasPermission(PERMISSIONS.VEHICLES_CREATE) ?? false);
   const search = value(params.q).trim().slice(0, 100);
   const statusInput = value(params.status);
   const availabilityInput = value(params.availability);
@@ -99,19 +104,19 @@ export default async function VehiclesPage({
     ...(availability ? { availability } : {}),
     ...(search
       ? {
-          OR: [
-            {
-              registrationNumber: {
-                contains: search,
-                mode: "insensitive",
-              },
+        OR: [
+          {
+            registrationNumber: {
+              contains: search,
+              mode: "insensitive",
             },
-            { vin: { contains: search, mode: "insensitive" } },
-            { make: { contains: search, mode: "insensitive" } },
-            { model: { contains: search, mode: "insensitive" } },
-            { vehicleType: { contains: search, mode: "insensitive" } },
-          ],
-        }
+          },
+          { vin: { contains: search, mode: "insensitive" } },
+          { make: { contains: search, mode: "insensitive" } },
+          { model: { contains: search, mode: "insensitive" } },
+          { vehicleType: { contains: search, mode: "insensitive" } },
+        ],
+      }
       : {}),
   };
   const [total, active, available, assigned, unavailable] = await Promise.all([
@@ -174,12 +179,14 @@ export default async function VehiclesPage({
             Manage the vehicles available for your organization’s transport.
           </p>
         </div>
-        <Link
-          href="/transport/vehicles/new"
-          className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-        >
-          Register vehicle
-        </Link>
+        {canCreate && (
+          <Link
+            href="/transport/vehicles/new"
+            className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Register vehicle
+          </Link>
+        )}
       </header>
 
       {context.isSystemAdministrator && (
@@ -288,7 +295,7 @@ export default async function VehiclesPage({
         <p className="text-sm text-slate-600">
           {total} {total === 1 ? "vehicle" : "vehicles"}
         </p>
-        <VehicleTable vehicles={vehicles} />
+        <VehicleTable vehicles={vehicles} canCreate={canCreate} />
       </section>
 
       {pageCount > 1 && (

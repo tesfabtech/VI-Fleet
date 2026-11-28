@@ -41,8 +41,10 @@ function title(vehicle: VehicleListItem) {
 
 export default function VehicleTable({
   vehicles,
+  canCreate = true,
 }: {
   vehicles: VehicleListItem[];
+  canCreate?: boolean;
 }) {
   if (!vehicles.length) {
     return (
@@ -51,12 +53,14 @@ export default function VehicleTable({
         <p className="mt-1 text-sm text-slate-500">
           Try another search or filter, or register a vehicle.
         </p>
-        <Link
-          href="/transport/vehicles/new"
-          className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-        >
-          Register vehicle
-        </Link>
+        {canCreate && (
+          <Link
+            href="/transport/vehicles/new"
+            className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Register vehicle
+          </Link>
+        )}
       </section>
     );
   }

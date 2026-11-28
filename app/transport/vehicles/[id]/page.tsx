@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { VehicleAvailability, VehicleStatus } from "@prisma/client";
 import { requireVehicleContext } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -44,12 +45,17 @@ export default async function VehicleDetailsPage({
   params,
   searchParams,
 }: Props) {
-  const [{ id }, query, context] = await Promise.all([
+  const [{ id }, query, context, authContext] = await Promise.all([
     params,
     searchParams,
     requireVehicleContext(),
+    getAuthorizationContext(),
   ]);
   if (!UUID_RE.test(id)) notFound();
+
+  const canEdit =
+    context.isSystemAdministrator ||
+    (authContext?.hasPermission(PERMISSIONS.VEHICLES_UPDATE) ?? false);
 
   const vehicle = await prisma.vehicle.findFirst({
     where: {
@@ -136,12 +142,14 @@ export default async function VehicleDetailsPage({
               .join(" ") || "Vehicle details"}
           </p>
         </div>
-        <Link
-          href={`/transport/vehicles/${vehicle.id}/edit`}
-          className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-        >
-          Edit vehicle
-        </Link>
+        {canEdit && (
+          <Link
+            href={`/transport/vehicles/${vehicle.id}/edit`}
+            className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Edit vehicle
+          </Link>
+        )}
       </header>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">

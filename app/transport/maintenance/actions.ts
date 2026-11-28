@@ -9,6 +9,7 @@ import {
   type MaintenanceFieldErrors,
 } from "@/lib/maintenance/validation";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 export type MaintenanceActionState = {
   errors: MaintenanceFieldErrors;
@@ -73,6 +74,16 @@ export async function createMaintenanceRecord(
   const access = await resolveMaintenanceAccess();
   if (access.status !== "ready") return actionError(access.status);
 
+  if (!access.context.isSystemAdministrator) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.hasPermission(PERMISSIONS.MAINTENANCE_CREATE)) {
+      return {
+        errors: {},
+        message: "You are not authorized to create maintenance records.",
+      };
+    }
+  }
+
   const result = validateMaintenanceRecord(formData);
   if (!result.ok) return { errors: result.errors };
   if (!isUuid(result.value.vehicleId)) {
@@ -112,6 +123,16 @@ export async function updateMaintenanceRecord(
 ): Promise<MaintenanceActionState> {
   const access = await resolveMaintenanceAccess();
   if (access.status !== "ready") return actionError(access.status);
+
+  if (!access.context.isSystemAdministrator) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.hasPermission(PERMISSIONS.MAINTENANCE_UPDATE)) {
+      return {
+        errors: {},
+        message: "You are not authorized to update maintenance records.",
+      };
+    }
+  }
 
   const id = readText(formData, "id");
   if (!isUuid(id)) return { errors: {}, message: "Maintenance record not found." };
@@ -162,6 +183,13 @@ export async function deleteMaintenanceRecord(
     redirect("/transport");
   }
 
+  if (!access.context.isSystemAdministrator) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.hasPermission(PERMISSIONS.MAINTENANCE_DELETE)) {
+      redirect("/transport/maintenance/records");
+    }
+  }
+
   const id = readText(formData, "id");
   if (!isUuid(id)) redirect("/transport/maintenance/records");
 
@@ -183,6 +211,16 @@ export async function createMaintenanceSchedule(
 ): Promise<MaintenanceActionState> {
   const access = await resolveMaintenanceAccess();
   if (access.status !== "ready") return actionError(access.status);
+
+  if (!access.context.isSystemAdministrator) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.hasPermission(PERMISSIONS.MAINTENANCE_CREATE)) {
+      return {
+        errors: {},
+        message: "You are not authorized to create maintenance schedules.",
+      };
+    }
+  }
 
   const result = validateMaintenanceSchedule(formData);
   if (!result.ok) return { errors: result.errors };
@@ -223,6 +261,16 @@ export async function updateMaintenanceSchedule(
 ): Promise<MaintenanceActionState> {
   const access = await resolveMaintenanceAccess();
   if (access.status !== "ready") return actionError(access.status);
+
+  if (!access.context.isSystemAdministrator) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.hasPermission(PERMISSIONS.MAINTENANCE_UPDATE)) {
+      return {
+        errors: {},
+        message: "You are not authorized to update maintenance schedules.",
+      };
+    }
+  }
 
   const id = readText(formData, "id");
   if (!isUuid(id)) return { errors: {}, message: "Service schedule not found." };
@@ -271,6 +319,13 @@ export async function deleteMaintenanceSchedule(
   if (access.status !== "ready") {
     if (access.status === "unauthenticated") redirect("/login");
     redirect("/transport");
+  }
+
+  if (!access.context.isSystemAdministrator) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.hasPermission(PERMISSIONS.MAINTENANCE_DELETE)) {
+      redirect("/transport/maintenance/schedules");
+    }
   }
 
   const id = readText(formData, "id");

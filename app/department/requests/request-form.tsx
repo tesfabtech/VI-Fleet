@@ -440,113 +440,19 @@ export function RestoreRequestButton({
 }
 
 export function PermanentDeleteButton({
-  requestId,
-  redirectAfter = false,
+  requestId: _requestId,
+  redirectAfter: _redirectAfter = false,
 }: {
   requestId: string;
   redirectAfter?: boolean;
 }) {
-  const router = useRouter();
-  const [confirming, setConfirming] = useState(false);
-  const [state, formAction, isPending] = useActionState<RequestActionState, FormData>(
-    permanentlyDeleteTransportationRequest,
-    {},
-  );
-
-  useEffect(() => {
-    if (!state.ok) return;
-    if (redirectAfter) {
-      router.push("/department/requests/recycle-bin?deleted=1");
-    } else {
-      router.refresh();
-    }
-  }, [state.ok, redirectAfter, router]);
-
-  if (!confirming) {
-    return (
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-50"
-      >
-        Delete Forever
-      </button>
-    );
-  }
-
-  return (
-    <form action={formAction} className="inline-flex items-center gap-1.5">
-      <input type="hidden" name="requestId" value={requestId} />
-      <button
-        type="submit"
-        disabled={isPending}
-        className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-      >
-        {isPending ? "Deleting..." : "Confirm Permanent Delete"}
-      </button>
-      <button
-        type="button"
-        onClick={() => setConfirming(false)}
-        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
-      >
-        Cancel
-      </button>
-      {state.error && (
-        <span className="text-[11px] font-medium text-rose-600">{state.error}</span>
-      )}
-    </form>
-  );
+  // Policy Issue #49: Permanent deletion is disabled pending organization data retention policy approval.
+  // The UI does not render any enabled button, menu item, or confirmation dialog for irreversible deletion.
+  return null;
 }
 
-export function EmptyRecycleBinButton({ count }: { count: number }) {
-  const router = useRouter();
-  const [confirming, setConfirming] = useState(false);
-  const [state, formAction, isPending] = useActionState<RequestActionState, FormData>(
-    emptyDepartmentRecycleBin,
-    {},
-  );
-
-  useEffect(() => {
-    if (state.ok) {
-      setConfirming(false);
-      router.refresh();
-    }
-  }, [state.ok, router]);
-
-  if (count === 0) return null;
-
-  return (
-    <div className="flex flex-col items-end gap-1">
-      {!confirming ? (
-        <button
-          type="button"
-          onClick={() => setConfirming(true)}
-          className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
-        >
-          Empty Recycle Bin ({count})
-        </button>
-      ) : (
-        <form action={formAction} className="flex items-center gap-2">
-          <button
-            type="submit"
-            disabled={isPending}
-            className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-          >
-            {isPending ? "Emptying..." : `Confirm Delete All (${count})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => setConfirming(false)}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
-          >
-            Cancel
-          </button>
-        </form>
-      )}
-      {state.error && <p className="text-xs font-medium text-rose-600">{state.error}</p>}
-      {state.ok && state.message && (
-        <p className="text-xs font-medium text-emerald-700">{state.message}</p>
-      )}
-    </div>
-  );
+export function EmptyRecycleBinButton({ count: _count }: { count?: number }) {
+  // Policy Issue #49: Emptying the recycle bin is disabled pending organization data retention policy approval.
+  // The UI does not render any enabled button, menu item, or confirmation dialog for irreversible deletion.
+  return null;
 }

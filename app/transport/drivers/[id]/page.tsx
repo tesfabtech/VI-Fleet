@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DriverStatus, UserStatus } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   resendDriverInvitation,
   resendDriverVerificationEmail,
@@ -208,18 +209,16 @@ export default async function DriverDetailPage({
   params,
   searchParams,
 }: DriverDetailPageProps) {
-  const session = await auth();
-  const sessionUser = session?.user;
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    redirect("/login");
+  }
 
   if (
-    !sessionUser?.id ||
-    !sessionUser.organizationId ||
-    !sessionUser.role ||
-    !ALLOWED_ROLES.includes(
-      sessionUser.role as (typeof ALLOWED_ROLES)[number],
-    )
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW)
   ) {
-    redirect("/login");
+    notFound();
   }
 
   const { id } = await params;
@@ -228,7 +227,10 @@ export default async function DriverDetailPage({
   }
 
   const query = await searchParams;
-  const organizationId = sessionUser.organizationId;
+  const organizationId = authContext.organizationId;
+  const canUpdate =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE);
 
   const [driver, activeVehicles] = await Promise.all([
     prisma.driver.findFirst({
@@ -580,9 +582,9 @@ export default async function DriverDetailPage({
             <div className="mt-2 flex items-center gap-2">
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${accountStage.step >= 1
-                    ? "bg-green-600 text-white"
-                    : "bg-gray-300 text-gray-700"
-                  }`}
+                  ? "bg-green-600 text-white"
+                  : "bg-gray-300 text-gray-700"
+                }`}
               >
                 1
               </span>
@@ -590,9 +592,9 @@ export default async function DriverDetailPage({
               <span className="text-gray-400">→</span>
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.passwordHash
-                    ? "bg-green-600 text-white"
-                    : "bg-gray-300 text-gray-700"
-                  }`}
+                  ? "bg-green-600 text-white"
+                  : "bg-gray-300 text-gray-700"
+                }`}
               >
                 2
               </span>
@@ -600,9 +602,9 @@ export default async function DriverDetailPage({
               <span className="text-gray-400">→</span>
               <span
                 className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.email && !driver.user?.pendingEmail
-                    ? "bg-green-600 text-white"
-                    : "bg-gray-300 text-gray-700"
-                  }`}
+                  ? "bg-green-600 text-white"
+                  : "bg-gray-300 text-gray-700"
+                }`}
               >
                 3
               </span>
@@ -790,9 +792,9 @@ export default async function DriverDetailPage({
                     </Link>
                     <span
                       className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${driver.preferredVehicle.status === "ACTIVE"
-                          ? "bg-green-100 text-green-800"
-                          : "bg-amber-100 text-amber-800"
-                        }`}
+                        ? "bg-green-100 text-green-800"
+                        : "bg-amber-100 text-amber-800"
+                      }`}
                     >
                       {driver.preferredVehicle.status}
                     </span>

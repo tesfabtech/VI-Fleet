@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
 import { decideInterruptionReport } from "@/lib/driver-trip/interruption-review-service";
 import { reviewCompletionReport } from "@/lib/driver-trip/completion-review-service";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 import type { TripInterruptionDecision } from "@prisma/client";
 
 export type ManagerReviewActionResult = {
@@ -33,6 +34,7 @@ export async function managerDecideInterruptionAction(
 ): Promise<ManagerReviewActionResult> {
   try {
     const authContext = await resolveAuthContext();
+    await requirePermission(PERMISSIONS.TRIPS_DISPATCH);
     const reportId = String(formData.get("reportId") ?? "").trim();
     const tripId = String(formData.get("tripId") ?? "").trim();
     const decision = String(formData.get("decision") ?? "") as TripInterruptionDecision;
@@ -77,6 +79,7 @@ export async function managerReviewCompletionAction(
 ): Promise<ManagerReviewActionResult> {
   try {
     const authContext = await resolveAuthContext();
+    await requirePermission(PERMISSIONS.TRIPS_DISPATCH);
     const reportId = String(formData.get("reportId") ?? "").trim();
     const tripId = String(formData.get("tripId") ?? "").trim();
     const action = String(formData.get("action") ?? "") as "APPROVE" | "REQUEST_CLARIFICATION";

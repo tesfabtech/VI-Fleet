@@ -1,7 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 const navigation = [
@@ -23,22 +22,6 @@ const navigation = [
   { label: "Settings", href: "/organization/settings" },
 ];
 
-const ALLOWED_ROLES = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-] as const;
-
-type AllowedRole = (typeof ALLOWED_ROLES)[number];
-
-const ROLE_LABELS: Record<AllowedRole, string> = {
-  ORGANIZATION_ADMINISTRATOR: "Organization Administrator",
-  VICE_ORGANIZATION_ADMINISTRATOR: "Vice Organization Administrator",
-};
-
-function isAllowedRole(role: unknown): role is AllowedRole {
-  return ALLOWED_ROLES.includes(role as AllowedRole);
-}
-
 export default async function OrganizationLayout({
   children,
 }: LayoutProps<"/organization">) {
@@ -49,54 +32,49 @@ export default async function OrganizationLayout({
     redirect("/login");
   }
 
-  // 2. Cheap early exit from the session (no DB hit for wrong roles)
-  if (!isAllowedRole(session.user.role) || !session.user.organizationId) {
+  // 2. Centralized RBAC authorization
+  let authContext;
+  try {
+    authContext = await requirePermission(PERMISSIONS.ORG_VIEW);
+  } catch {
     notFound();
   }
 
-  // 3. Re-validate against the database so deactivated or deleted
-  //    users/organizations lose access immediately, not at session expiry
-  const currentUser = await prisma.user.findFirst({
-    where: {
-      id: session.user.id,
-      organizationId: session.user.organizationId,
-      role: { in: [...ALLOWED_ROLES] },
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: { deletedAt: null },
-    },
-    select: {
-      firstName: true,
-      middleName: true,
-      lastName: true,
-      role: true,
-    },
-  });
-
-  if (!currentUser) {
-    redirect("/login");
-  }
-
   const displayName =
-    [currentUser.firstName, currentUser.middleName, currentUser.lastName]
-      .filter(Boolean)
-      .join(" ") ||
-    session.user.name?.trim() ||
-    "Administrator";
+    authContext.userName || session.user.name?.trim() || "Administrator";
 
-  const authContext = await getAuthorizationContext();
-  const canManageRoles =
-    authContext?.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE) ??
-    (currentUser.role === "ORGANIZATION_ADMINISTRATOR");
-  const canAssignRoles =
-    authContext?.hasPermission(PERMISSIONS.ORG_ROLES_ASSIGN) ??
-    (currentUser.role === "ORGANIZATION_ADMINISTRATOR" ||
-      currentUser.role === "VICE_ORGANIZATION_ADMINISTRATOR");
-  const canManageWorkflows =
-    authContext?.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE) ??
-    (currentUser.role === "ORGANIZATION_ADMINISTRATOR");
+  const canViewRequests = authContext.hasPermission(PERMISSIONS.REQUESTS_VIEW);
+  const canManageDepartments = authContext.hasPermission(
+    PERMISSIONS.ORG_DEPARTMENTS_MANAGE,
+  );
+  const canManageUsers = authContext.hasPermission(
+    PERMISSIONS.ORG_USERS_MANAGE,
+  );
+  const canManageRoles = authContext.hasPermission(
+    PERMISSIONS.ORG_ROLES_MANAGE,
+  );
+  const canAssignRoles = authContext.hasPermission(
+    PERMISSIONS.ORG_ROLES_ASSIGN,
+  );
+  const canManageWorkflows = authContext.hasPermission(
+    PERMISSIONS.ORG_ROLES_MANAGE,
+  );
+  const canManageSettings = authContext.hasPermission(PERMISSIONS.ORG_UPDATE);
 
   const visibleNavigation = navigation.filter((item) => {
+    if (item.href === "/organization/requests") {
+      return canViewRequests;
+    }
+    if (item.href === "/organization/departments") {
+      return canManageDepartments;
+    }
+    if (
+      item.href === "/organization/department-users" ||
+      item.href === "/organization/department-users/registration-links" ||
+      item.href === "/organization/transport-managers"
+    ) {
+      return canManageUsers;
+    }
     if (item.href === "/organization/roles") {
       return canManageRoles;
     }
@@ -106,13 +84,22 @@ export default async function OrganizationLayout({
     if (item.href === "/organization/workflows") {
       return canManageWorkflows;
     }
+    if (item.href === "/organization/settings") {
+      return canManageSettings;
+    }
     return true;
   });
+
+  const roleLabel =
+    authContext.assignments[0]?.roleName ||
+    (authContext.legacyRole === "VICE_ORGANIZATION_ADMINISTRATOR"
+      ? "Vice Organization Administrator"
+      : "Organization Administrator");
 
   return (
     <ManagementDashboardShell
       brand="Organization"
-      roleLabel={ROLE_LABELS[currentUser.role as AllowedRole]}
+      roleLabel={roleLabel}
       userName={displayName}
       navigation={visibleNavigation}
       homeHref="/organization"

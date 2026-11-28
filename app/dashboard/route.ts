@@ -1,13 +1,14 @@
-import { auth } from "@/auth";
-import { getDashboardPath } from "@/lib/dashboard";
+import { getAuthorizationContext } from "@/lib/rbac";
+import { resolveUserDashboardPath } from "@/lib/dashboard";
 import { redirect } from "next/navigation";
 
 export async function GET() {
-  const session = await auth();
+  const context = await getAuthorizationContext();
 
-  if (!session?.user?.role) {
+  if (!context) {
     redirect("/login");
   }
 
-  redirect(getDashboardPath(session.user.role));
+  const destination = resolveUserDashboardPath(context);
+  redirect(destination);
 }

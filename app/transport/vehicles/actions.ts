@@ -10,6 +10,7 @@ import {
 } from "@/lib/vehicles/access";
 import { validateVehicleForm } from "@/lib/vehicles/validation";
 import { prisma } from "@/lib/prisma";
+import { requirePermission, PERMISSIONS } from "@/lib/rbac";
 
 export type VehicleActionState = {
   errors: Record<string, string>;
@@ -114,7 +115,11 @@ export async function createVehicle(
   _previousState: VehicleActionState,
   formData: FormData,
 ): Promise<VehicleActionState> {
-  const { organizationId } = await requireVehicleContext();
+  const context = await requireVehicleContext();
+  if (!context.isSystemAdministrator) {
+    await requirePermission(PERMISSIONS.VEHICLES_CREATE);
+  }
+  const { organizationId } = context;
   const result = validateVehicleForm(formData);
   if (!result.ok) return { errors: result.errors };
 
@@ -164,7 +169,11 @@ export async function updateVehicle(
   _previousState: VehicleActionState,
   formData: FormData,
 ): Promise<VehicleActionState> {
-  const { organizationId } = await requireVehicleContext();
+  const context = await requireVehicleContext();
+  if (!context.isSystemAdministrator) {
+    await requirePermission(PERMISSIONS.VEHICLES_UPDATE);
+  }
+  const { organizationId } = context;
   const id = readText(formData, "id");
   if (!UUID_RE.test(id)) {
     return { errors: {}, message: "Vehicle not found." };

@@ -11,7 +11,7 @@ import {
   getAppUrl,
   sendTransportManagerInvitationEmail,
 } from "@/lib/gmail-email";
-import { createPendingRoleAssignment } from "@/lib/rbac";
+import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const pagePath = "/organization/transport-managers";
 
@@ -47,15 +47,16 @@ function finishWithError(error: string): never {
 }
 
 export async function createTransportManager(formData: FormData) {
-  const session = await auth();
+  const authContext = await getAuthorizationContext();
 
-  if (!session?.user?.id) {
+  if (!authContext?.userId) {
     redirect("/login");
   }
 
   if (
-    !isAllowedCreatorRole(session.user.role) ||
-    !session.user.organizationId
+    !authContext.organizationId ||
+    (!authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE))
   ) {
     redirect("/organization");
   }
@@ -104,7 +105,7 @@ export async function createTransportManager(formData: FormData) {
       async (tx) => {
         const organization = await tx.organization.findFirst({
           where: {
-            id: session.user.organizationId!,
+            id: authContext.organizationId!,
             status: "ACTIVE",
             deletedAt: null,
           },
@@ -136,7 +137,7 @@ export async function createTransportManager(formData: FormData) {
 
         const user = await tx.user.create({
           data: {
-            organizationId: session.user.organizationId!,
+            organizationId: authContext.organizationId!,
             firstName,
             middleName,
             lastName,
@@ -149,13 +150,13 @@ export async function createTransportManager(formData: FormData) {
         });
 
         await tx.organizationInvitation.create({
-  data: {
-    userId: user.id,
-    createdById: session.user.id,
-    tokenHash,
-    expiresAt,
-  },
-});
+          data: {
+            userId: user.id,
+            createdById: authContext.userId!,
+            tokenHash,
+            expiresAt,
+          },
+        });
 
         const roleSlug =
           role === "VICE_TRANSPORT_MANAGER"
@@ -163,11 +164,11 @@ export async function createTransportManager(formData: FormData) {
             : ("transport-manager" as const);
 
         await createPendingRoleAssignment(tx, {
-          organizationId: session.user.organizationId!,
+          organizationId: authContext.organizationId!,
           userId: user.id,
           roleSlug,
           departmentId: null,
-          assignedById: session.user.id,
+          assignedById: authContext.userId!,
         });
 
         await sendTransportManagerInvitationEmail({
@@ -209,15 +210,16 @@ export async function createTransportManager(formData: FormData) {
 export async function resendTransportManagerInvitation(
   formData: FormData
 ) {
-  const session = await auth();
+  const authContext = await getAuthorizationContext();
 
-  if (!session?.user?.id) {
+  if (!authContext?.userId) {
     redirect("/login");
   }
 
   if (
-    !isAllowedCreatorRole(session.user.role) ||
-    !session.user.organizationId
+    !authContext.organizationId ||
+    (!authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE))
   ) {
     redirect("/organization");
   }
@@ -237,7 +239,7 @@ export async function resendTransportManagerInvitation(
     await prisma.$transaction(async (tx) => {
       const organization = await tx.organization.findFirst({
         where: {
-          id: session.user.organizationId!,
+          id: authContext.organizationId!,
           status: "ACTIVE",
           deletedAt: null,
         },
@@ -251,7 +253,7 @@ export async function resendTransportManagerInvitation(
       const user = await tx.user.findFirst({
         where: {
           id: userId,
-          organizationId: session.user.organizationId!,
+          organizationId: authContext.organizationId!,
           role: {
             in: ["TRANSPORT_MANAGER", "VICE_TRANSPORT_MANAGER"],
           },
@@ -286,7 +288,7 @@ export async function resendTransportManagerInvitation(
       await tx.organizationInvitation.create({
         data: {
           userId: user.id,
-          createdById: session.user.id,
+          createdById: authContext.userId!,
           tokenHash,
           expiresAt,
         },
@@ -298,11 +300,11 @@ export async function resendTransportManagerInvitation(
           : ("transport-manager" as const);
 
       await createPendingRoleAssignment(tx, {
-        organizationId: session.user.organizationId!,
+        organizationId: authContext.organizationId!,
         userId: user.id,
         roleSlug,
         departmentId: null,
-        assignedById: session.user.id,
+        assignedById: authContext.userId!,
       });
 
       const roleLabel =

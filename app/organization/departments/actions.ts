@@ -10,7 +10,7 @@ import {
   sendDepartmentUserInvitationEmail,
 } from "@/lib/gmail-email";
 import { prisma } from "@/lib/prisma";
-import { createPendingRoleAssignment } from "@/lib/rbac";
+import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const DEPARTMENTS_PATH = "/organization/departments";
 
@@ -43,53 +43,26 @@ function redirectWithSuccess(basePath: string, success: string): never {
 }
 
 async function getOrganizationAdmin(returnPath = DEPARTMENTS_PATH) {
-  const session = await auth();
+  const authContext = await getAuthorizationContext();
 
-  if (!session?.user?.id) {
+  if (!authContext?.userId) {
     redirect("/login");
   }
 
-  const allowedRoles = [
-    "ORGANIZATION_ADMINISTRATOR",
-    "VICE_ORGANIZATION_ADMINISTRATOR",
-  ];
-
-  if (!allowedRoles.includes(session.user.role)) {
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE)
+  ) {
     redirect("/dashboard");
   }
 
-  if (!session.user.organizationId) {
+  if (!authContext.organizationId) {
     redirect("/login");
   }
 
-  // Re-verify in PostgreSQL that both the caller and the organization are ACTIVE
-  const activeAdmin = await prisma.user.findFirst({
-    where: {
-      id: session.user.id,
-      organizationId: session.user.organizationId,
-      role: {
-        in: ["ORGANIZATION_ADMINISTRATOR", "VICE_ORGANIZATION_ADMINISTRATOR"],
-      },
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: {
-        status: "ACTIVE",
-        deletedAt: null,
-      },
-    },
-    select: {
-      id: true,
-      organizationId: true,
-    },
-  });
-
-  if (!activeAdmin || !activeAdmin.organizationId) {
-    redirectWithError(returnPath, "organization-inactive");
-  }
-
   return {
-    userId: activeAdmin.id,
-    organizationId: activeAdmin.organizationId,
+    userId: authContext.userId,
+    organizationId: authContext.organizationId,
   };
 }
 

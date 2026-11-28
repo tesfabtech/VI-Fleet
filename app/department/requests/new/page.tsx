@@ -6,6 +6,7 @@ import {
   requireDepartmentUserContext,
   toAddisDateTimeLocalValue,
 } from "@/lib/department-auth";
+import { PERMISSIONS } from "@/lib/rbac";
 import RequestForm, { type RequestFormInitialValues } from "../request-form";
 
 type PageProps = {
@@ -17,7 +18,7 @@ type PageProps = {
 export default async function NewDepartmentRequestPage({
   searchParams,
 }: PageProps) {
-  const ctx = await requireDepartmentUserContext();
+  const ctx = await requireDepartmentUserContext(PERMISSIONS.REQUESTS_CREATE);
   const params = await searchParams;
 
   const defaultStart = new Date(Date.now() + 3 * 60 * 60 * 1000);

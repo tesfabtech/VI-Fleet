@@ -9,6 +9,7 @@ import {
   type AuthenticatedDriverProfile,
   TRANSPORT_MANAGERS,
 } from "./types";
+import { resolveAuthorizationContextForUser, PERMISSIONS } from "@/lib/rbac";
 
 export async function resolveAuthContext(req?: Request | NextRequest): Promise<AuthContext> {
   let userId: string | null = null;
@@ -84,9 +85,12 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
     throw new ForbiddenError("Your organization is inactive or not found.");
   }
 
+  const rbacContext = await resolveAuthorizationContextForUser(user.id);
+  const permissions = rbacContext?.effectivePermissions ?? new Set<string>();
+
   let driverProfile: AuthenticatedDriverProfile | null = null;
-  if (user.role === "DRIVER") {
-    if (user.driver && user.driver.deletedAt === null) {
+  if (user.role === "DRIVER" || permissions.has(PERMISSIONS.TRIPS_EXECUTE)) {
+    if (user.driver && user.driver.deletedAt === null && user.driver.status === "ACTIVE") {
       driverProfile = {
         id: user.driver.id,
         userId: user.id,
@@ -114,18 +118,24 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
     organizationId: user.organizationId,
     organizationName: user.organization.name,
     driver: driverProfile,
+    permissions,
   };
 }
 
 export function requireDriverRole(ctx: AuthContext): AuthenticatedDriverProfile {
-  if (ctx.role !== "DRIVER" || !ctx.driver) {
+  if (!ctx.driver) {
     throw new ForbiddenError("Only assigned drivers can perform this operation.");
   }
   return ctx.driver;
 }
 
 export function requireTransportManagerRole(ctx: AuthContext): void {
-  if (!TRANSPORT_MANAGERS.includes(ctx.role)) {
+  const hasManagerPermission =
+    ctx.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+    ctx.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
+    TRANSPORT_MANAGERS.includes(ctx.role);
+
+  if (!hasManagerPermission) {
     throw new ForbiddenError("Only authorized Transport Managers can perform this operation.");
   }
 }
