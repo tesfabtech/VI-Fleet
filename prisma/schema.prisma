@@ -36,6 +36,7 @@ enum UserRole {
   VICE_TRANSPORT_MANAGER
   DEPARTMENT_USER
   DRIVER
+  CUSTOM
 }
 
 enum UserStatus {

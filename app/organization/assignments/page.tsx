@@ -12,6 +12,8 @@ import {
   AssignRoleModal,
   AssignmentScopeBadge,
   AssignmentStatusBadge,
+  InviteRoleUserModal,
+  ResendInvitationButton,
 } from "./assignment-components";
 
 type AssignmentsPageProps = {
@@ -45,6 +47,10 @@ const errorMessages: Record<string, string> = {
     "Failed to assign roles. Please check the inputs and try again.",
   "organization-inactive":
     "Your organization is inactive. Role assignment is currently unavailable.",
+  "invitation-unavailable":
+    "This user is no longer eligible for an initial setup invitation.",
+  "resend-failed":
+    "Could not resend the invitation email. Check your mail configuration and try again.",
 };
 
 const successMessages: Record<string, string> = {
@@ -52,6 +58,7 @@ const successMessages: Record<string, string> = {
   activated: "Role assignment activated successfully.",
   deactivated: "Role assignment deactivated successfully.",
   revoked: "Role assignment permanently revoked.",
+  "invitation-resent": "Setup invitation email resent successfully.",
 };
 
 export default async function AssignmentsDirectoryPage({
@@ -142,6 +149,24 @@ export default async function AssignmentsDirectoryPage({
     : null;
 
   const isFiltered = Boolean(query || roleFilter || departmentFilter || statusFilter);
+  const canInviteUsers =
+    !authContext.isSystemAdministrator &&
+    authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) &&
+    authContext.hasPermission(PERMISSIONS.ORG_ROLES_ASSIGN);
+  const selectedRole = roleFilter
+    ? availableRoles.find((r) => r.id === roleFilter)
+    : undefined;
+  const canInviteForSelectedRole = Boolean(
+    canInviteUsers && selectedRole && selectedRole.slug !== "driver",
+  );
+  const currentSearch = new URLSearchParams();
+  if (query) currentSearch.set("q", query);
+  if (roleFilter) currentSearch.set("role", roleFilter);
+  if (departmentFilter) currentSearch.set("department", departmentFilter);
+  if (statusFilter) currentSearch.set("status", statusFilter);
+  const currentReturnTo = currentSearch.toString()
+    ? `/organization/assignments?${currentSearch.toString()}`
+    : "/organization/assignments";
 
   return (
     <main className="space-y-8">
@@ -161,7 +186,7 @@ export default async function AssignmentsDirectoryPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/organization/roles"
             className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
@@ -182,14 +207,66 @@ export default async function AssignmentsDirectoryPage({
             Roles Catalog
           </Link>
 
+          {canInviteForSelectedRole && selectedRole && (
+            <InviteRoleUserModal
+              role={selectedRole}
+              departments={availableDepartments}
+            />
+          )}
+
           <AssignRoleModal
             users={userOptions}
             roles={availableRoles}
             departments={availableDepartments}
-            returnTo="/organization/assignments"
+            returnTo={currentReturnTo}
           />
         </div>
       </div>
+
+      {/* Selected Role Invitation Banner */}
+      {selectedRole && (
+        <div className="flex flex-col gap-3 rounded-xl border border-blue-200 bg-blue-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-blue-800">
+              Filtered by Role
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-slate-900">
+              {selectedRole.name}{" "}
+              <span className="font-mono text-xs font-normal text-slate-600">
+                ({selectedRole.slug})
+              </span>
+            </p>
+            <p className="mt-0.5 text-xs text-slate-600">
+              {selectedRole.slug === "driver"
+                ? "Driver accounts require license details and must be created from Driver Management."
+                : "Invite a brand-new user directly into this role, or assign it to existing members."}
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5 shrink-0">
+            {selectedRole.slug === "driver" ? (
+              <Link
+                href="/transport/drivers/new"
+                className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+              >
+                Go to Driver Management
+              </Link>
+            ) : canInviteForSelectedRole ? (
+              <InviteRoleUserModal
+                role={selectedRole}
+                departments={availableDepartments}
+                triggerButton={
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-emerald-800"
+                  >
+                    + Add New User to {selectedRole.name}
+                  </button>
+                }
+              />
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {/* Notifications */}
       {successMessage && (
@@ -597,6 +674,18 @@ export default async function AssignmentsDirectoryPage({
                       {/* Actions */}
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end gap-2">
+                          {canInviteUsers &&
+                            u.status === "INACTIVE" &&
+                            !u.hasPassword &&
+                            u.assignments.some(
+                              (a) => a.status === "PENDING_VERIFICATION",
+                            ) && (
+                              <ResendInvitationButton
+                                userId={u.id}
+                                returnTo={currentReturnTo}
+                              />
+                            )}
+
                           <Link
                             href={`/organization/assignments/${u.id}`}
                             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -608,7 +697,7 @@ export default async function AssignmentsDirectoryPage({
                             fixedUser={{ id: u.id, name: u.name }}
                             roles={availableRoles}
                             departments={availableDepartments}
-                            returnTo="/organization/assignments"
+                            returnTo={currentReturnTo}
                             triggerButton={
                               <button
                                 type="button"

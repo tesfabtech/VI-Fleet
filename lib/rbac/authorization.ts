@@ -239,6 +239,7 @@ export async function resolveAuthorizationContextForUser(
       roleId: assignment.role.id,
       roleSlug: assignment.role.slug,
       roleName: assignment.role.name,
+      roleType: assignment.role.roleType,
       scope,
       permissions: assignmentPermissions,
     });
@@ -490,9 +491,9 @@ export async function requireSystemAdministrator(): Promise<AuthorizationContext
  */
 export async function createResourceScopeFilter(
   permissionCode: string,
-  options?: { departmentField?: string },
+  options?: { departmentField?: string; context?: AuthorizationContext },
 ): Promise<Record<string, unknown>> {
-  const context = await requireAuthorizationContext();
+  const context = options?.context ?? (await requireAuthorizationContext());
 
   if (!context.organizationId) {
     throw new ForbiddenError("Operation requires an active organization membership.");

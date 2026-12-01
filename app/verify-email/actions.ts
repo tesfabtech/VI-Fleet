@@ -1,4 +1,3 @@
-
 "use server";
 
 import { prisma } from "@/lib/prisma";
@@ -10,33 +9,16 @@ export type VerifyEmailState = {
   message: string;
 };
 
-const eligibleUserScope = {
+const eligibleOrganizationUserScope = {
+  role: { not: "SYSTEM_ADMINISTRATOR" as const },
+  organizationId: { not: null },
+  organization: {
+    status: "ACTIVE" as const,
+    deletedAt: null,
+  },
   OR: [
-    {
-      role: "ORGANIZATION_ADMINISTRATOR" as const,
-      organizationId: { not: null },
-      departmentId: null,
-    },
-    {
-      role: "DEPARTMENT_USER" as const,
-      organizationId: { not: null },
-      departmentId: { not: null },
-    },
-    {
-      role: "TRANSPORT_MANAGER" as const,
-      organizationId: { not: null },
-      departmentId: null,
-    },
-    {
-      role: "VICE_TRANSPORT_MANAGER" as const,
-      organizationId: { not: null },
-      departmentId: null,
-    },
-    {
-      role: "DRIVER" as const,
-      organizationId: { not: null },
-      departmentId: null,
-    },
+    { role: { not: "DEPARTMENT_USER" as const } },
+    { departmentId: { not: null } },
   ],
 };
 
@@ -66,7 +48,7 @@ export async function verifyAccountEmail(
             status: "INACTIVE",
             pendingEmail: { not: null },
             passwordHash: { not: null },
-            ...eligibleUserScope,
+            ...eligibleOrganizationUserScope,
           },
         },
         select: {
@@ -86,7 +68,7 @@ export async function verifyAccountEmail(
           status: "INACTIVE",
           pendingEmail: { not: null },
           passwordHash: { not: null },
-          ...eligibleUserScope,
+          ...eligibleOrganizationUserScope,
         },
         select: {
           pendingEmail: true,
@@ -97,6 +79,19 @@ export async function verifyAccountEmail(
 
       if (!user?.pendingEmail) {
         throw new Error("TOKEN_INVALID");
+      }
+
+      // Ensure pendingEmail has not been claimed as a verified email by another account.
+      const conflictingUser = await tx.user.findFirst({
+        where: {
+          id: { not: verification.userId },
+          email: { equals: user.pendingEmail, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+
+      if (conflictingUser) {
+        throw new Error("EMAIL_ALREADY_USED");
       }
 
       const claimed = await tx.emailVerificationToken.updateMany({
@@ -121,7 +116,6 @@ export async function verifyAccountEmail(
           status: "INACTIVE",
           pendingEmail: user.pendingEmail,
           deletedAt: null,
-          ...eligibleUserScope,
         },
         data: {
           email: user.pendingEmail,
@@ -154,7 +148,7 @@ export async function verifyAccountEmail(
       // Activates only pending verification assignments, leaving deliberately inactive or revoked records unchanged.
       // Excludes inactive/deleted roles or inactive/deleted departments.
       if (user.organizationId) {
-        await tx.userRoleAssignment.updateMany({
+        const activatedAssignments = await tx.userRoleAssignment.updateMany({
           where: {
             userId: verification.userId,
             organizationId: user.organizationId,
@@ -177,6 +171,14 @@ export async function verifyAccountEmail(
             status: "ACTIVE",
           },
         });
+
+        // Custom-role accounts have no built-in role fallback and must still hold
+        // at least one valid pending assignment to be activated via verification.
+        if (user.role === "CUSTOM" && activatedAssignments.count === 0) {
+          throw new Error("TOKEN_INVALID");
+        }
+      } else if (user.role === "CUSTOM") {
+        throw new Error("TOKEN_INVALID");
       }
     });
   } catch (error) {

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { DepartmentStatus, Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   createDepartment,
   deleteEmptyDepartment,
@@ -55,20 +56,17 @@ export default async function DepartmentsPage({
     redirect("/login");
   }
 
-  const allowedRoles = [
-    "ORGANIZATION_ADMINISTRATOR",
-    "VICE_ORGANIZATION_ADMINISTRATOR",
-  ];
-
-  if (!allowedRoles.includes(session.user.role)) {
-    redirect("/dashboard");
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE)
+  ) {
+    notFound();
   }
 
-  const organizationId = session.user.organizationId;
-
-  if (!organizationId) {
-    redirect("/login");
-  }
+  const organizationId = authContext.organizationId;
 
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
@@ -105,11 +103,11 @@ export default async function DepartmentsPage({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(query
           ? {
-              OR: [
-                { name: { contains: query, mode: "insensitive" } },
-                { description: { contains: query, mode: "insensitive" } },
-              ],
-            }
+            OR: [
+              { name: { contains: query, mode: "insensitive" } },
+              { description: { contains: query, mode: "insensitive" } },
+            ],
+          }
           : {}),
       },
       orderBy,
@@ -429,21 +427,19 @@ export default async function DepartmentsPage({
                           </Link>
 
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                              isActive
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${isActive
                                 ? "bg-green-50 text-green-700"
                                 : "bg-slate-100 text-slate-600"
-                            }`}
+                              }`}
                           >
                             {isActive ? "Active" : "Inactive"}
                           </span>
 
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              isActive
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${isActive
                                 ? "bg-blue-50 text-blue-700"
                                 : "bg-slate-100 text-slate-500"
-                            }`}
+                              }`}
                           >
                             {isActive
                               ? "Open for staff registration"
@@ -525,11 +521,10 @@ export default async function DepartmentsPage({
                           />
                           <button
                             type="submit"
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                              isActive
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${isActive
                                 ? "border-amber-200 text-amber-800 hover:bg-amber-50"
                                 : "border-green-200 text-green-700 hover:bg-green-50"
-                            }`}
+                              }`}
                           >
                             {isActive ? "Deactivate" : "Reactivate"}
                           </button>

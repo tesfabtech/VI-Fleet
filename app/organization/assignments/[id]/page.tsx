@@ -12,6 +12,7 @@ import {
   AssignmentScopeBadge,
   AssignmentStatusBadge,
   DeactivateAssignmentModal,
+  ResendInvitationButton,
   RevokeAssignmentModal,
 } from "../assignment-components";
 
@@ -54,6 +55,12 @@ const errorMessages: Record<string, string> = {
   "revocation-failed": "Could not revoke role assignment. Please try again.",
   "assignment-failed":
     "Failed to assign roles. Please check the inputs and try again.",
+  "organization-inactive":
+    "Your organization is inactive. Invitations are unavailable.",
+  "invitation-unavailable":
+    "This user is no longer eligible for an initial setup invitation.",
+  "resend-failed":
+    "Could not resend the invitation email. Check your mail configuration and try again.",
 };
 
 const successMessages: Record<string, string> = {
@@ -61,6 +68,7 @@ const successMessages: Record<string, string> = {
   activated: "Role assignment activated successfully.",
   deactivated: "Role assignment deactivated successfully.",
   revoked: "Role assignment permanently revoked.",
+  "invitation-resent": "Setup invitation email resent successfully.",
 };
 
 function formatDate(date: Date): string {
@@ -123,6 +131,13 @@ export default async function UserAssignmentDetailsPage({
   );
   const inactiveAssignments = assignments.filter((a) => a.status === "INACTIVE");
   const revokedAssignments = assignments.filter((a) => a.status === "REVOKED");
+  const canResendInvite =
+    !authContext.isSystemAdministrator &&
+    authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) &&
+    authContext.hasPermission(PERMISSIONS.ORG_ROLES_ASSIGN) &&
+    user.status === "INACTIVE" &&
+    !user.hasPassword &&
+    pendingAssignments.length > 0;
 
   return (
     <main className="space-y-8 max-w-5xl">
@@ -176,6 +191,14 @@ export default async function UserAssignmentDetailsPage({
           >
             ← Back to Directory
           </Link>
+
+          {canResendInvite && (
+            <ResendInvitationButton
+              userId={user.id}
+              returnTo={`/organization/assignments/${user.id}`}
+              className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+            />
+          )}
 
           <AssignRoleModal
             fixedUser={{ id: user.id, name: user.name }}

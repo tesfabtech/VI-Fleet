@@ -19,7 +19,7 @@ export async function reviewCompletionReport(
   input: CompletionReviewInput,
   authContext: AuthContext,
 ) {
-  requireTransportManagerRole(authContext);
+  requireTransportManagerRole(authContext, "dispatch");
 
   if (!input.action || !["APPROVE", "REQUEST_CLARIFICATION"].includes(input.action)) {
     throw new ValidationError("Invalid review action. Must be APPROVE or REQUEST_CLARIFICATION.");
@@ -39,7 +39,7 @@ export async function reviewCompletionReport(
         trip: {
           include: {
             driver: true,
-            transportationRequest: { select: { purpose: true } },
+            transportationRequest: { select: { departmentId: true, purpose: true } },
           },
         },
       },
@@ -48,6 +48,12 @@ export async function reviewCompletionReport(
     if (!report) {
       throw new NotFoundError("Completion report not found.");
     }
+
+    requireTransportManagerRole(
+      authContext,
+      "dispatch",
+      report.trip.transportationRequest.departmentId,
+    );
 
     const now = new Date();
     const nextStatus = input.action === "APPROVE" ? "APPROVED" : "NEEDS_CLARIFICATION";

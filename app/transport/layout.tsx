@@ -1,6 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { isCustomRoleDashboardUser } from "@/lib/dashboard";
+import {
+  buildCustomRoleNavigation,
+  formatWorkspaceRoleLabel,
+} from "@/lib/workspace";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function TransportLayout({
@@ -28,6 +33,23 @@ export default async function TransportLayout({
 
   if (!hasTransportAccess) {
     notFound();
+  }
+
+  const userName = authContext.userName || session.user.name?.trim() || "User";
+
+  if (isCustomRoleDashboardUser(authContext)) {
+    return (
+      <ManagementDashboardShell
+        brand="Workspace"
+        roleLabel={formatWorkspaceRoleLabel(authContext)}
+        userName={userName}
+        navigation={buildCustomRoleNavigation(authContext)}
+        homeHref="/workspace"
+        subtitle={authContext.organizationName ?? "Custom Role Workspace"}
+      >
+        {children}
+      </ManagementDashboardShell>
+    );
   }
 
   const canViewTrips =
@@ -75,7 +97,7 @@ export default async function TransportLayout({
     <ManagementDashboardShell
       brand="Transport"
       roleLabel={roleLabel}
-      userName={authContext.userName || session.user.name?.trim() || "User"}
+      userName={userName}
       navigation={navigation}
       homeHref="/transport"
     >

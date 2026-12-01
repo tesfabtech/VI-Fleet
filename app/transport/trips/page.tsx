@@ -1,9 +1,14 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Prisma, TripStatus } from "@prisma/client";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  buildTripDepartmentScopeFilter,
+  buildTripRequestScopeFilter,
+  getAuthorizedTripDepartmentScope,
+  hasScopedTripPermission,
+} from "@/lib/trips/access";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -14,12 +19,6 @@ import {
   ManagerCompletionReviewControl,
 } from "@/components/transport/report-review-controls";
 import { serializeCompletionReportForReview } from "@/lib/driver-trip/serializer";
-
-const ALLOWED_ROLES = [
-  "SYSTEM_ADMINISTRATOR",
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-];
 
 const TRIP_STATUSES: TripStatus[] = [
   "SCHEDULED",
@@ -44,11 +43,9 @@ type PageProps = {
 };
 
 export default async function TransportTripsPage({ searchParams }: PageProps) {
-  const session = await auth();
-  if (!session?.user?.id) redirect("/login");
-
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) notFound();
+  if (!authContext) redirect("/login");
+  if (!authContext.organizationId) notFound();
 
   const hasAccess =
     authContext.isSystemAdministrator ||
@@ -58,6 +55,36 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
   if (!hasAccess) notFound();
 
   const organizationId = authContext.organizationId;
+  const viewScope = getAuthorizedTripDepartmentScope(authContext, [
+    PERMISSIONS.TRIPS_VIEW,
+    PERMISSIONS.TRIPS_DISPATCH,
+  ]);
+  const dispatchScope = getAuthorizedTripDepartmentScope(authContext, [
+    PERMISSIONS.TRIPS_DISPATCH,
+  ]);
+  const hasAnyDispatch =
+    dispatchScope === "ALL" || dispatchScope.length > 0;
+  const canViewVehicles =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.VEHICLES_VIEW, { organizationId });
+  const canViewDrivers =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW, { organizationId });
+
+  const requestScopeWhere = buildTripRequestScopeFilter(
+    organizationId,
+    viewScope,
+  ) as Prisma.TransportationRequestWhereInput;
+  const tripScopeWhere = buildTripDepartmentScopeFilter(
+    organizationId,
+    viewScope,
+    "direct",
+  ) as Prisma.TripWhereInput;
+  const reportScopeWhere = buildTripDepartmentScopeFilter(
+    organizationId,
+    viewScope,
+    "viaTrip",
+  );
 
   const params = await searchParams;
   const activeTab =
@@ -76,58 +103,62 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
 
   // Approved requests awaiting dispatch (either no trip yet, or previous trip was CANCELLED)
   const queueWhere: Prisma.TransportationRequestWhereInput = {
-    organizationId,
+    ...requestScopeWhere,
     status: "APPROVED",
     deletedAt: null,
     OR: [{ trip: { is: null } }, { trip: { status: "CANCELLED" } }],
     ...(query
       ? {
-          AND: [
-            {
-              OR: [
-                { purpose: { contains: query, mode: "insensitive" } },
-                { origin: { contains: query, mode: "insensitive" } },
-                { destination: { contains: query, mode: "insensitive" } },
-                {
-                  department: { name: { contains: query, mode: "insensitive" } },
-                },
-              ],
-            },
-          ],
-        }
+        AND: [
+          {
+            OR: [
+              { purpose: { contains: query, mode: "insensitive" } },
+              { origin: { contains: query, mode: "insensitive" } },
+              { destination: { contains: query, mode: "insensitive" } },
+              {
+                department: { name: { contains: query, mode: "insensitive" } },
+              },
+            ],
+          },
+        ],
+      }
       : {}),
   };
 
   const tripsWhere: Prisma.TripWhereInput = {
-    organizationId,
+    ...tripScopeWhere,
     deletedAt: null,
     ...(statusFilter ? { status: statusFilter } : {}),
     ...(query
       ? {
-          OR: [
-            {
-              transportationRequest: {
-                purpose: { contains: query, mode: "insensitive" },
+        AND: [
+          {
+            OR: [
+              {
+                transportationRequest: {
+                  purpose: { contains: query, mode: "insensitive" },
+                },
               },
-            },
-            {
-              transportationRequest: {
-                destination: { contains: query, mode: "insensitive" },
+              {
+                transportationRequest: {
+                  destination: { contains: query, mode: "insensitive" },
+                },
               },
-            },
-            {
-              vehicle: {
-                registrationNumber: { contains: query, mode: "insensitive" },
+              {
+                vehicle: {
+                  registrationNumber: { contains: query, mode: "insensitive" },
+                },
               },
-            },
-            {
-              driver: { firstName: { contains: query, mode: "insensitive" } },
-            },
-            {
-              driver: { lastName: { contains: query, mode: "insensitive" } },
-            },
-          ],
-        }
+              {
+                driver: { firstName: { contains: query, mode: "insensitive" } },
+              },
+              {
+                driver: { lastName: { contains: query, mode: "insensitive" } },
+              },
+            ],
+          },
+        ],
+      }
       : {}),
   };
 
@@ -184,25 +215,31 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
       },
     }),
     prisma.trip.count({
-      where: { organizationId, status: "SCHEDULED", deletedAt: null },
+      where: { ...tripScopeWhere, status: "SCHEDULED", deletedAt: null },
     }),
     prisma.trip.count({
-      where: { organizationId, status: "IN_PROGRESS", deletedAt: null },
+      where: { ...tripScopeWhere, status: "IN_PROGRESS", deletedAt: null },
     }),
     prisma.trip.count({
-      where: { organizationId, status: "COMPLETED", deletedAt: null },
+      where: { ...tripScopeWhere, status: "COMPLETED", deletedAt: null },
     }),
     prisma.tripInterruptionReport.count({
-      where: { organizationId, status: "PENDING_REVIEW" },
+      where: {
+        ...(reportScopeWhere as Prisma.TripInterruptionReportWhereInput),
+        status: "PENDING_REVIEW",
+      },
     }),
     prisma.tripCompletionReport.count({
-      where: { organizationId, reviewStatus: "PENDING_REVIEW" },
+      where: {
+        ...(reportScopeWhere as Prisma.TripCompletionReportWhereInput),
+        reviewStatus: "PENDING_REVIEW",
+      },
     }),
     prisma.tripInterruptionReport.count({
-      where: { organizationId },
+      where: reportScopeWhere as Prisma.TripInterruptionReportWhereInput,
     }),
     prisma.tripCompletionReport.count({
-      where: { organizationId },
+      where: reportScopeWhere as Prisma.TripCompletionReportWhereInput,
     }),
   ]);
 
@@ -211,10 +248,12 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
     await Promise.all([
       activeTab === "interruptions"
         ? prisma.tripInterruptionReport.findMany({
-            where: {
-              organizationId,
-              ...(query
-                ? {
+          where: {
+            ...(reportScopeWhere as Prisma.TripInterruptionReportWhereInput),
+            ...(query
+              ? {
+                AND: [
+                  {
                     OR: [
                       { description: { contains: query, mode: "insensitive" } },
                       {
@@ -225,39 +264,43 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                         },
                       },
                     ],
-                  }
-                : {}),
+                  },
+                ],
+              }
+              : {}),
+          },
+          orderBy: [{ status: "asc" }, { reportedAt: "desc" }],
+          take: 40,
+          include: {
+            reportedByDriver: {
+              select: { firstName: true, lastName: true, phone: true },
             },
-            orderBy: [{ status: "asc" }, { reportedAt: "desc" }],
-            take: 40,
-            include: {
-              reportedByDriver: {
-                select: { firstName: true, lastName: true, phone: true },
-              },
-              reviewedBy: {
-                select: { firstName: true, lastName: true },
-              },
-              trip: {
-                select: {
-                  id: true,
-                  status: true,
-                  vehicle: {
-                    select: { registrationNumber: true, make: true, model: true },
-                  },
-                  transportationRequest: {
-                    select: { purpose: true, origin: true, destination: true },
-                  },
+            reviewedBy: {
+              select: { firstName: true, lastName: true },
+            },
+            trip: {
+              select: {
+                id: true,
+                status: true,
+                vehicle: {
+                  select: { registrationNumber: true, make: true, model: true },
+                },
+                transportationRequest: {
+                  select: { departmentId: true, purpose: true, origin: true, destination: true },
                 },
               },
             },
-          })
+          },
+        })
         : Promise.resolve([]),
       activeTab === "completions"
         ? prisma.tripCompletionReport.findMany({
-            where: {
-              organizationId,
-              ...(query
-                ? {
+          where: {
+            ...(reportScopeWhere as Prisma.TripCompletionReportWhereInput),
+            ...(query
+              ? {
+                AND: [
+                  {
                     OR: [
                       { description: { contains: query, mode: "insensitive" } },
                       {
@@ -268,47 +311,49 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                         },
                       },
                     ],
-                  }
-                : {}),
+                  },
+                ],
+              }
+              : {}),
+          },
+          orderBy: [{ reviewStatus: "asc" }, { submittedAt: "desc" }],
+          take: 40,
+          include: {
+            submittedByDriver: {
+              select: { firstName: true, lastName: true },
             },
-            orderBy: [{ reviewStatus: "asc" }, { submittedAt: "desc" }],
-            take: 40,
-            include: {
-              submittedByDriver: {
-                select: { firstName: true, lastName: true },
-              },
-              reviewedBy: {
-                select: { firstName: true, lastName: true },
-              },
-              revisions: {
-                orderBy: { revisionNumber: "asc" },
-              },
-              trip: {
-                select: {
-                  id: true,
-                  status: true,
-                  vehicle: {
-                    select: { registrationNumber: true, make: true, model: true },
-                  },
-                  transportationRequest: {
-                    select: { purpose: true, origin: true, destination: true },
-                  },
+            reviewedBy: {
+              select: { firstName: true, lastName: true },
+            },
+            revisions: {
+              orderBy: { revisionNumber: "asc" },
+            },
+            trip: {
+              select: {
+                id: true,
+                status: true,
+                vehicle: {
+                  select: { registrationNumber: true, make: true, model: true },
+                },
+                transportationRequest: {
+                  select: { departmentId: true, purpose: true, origin: true, destination: true },
                 },
               },
             },
-          })
+          },
+        })
         : Promise.resolve([]),
-      activeTab === "interruptions"
+      activeTab === "interruptions" && hasAnyDispatch
         ? prisma.vehicle.findMany({
-            where: { organizationId, status: "ACTIVE", deletedAt: null },
-            select: { id: true, registrationNumber: true, make: true, model: true },
-          })
+          where: { organizationId, status: "ACTIVE", deletedAt: null },
+          select: { id: true, registrationNumber: true, make: true, model: true },
+        })
         : Promise.resolve([]),
-      activeTab === "interruptions"
+      activeTab === "interruptions" && hasAnyDispatch
         ? prisma.driver.findMany({
-            where: { organizationId, status: "ACTIVE", deletedAt: null },
-            select: { id: true, firstName: true, lastName: true },
-          })
+          where: { organizationId, status: "ACTIVE", deletedAt: null },
+          select: { id: true, firstName: true, lastName: true },
+        })
         : Promise.resolve([]),
     ]);
 
@@ -327,20 +372,26 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Link
-            href="/transport/vehicles"
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Fleet Vehicles
-          </Link>
-          <Link
-            href="/transport/drivers"
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Drivers Directory
-          </Link>
-        </div>
+        {(canViewVehicles || canViewDrivers) && (
+          <div className="flex flex-wrap gap-2">
+            {canViewVehicles && (
+              <Link
+                href="/transport/vehicles"
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Fleet Vehicles
+              </Link>
+            )}
+            {canViewDrivers && (
+              <Link
+                href="/transport/drivers"
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Drivers Directory
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       {/* KPI Strip */}
@@ -392,11 +443,10 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
 
         <Link
           href="/transport/trips?tab=interruptions"
-          className={`rounded-xl border p-4 shadow-2xs transition hover:border-rose-300 ${
-            pendingInterruptionsCount > 0
+          className={`rounded-xl border p-4 shadow-2xs transition hover:border-rose-300 ${pendingInterruptionsCount > 0
               ? "border-rose-200 bg-rose-50/40"
               : "border-slate-200 bg-white"
-          }`}
+            }`}
         >
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-slate-500 uppercase">
@@ -418,11 +468,10 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
 
         <Link
           href="/transport/trips?tab=completions"
-          className={`rounded-xl border p-4 shadow-2xs transition hover:border-blue-300 ${
-            pendingCompletionsCount > 0
+          className={`rounded-xl border p-4 shadow-2xs transition hover:border-blue-300 ${pendingCompletionsCount > 0
               ? "border-amber-200 bg-amber-50/40"
               : "border-slate-200 bg-white"
-          }`}
+            }`}
         >
           <div className="flex items-center justify-between">
             <p className="text-xs font-semibold text-slate-500 uppercase">
@@ -449,31 +498,28 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
           <div className="flex flex-wrap gap-1.5 rounded-xl bg-slate-100 p-1">
             <Link
               href="/transport/trips?tab=queue"
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                activeTab === "queue"
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${activeTab === "queue"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
-              }`}
+                }`}
             >
               Ready to Schedule ({readyToSchedule.length})
             </Link>
             <Link
               href="/transport/trips?tab=trips"
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                activeTab === "trips"
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${activeTab === "trips"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
-              }`}
+                }`}
             >
               Scheduled & Active Trips ({trips.length})
             </Link>
             <Link
               href="/transport/trips?tab=interruptions"
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                activeTab === "interruptions"
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${activeTab === "interruptions"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
-              }`}
+                }`}
             >
               <span>Interruption Reports</span>
               {pendingInterruptionsCount > 0 && (
@@ -484,11 +530,10 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
             </Link>
             <Link
               href="/transport/trips?tab=completions"
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${
-                activeTab === "completions"
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold ${activeTab === "completions"
                   ? "bg-white text-slate-900 shadow-2xs"
                   : "text-slate-600 hover:text-slate-900"
-              }`}
+                }`}
             >
               <span>Completion Reports</span>
               {pendingCompletionsCount > 0 && (
@@ -524,11 +569,10 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
           <div className="flex flex-wrap gap-2">
             <Link
               href="/transport/trips?tab=trips"
-              className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                !statusFilter
+              className={`rounded-full px-3 py-1 text-xs font-semibold ${!statusFilter
                   ? "bg-blue-600 text-white"
                   : "bg-slate-100 text-slate-700"
-              }`}
+                }`}
             >
               All Trip Statuses
             </Link>
@@ -536,11 +580,10 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
               <Link
                 key={st}
                 href={`/transport/trips?tab=trips&status=${st}`}
-                className={`rounded-full px-3 py-1 text-xs font-semibold ${
-                  statusFilter === st
+                className={`rounded-full px-3 py-1 text-xs font-semibold ${statusFilter === st
                     ? "bg-blue-600 text-white"
                     : "bg-slate-100 text-slate-700"
-                }`}
+                  }`}
               >
                 {st}
               </Link>
@@ -646,18 +689,29 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                         </td>
 
                         <td className="py-3.5 pl-4 text-right">
-                          <div className="inline-flex flex-col items-end gap-1.5">
-                            <Link
-                              href={`/transport/trips/schedule/${req.id}`}
-                              className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
-                            >
-                              Schedule Vehicle & Driver →
-                            </Link>
-                            <TransportCannotFulfilButton
-                              requestId={req.id}
-                              existingFlag={meta.transportFlagReason}
-                            />
-                          </div>
+                          {hasScopedTripPermission(
+                            authContext,
+                            PERMISSIONS.TRIPS_DISPATCH,
+                            organizationId,
+                            req.departmentId,
+                          ) ? (
+                            <div className="inline-flex flex-col items-end gap-1.5">
+                              <Link
+                                href={`/transport/trips/schedule/${req.id}`}
+                                className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs hover:bg-blue-700"
+                              >
+                                Schedule Vehicle & Driver →
+                              </Link>
+                              <TransportCannotFulfilButton
+                                requestId={req.id}
+                                existingFlag={meta.transportFlagReason}
+                              />
+                            </div>
+                          ) : (
+                            <span className="text-xs text-slate-400">
+                              View only
+                            </span>
+                          )}
                         </td>
                       </tr>
                     );
@@ -791,12 +845,23 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                       Trip Status: <strong>{rep.trip.status}</strong>
                     </span>
                   </div>
-                  <ManagerInterruptionReviewControl
-                    report={rep}
-                    tripId={rep.trip.id}
-                    availableVehicles={activeVehicles}
-                    availableDrivers={activeDrivers}
-                  />
+                  {hasScopedTripPermission(
+                    authContext,
+                    PERMISSIONS.TRIPS_DISPATCH,
+                    organizationId,
+                    rep.trip.transportationRequest.departmentId,
+                  ) ? (
+                    <ManagerInterruptionReviewControl
+                      report={rep}
+                      tripId={rep.trip.id}
+                      availableVehicles={activeVehicles}
+                      availableDrivers={activeDrivers}
+                    />
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      Status: <strong>{rep.status}</strong> — View-only access (dispatch permission required to review).
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -834,10 +899,21 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                       Trip Status: <strong>{rep.trip.status}</strong>
                     </span>
                   </div>
-                  <ManagerCompletionReviewControl
-                    report={serializeCompletionReportForReview(rep)}
-                    tripId={rep.trip.id}
-                  />
+                  {hasScopedTripPermission(
+                    authContext,
+                    PERMISSIONS.TRIPS_DISPATCH,
+                    organizationId,
+                    rep.trip.transportationRequest.departmentId,
+                  ) ? (
+                    <ManagerCompletionReviewControl
+                      report={serializeCompletionReportForReview(rep)}
+                      tripId={rep.trip.id}
+                    />
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                      Review Status: <strong>{rep.reviewStatus}</strong> — View-only access (dispatch permission required to review).
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

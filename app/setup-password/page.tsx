@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import Link from "next/link";
+import type { UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import SetupPasswordForm from "./setup-password-form";
 
@@ -7,15 +8,12 @@ type SetupPasswordPageProps = {
   searchParams: Promise<{ token?: string | string[] }>;
 };
 
-type InvitationRole =
-  | "ORGANIZATION_ADMINISTRATOR"
-  | "DEPARTMENT_USER"
-  | "TRANSPORT_MANAGER"
-  | "VICE_TRANSPORT_MANAGER"
-  | "DRIVER";
+type InvitationRole = Exclude<UserRole, "SYSTEM_ADMINISTRATOR">;
 
 type InvitationDetails = {
   role: InvitationRole;
+  roleLabel?: string;
+  departmentName?: string | null;
   firstName: string;
   middleName: string;
   lastName: string;
@@ -47,14 +45,11 @@ export default async function SetupPasswordPage({
             deletedAt: null,
             passwordHash: null,
             status: "INACTIVE",
-            role: {
-              in: [
-                "ORGANIZATION_ADMINISTRATOR",
-                "DEPARTMENT_USER",
-                "TRANSPORT_MANAGER",
-                "VICE_TRANSPORT_MANAGER",
-                "DRIVER",
-              ],
+            role: { not: "SYSTEM_ADMINISTRATOR" },
+            organizationId: { not: null },
+            organization: {
+              status: "ACTIVE",
+              deletedAt: null,
             },
           },
         },
@@ -62,11 +57,38 @@ export default async function SetupPasswordPage({
           user: {
             select: {
               role: true,
+              organizationId: true,
+              departmentId: true,
               firstName: true,
               middleName: true,
               lastName: true,
               email: true,
               pendingEmail: true,
+              roleAssignments: {
+                where: {
+                  status: "PENDING_VERIFICATION",
+                  role: {
+                    status: "ACTIVE",
+                    deletedAt: null,
+                  },
+                },
+                orderBy: { createdAt: "desc" },
+                select: {
+                  departmentId: true,
+                  role: {
+                    select: {
+                      name: true,
+                    },
+                  },
+                  department: {
+                    select: {
+                      name: true,
+                      status: true,
+                      deletedAt: true,
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -75,48 +97,61 @@ export default async function SetupPasswordPage({
     if (invitation) {
       const user = invitation.user;
 
-      if (
-        user.role === "ORGANIZATION_ADMINISTRATOR" ||
-        user.role === "DEPARTMENT_USER" ||
-        user.role === "TRANSPORT_MANAGER" ||
-        user.role === "VICE_TRANSPORT_MANAGER" ||
-        user.role === "DRIVER"
-      ) {
-        const firstName = user.firstName;
-        const middleName = user.middleName;
-        const lastName = user.lastName;
+      if (user.role !== "SYSTEM_ADMINISTRATOR" && user.organizationId) {
+        const isDepartmentUser = user.role === "DEPARTMENT_USER";
+        const isCustomUser = user.role === "CUSTOM";
 
-        // Invited drivers may not have a verified email yet.
-        const email = user.pendingEmail ?? user.email;
+        const validPendingAssignment = user.roleAssignments.find(
+          (a) =>
+            a.departmentId === null ||
+            (a.department &&
+              a.department.status === "ACTIVE" &&
+              a.department.deletedAt === null),
+        );
 
-        const hasRequiredDetails =
-          typeof firstName === "string" &&
-          firstName.trim().length > 0 &&
-          typeof middleName === "string" &&
-          middleName.trim().length > 0 &&
-          typeof lastName === "string" &&
-          lastName.trim().length > 0 &&
-          typeof email === "string" &&
-          email.trim().length > 0;
+        const scopeValid = isCustomUser
+          ? Boolean(validPendingAssignment)
+          : isDepartmentUser
+            ? Boolean(user.departmentId)
+            : user.departmentId === null;
 
-        if (hasRequiredDetails) {
-          invitationDetails = {
-            role: user.role,
-            firstName: firstName.trim(),
-            middleName: middleName.trim(),
-            lastName: lastName.trim(),
-            email: email.trim(),
-          };
-        } else if (
-          user.role === "ORGANIZATION_ADMINISTRATOR"
-        ) {
-          invitationDetails = {
-            role: "ORGANIZATION_ADMINISTRATOR",
-            firstName: "",
-            middleName: "",
-            lastName: "",
-            email: "",
-          };
+        if (scopeValid) {
+          const firstName = user.firstName;
+          const middleName = user.middleName;
+          const lastName = user.lastName;
+          const email = user.pendingEmail ?? user.email;
+
+          const hasRequiredDetails =
+            typeof firstName === "string" &&
+            firstName.trim().length > 0 &&
+            typeof middleName === "string" &&
+            middleName.trim().length > 0 &&
+            typeof lastName === "string" &&
+            lastName.trim().length > 0 &&
+            typeof email === "string" &&
+            email.trim().length > 0;
+
+          if (hasRequiredDetails) {
+            invitationDetails = {
+              role: user.role,
+              roleLabel: validPendingAssignment?.role.name,
+              departmentName: validPendingAssignment?.department?.name ?? null,
+              firstName: firstName.trim(),
+              middleName: middleName.trim(),
+              lastName: lastName.trim(),
+              email: email.trim(),
+            };
+          } else if (user.role === "ORGANIZATION_ADMINISTRATOR") {
+            invitationDetails = {
+              role: "ORGANIZATION_ADMINISTRATOR",
+              roleLabel: validPendingAssignment?.role.name ?? "Organization Administrator",
+              departmentName: null,
+              firstName: "",
+              middleName: "",
+              lastName: "",
+              email: "",
+            };
+          }
         }
       }
     }
@@ -173,6 +208,8 @@ export default async function SetupPasswordPage({
         <SetupPasswordForm
           token={token}
           role={invitationDetails.role}
+          roleLabel={invitationDetails.roleLabel}
+          departmentName={invitationDetails.departmentName}
           applicantDetails={applicantDetails}
         />
       </section>

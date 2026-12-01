@@ -1,9 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext, requirePermission, PERMISSIONS } from "@/lib/rbac";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   encodeSpecialRequirements,
@@ -20,18 +19,6 @@ const isUuid = (value: string): boolean =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     value.trim(),
   );
-
-const ORG_ADMIN_ROLES = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-];
-
-const TRANSPORT_ROLES = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-];
 
 async function requireVerifiedOrgPermission(permissionCode: string) {
   const authContext = await getAuthorizationContext();
@@ -60,6 +47,7 @@ async function requireVerifiedOrgPermission(permissionCode: string) {
       actorName: authContext.userName,
       organizationId: authContext.organizationId,
       organizationName: authContext.organizationName ?? "Organization",
+      authContext,
     },
   };
 }
@@ -115,6 +103,19 @@ export async function approveTransportationRequest(
         return {
           ok: false as const,
           error: "Transportation request not found.",
+        };
+      }
+
+      if (
+        !ctx.authContext.isSystemAdministrator &&
+        !ctx.authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE, {
+          organizationId: existing.organizationId,
+          departmentId: existing.departmentId,
+        })
+      ) {
+        return {
+          ok: false as const,
+          error: "You are not authorized to approve requests for this department.",
         };
       }
 
@@ -280,6 +281,19 @@ export async function rejectTransportationRequest(
         };
       }
 
+      if (
+        !ctx.authContext.isSystemAdministrator &&
+        !ctx.authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT, {
+          organizationId: existing.organizationId,
+          departmentId: existing.departmentId,
+        })
+      ) {
+        return {
+          ok: false as const,
+          error: "You are not authorized to reject requests for this department.",
+        };
+      }
+
       if (existing.status !== "PENDING") {
         return {
           ok: false as const,
@@ -415,6 +429,19 @@ export async function adminCancelApprovedRequest(
         };
       }
 
+      if (
+        !ctx.authContext.isSystemAdministrator &&
+        !ctx.authContext.hasPermission(PERMISSIONS.REQUESTS_CANCEL, {
+          organizationId: existing.organizationId,
+          departmentId: existing.departmentId,
+        })
+      ) {
+        return {
+          ok: false as const,
+          error: "You are not authorized to cancel requests for this department.",
+        };
+      }
+
       if (existing.status !== "APPROVED") {
         return {
           ok: false as const,
@@ -537,6 +564,19 @@ export async function flagUnfulfillableRequest(
         return {
           ok: false as const,
           error: "Approved request not found.",
+        };
+      }
+
+      if (
+        !ctx.authContext.isSystemAdministrator &&
+        !ctx.authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH, {
+          organizationId: ctx.organizationId,
+          departmentId: existing.departmentId,
+        })
+      ) {
+        return {
+          ok: false as const,
+          error: "You are not authorized to flag requests for this department.",
         };
       }
 

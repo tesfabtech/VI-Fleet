@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   resendDepartmentUserInvitation,
   resendDepartmentUserVerificationEmail,
@@ -11,7 +12,6 @@ import {
 import { getUserStage } from "../page";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALLOWED_ROLES = ["ORGANIZATION_ADMINISTRATOR", "VICE_ORGANIZATION_ADMINISTRATOR"];
 
 const MESSAGES: Record<string, string> = {
   "department-updated": "Department updated. Existing transport requests remain with their original department.",
@@ -38,12 +38,21 @@ export default async function DepartmentUserDetailPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role) || !session.user.organizationId) notFound();
+
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE)
+  ) {
+    notFound();
+  }
 
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
 
-  const organizationId = session.user.organizationId;
+  const organizationId = authContext.organizationId;
   const query = await searchParams;
 
   const [user, activeDepts] = await Promise.all([

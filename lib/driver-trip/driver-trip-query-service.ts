@@ -10,6 +10,11 @@ import {
   ForbiddenError,
 } from "./types";
 import { requireDriverRole, requireTransportManagerRole } from "./auth-context";
+import { PERMISSIONS } from "@/lib/rbac";
+import {
+  buildTripDepartmentScopeFilter,
+  getAuthorizedTripDepartmentScope,
+} from "@/lib/trips/access";
 import { decimalToNumber } from "./serializer";
 
 export async function getDriverDashboardData(authContext: AuthContext) {
@@ -235,13 +240,13 @@ export async function getDriverTripDetail(tripId: string, authContext: AuthConte
     },
     completionReport: trip.completionReport
       ? {
-          ...trip.completionReport,
-          submittedEndOdometer: decimalToNumber(trip.completionReport.submittedEndOdometer),
-          revisions: trip.completionReport.revisions.map((rev) => ({
-            ...rev,
-            submittedEndOdometer: decimalToNumber(rev.submittedEndOdometer),
-          })),
-        }
+        ...trip.completionReport,
+        submittedEndOdometer: decimalToNumber(trip.completionReport.submittedEndOdometer),
+        revisions: trip.completionReport.revisions.map((rev) => ({
+          ...rev,
+          submittedEndOdometer: decimalToNumber(rev.submittedEndOdometer),
+        })),
+      }
       : null,
     evidence: trip.evidence.map((ev) => ({
       ...ev,
@@ -258,12 +263,23 @@ export async function getManagerInterruptionReports(
     offset?: number;
   },
 ) {
-  requireTransportManagerRole(authContext);
+  requireTransportManagerRole(authContext, "view");
   const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
   const offset = Math.max(options?.offset ?? 0, 0);
 
+  const scopeWhere = authContext.rbacContext
+    ? buildTripDepartmentScopeFilter(
+      authContext.organizationId,
+      getAuthorizedTripDepartmentScope(authContext.rbacContext, [
+        PERMISSIONS.TRIPS_VIEW,
+        PERMISSIONS.TRIPS_DISPATCH,
+      ]),
+      "viaTrip",
+    )
+    : { organizationId: authContext.organizationId };
+
   const whereClause = {
-    organizationId: authContext.organizationId,
+    ...scopeWhere,
     ...(options?.status ? { status: options.status } : {}),
   };
 
@@ -302,12 +318,23 @@ export async function getManagerCompletionReports(
     offset?: number;
   },
 ) {
-  requireTransportManagerRole(authContext);
+  requireTransportManagerRole(authContext, "view");
   const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
   const offset = Math.max(options?.offset ?? 0, 0);
 
+  const scopeWhere = authContext.rbacContext
+    ? buildTripDepartmentScopeFilter(
+      authContext.organizationId,
+      getAuthorizedTripDepartmentScope(authContext.rbacContext, [
+        PERMISSIONS.TRIPS_VIEW,
+        PERMISSIONS.TRIPS_DISPATCH,
+      ]),
+      "viaTrip",
+    )
+    : { organizationId: authContext.organizationId };
+
   const whereClause = {
-    organizationId: authContext.organizationId,
+    ...scopeWhere,
     ...(options?.reviewStatus ? { reviewStatus: options.reviewStatus } : {}),
   };
 

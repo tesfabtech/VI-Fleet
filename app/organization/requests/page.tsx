@@ -3,7 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import type { Prisma, TransportationRequestStatus } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  createResourceScopeFilter,
+  getAuthorizationContext,
+  PERMISSIONS,
+} from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -12,10 +16,6 @@ import {
 } from "@/lib/department-auth";
 
 const PAGE_SIZE = 10;
-const ALLOWED_ROLES = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-];
 const STATUSES: TransportationRequestStatus[] = [
   "PENDING",
   "CHANGES_REQUESTED",
@@ -77,12 +77,20 @@ export default async function OrganizationRequestsReviewPage({
 
   const now = new Date();
   const in24Hours = new Date(now.getTime() + 24 * 3600_000);
+  const authorizedDeptIds = authContext.isSystemAdministrator
+    ? ("ALL" as const)
+    : authContext.getAuthorizedDepartmentIds(PERMISSIONS.REQUESTS_VIEW);
+  const scopeFilter = authContext.isSystemAdministrator
+    ? { organizationId }
+    : await createResourceScopeFilter(PERMISSIONS.REQUESTS_VIEW);
 
   const where: Prisma.TransportationRequestWhereInput = {
-    organizationId,
+    AND: [
+      scopeFilter,
+      ...(departmentFilter ? [{ departmentId: departmentFilter }] : []),
+    ],
     deletedAt: null,
     ...(statusFilter ? { status: statusFilter } : {}),
-    ...(departmentFilter ? { departmentId: departmentFilter } : {}),
     ...(priorityFilter === "URGENT"
       ? { specialRequirements: { contains: "PRIORITY=URGENT" } }
       : {}),
@@ -142,16 +150,22 @@ export default async function OrganizationRequestsReviewPage({
       },
     }),
     prisma.department.findMany({
-      where: { organizationId, deletedAt: null },
+      where: {
+        organizationId,
+        deletedAt: null,
+        ...(Array.isArray(authorizedDeptIds)
+          ? { id: { in: authorizedDeptIds } }
+          : {}),
+      },
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
     prisma.transportationRequest.count({
-      where: { organizationId, status: "PENDING", deletedAt: null },
+      where: { ...scopeFilter, status: "PENDING", deletedAt: null },
     }),
     prisma.transportationRequest.count({
       where: {
-        organizationId,
+        ...scopeFilter,
         status: "PENDING",
         deletedAt: null,
         OR: [
@@ -162,7 +176,7 @@ export default async function OrganizationRequestsReviewPage({
     }),
     prisma.transportationRequest.count({
       where: {
-        organizationId,
+        ...scopeFilter,
         status: "APPROVED",
         deletedAt: null,
         trip: { is: null },
@@ -170,7 +184,7 @@ export default async function OrganizationRequestsReviewPage({
     }),
     prisma.transportationRequest.count({
       where: {
-        organizationId,
+        ...scopeFilter,
         deletedAt: null,
         OR: [
           { status: { in: ["REJECTED", "CANCELLED"] } },

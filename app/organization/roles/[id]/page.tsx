@@ -188,6 +188,18 @@ export default async function RoleDetailsPage({
 
         {/* Action Controls */}
         <div className="flex items-center gap-2.5 shrink-0">
+          {isActive &&
+            role.slug !== "driver" &&
+            authContext.hasPermission(PERMISSIONS.ORG_ROLES_ASSIGN) &&
+            authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) && (
+              <Link
+                href={`/organization/assignments?role=${role.id}`}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3.5 py-2 text-sm font-medium text-white shadow-xs hover:bg-emerald-800"
+              >
+                + Add New User
+              </Link>
+            )}
+
           {!isBuiltIn && (
             <>
               <Link

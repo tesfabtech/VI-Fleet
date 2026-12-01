@@ -2,9 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { hasScopedTripPermission } from "@/lib/trips/access";
 import {
   decodeSpecialRequirements,
   encodeSpecialRequirements,
@@ -24,12 +24,6 @@ export type TripActionState = {
   message?: string;
   tripId?: string;
 };
-
-const TRANSPORT_MANAGERS = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-  "SYSTEM_ADMINISTRATOR",
-];
 
 const parseAddisDate = (val: string): Date | null => {
   const s = val.trim();
@@ -93,6 +87,7 @@ async function requireTransportManagerContext(
       actorName: authContext.userName,
       organizationId: authContext.organizationId,
       organizationName: authContext.organizationName ?? "Organization",
+      authContext,
     },
   };
 }
@@ -225,6 +220,19 @@ export async function scheduleOrReassignTrip(
         return {
           ok: false as const,
           error: "Transportation request not found.",
+        };
+      }
+      if (
+        !hasScopedTripPermission(
+          ctx.authContext,
+          PERMISSIONS.TRIPS_DISPATCH,
+          ctx.organizationId,
+          request.departmentId,
+        )
+      ) {
+        return {
+          ok: false as const,
+          error: "You are not authorized to schedule trips for this department.",
         };
       }
       if (request.status !== "APPROVED") {
@@ -378,31 +386,31 @@ export async function scheduleOrReassignTrip(
 
       const savedTrip = existingTrip
         ? await tx.trip.update({
-            where: { id: existingTrip.id },
-            data: {
-              vehicleId: vehicle.id,
-              driverId: driver.id,
-              scheduledStart,
-              scheduledEnd,
-              status: "SCHEDULED",
-              deletedAt: null,
-              notes: updatedNotes,
-            },
-            select: { id: true },
-          })
+          where: { id: existingTrip.id },
+          data: {
+            vehicleId: vehicle.id,
+            driverId: driver.id,
+            scheduledStart,
+            scheduledEnd,
+            status: "SCHEDULED",
+            deletedAt: null,
+            notes: updatedNotes,
+          },
+          select: { id: true },
+        })
         : await tx.trip.create({
-            data: {
-              organizationId: ctx.organizationId,
-              transportationRequestId: request.id,
-              vehicleId: vehicle.id,
-              driverId: driver.id,
-              scheduledStart,
-              scheduledEnd,
-              status: "SCHEDULED",
-              notes: updatedNotes,
-            },
-            select: { id: true },
-          });
+          data: {
+            organizationId: ctx.organizationId,
+            transportationRequestId: request.id,
+            vehicleId: vehicle.id,
+            driverId: driver.id,
+            scheduledStart,
+            scheduledEnd,
+            status: "SCHEDULED",
+            notes: updatedNotes,
+          },
+          select: { id: true },
+        });
 
       // Clear any previous transportFlagReason on the request now that it is scheduled
       if (meta.transportFlagReason) {
@@ -456,9 +464,12 @@ export async function updateTripLifecycleStatus(
   formData: FormData,
 ): Promise<TripActionState> {
   try {
-    const session = await auth();
-    if (!session?.user?.id) {
+    const authContext = await getAuthorizationContext();
+    if (!authContext?.userId) {
       return { error: "Session expired. Please sign in again." };
+    }
+    if (!authContext.organizationId) {
+      return { error: "Unauthorized user account." };
     }
 
     const tripId = String(formData.get("tripId") ?? "").trim();
@@ -476,68 +487,76 @@ export async function updateTripLifecycleStatus(
       return { error: "Invalid target trip status." };
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        email: true,
-        role: true,
-        status: true,
-        deletedAt: true,
-        organizationId: true,
-      },
-    });
-
-    if (!user || user.deletedAt || user.status !== "ACTIVE" || !user.organizationId) {
-      return { error: "Unauthorized user account." };
-    }
-
-    const actorName =
-      [user.firstName, user.lastName].filter(Boolean).join(" ").trim() ||
-      user.email ||
-      "User";
+    const organizationId = authContext.organizationId;
+    const actorName = authContext.userName;
 
     const outcome = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findFirst({
         where: {
           id: tripId,
-          organizationId: user.organizationId!,
+          organizationId,
           deletedAt: null,
         },
         include: {
           driver: { select: { id: true, userId: true, firstName: true, lastName: true } },
           vehicle: { select: { id: true, registrationNumber: true, currentOdometer: true } },
-          transportationRequest: { select: { id: true, purpose: true, origin: true, destination: true } },
+          transportationRequest: {
+            select: {
+              id: true,
+              departmentId: true,
+              purpose: true,
+              origin: true,
+              destination: true,
+            },
+          },
         },
       });
 
       if (!trip) return { ok: false as const, error: "Trip not found." };
 
-      const authContext = await getAuthorizationContext();
-      const isManager =
-        authContext?.isSystemAdministrator ||
-        (authContext?.hasPermission(PERMISSIONS.TRIPS_DISPATCH) ?? false) ||
-        (authContext?.hasPermission(PERMISSIONS.TRIPS_CANCEL) ?? false) ||
-        TRANSPORT_MANAGERS.includes(user.role);
+      const departmentId = trip.transportationRequest.departmentId;
+      const canDispatch = hasScopedTripPermission(
+        authContext,
+        PERMISSIONS.TRIPS_DISPATCH,
+        organizationId,
+        departmentId,
+      );
+      const canCancel =
+        canDispatch ||
+        hasScopedTripPermission(
+          authContext,
+          PERMISSIONS.TRIPS_CANCEL,
+          organizationId,
+          departmentId,
+        );
       const isAssignedDriver =
-        trip.driver.userId === user.id &&
-        ((authContext?.hasPermission(PERMISSIONS.TRIPS_EXECUTE) ?? false) ||
-          user.role === "DRIVER");
+        trip.driver.userId === authContext.userId &&
+        hasScopedTripPermission(
+          authContext,
+          PERMISSIONS.TRIPS_EXECUTE,
+          organizationId,
+          departmentId,
+        );
 
-      if (!isManager && !isAssignedDriver) {
-        return {
-          ok: false as const,
-          error: "Only a Transport Manager or the assigned driver can update this trip.",
-        };
-      }
+      const authorizedForTarget =
+        targetStatus === "IN_PROGRESS"
+          ? isAssignedDriver
+          : targetStatus === "CANCELLED"
+            ? canCancel || isAssignedDriver
+            : canDispatch || isAssignedDriver;
 
       // Issue #10 Invariant: Only the assigned driver can start a trip
       if (targetStatus === "IN_PROGRESS" && !isAssignedDriver) {
         return {
           ok: false as const,
           error: "Only the assigned driver can start a scheduled trip. Managers cannot start trips on behalf of drivers.",
+        };
+      }
+
+      if (!authorizedForTarget) {
+        return {
+          ok: false as const,
+          error: "Only an authorized manager or the assigned driver can update this trip.",
         };
       }
 
@@ -696,7 +715,7 @@ export async function updateTripLifecycleStatus(
 
       await tx.alert.create({
         data: {
-          organizationId: user.organizationId!,
+          organizationId,
           tripId: trip.id,
           vehicleId: trip.vehicle.id,
           driverId: trip.driver.id,

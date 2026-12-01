@@ -1,4 +1,4 @@
-import type { UserRole } from "@prisma/client";
+import type { RoleType, UserRole } from "@prisma/client";
 
 /**
  * Valid permission codes established in the Issue #42 permission catalog.
@@ -76,6 +76,7 @@ export interface ActiveAssignment {
   roleId: string;
   roleSlug: string;
   roleName: string;
+  roleType?: RoleType;
   scope: AssignmentScope;
   permissions: Set<string>;
 }

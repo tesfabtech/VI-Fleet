@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, PERMISSIONS } from "@/lib/rbac";
+import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 
 export default async function OrganizationDashboardPage() {
     const session = await auth();
@@ -13,6 +14,10 @@ export default async function OrganizationDashboardPage() {
         authContext = await requirePermission(PERMISSIONS.ORG_VIEW);
     } catch {
         notFound();
+    }
+
+    if (isCustomRoleDashboardUser(authContext)) {
+        redirect("/workspace");
     }
 
     const organizationId = authContext.organizationId;

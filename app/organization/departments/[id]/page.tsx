@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   approveApplicationFromDepartment,
   rejectApplicationFromDepartment,
@@ -62,14 +63,12 @@ export default async function DepartmentDetailsPage({
     redirect("/login");
   }
 
-  const allowedRoles = [
-    "ORGANIZATION_ADMINISTRATOR",
-    "VICE_ORGANIZATION_ADMINISTRATOR",
-  ];
-
+  const authContext = await getAuthorizationContext();
   if (
-    !allowedRoles.includes(session.user.role) ||
-    !session.user.organizationId
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE)
   ) {
     notFound();
   }
@@ -80,7 +79,7 @@ export default async function DepartmentDetailsPage({
     notFound();
   }
 
-  const organizationId = session.user.organizationId;
+  const organizationId = authContext.organizationId;
   const queryParams = await searchParams;
 
   const department = await prisma.department.findFirst({

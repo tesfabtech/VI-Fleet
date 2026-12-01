@@ -5,13 +5,18 @@ import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 export default async function NewDriverPage() {
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) {
+  if (!authContext) {
     redirect("/login");
+  }
+  if (!authContext.organizationId) {
+    notFound();
   }
 
   if (
     !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE)
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE, {
+      organizationId: authContext.organizationId,
+    })
   ) {
     notFound();
   }

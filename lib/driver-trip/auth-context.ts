@@ -119,6 +119,7 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
     organizationName: user.organization.name,
     driver: driverProfile,
     permissions,
+    rbacContext,
   };
 }
 
@@ -129,11 +130,47 @@ export function requireDriverRole(ctx: AuthContext): AuthenticatedDriverProfile 
   return ctx.driver;
 }
 
-export function requireTransportManagerRole(ctx: AuthContext): void {
+export function requireTransportManagerRole(
+  ctx: AuthContext,
+  capability: "view" | "dispatch" = "dispatch",
+  departmentId?: string | null,
+): void {
+  if (ctx.rbacContext) {
+    const requiredPermissions =
+      capability === "view"
+        ? [PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_DISPATCH]
+        : [PERMISSIONS.TRIPS_DISPATCH];
+
+    const allowed =
+      ctx.rbacContext.isSystemAdministrator ||
+      requiredPermissions.some((permission) =>
+        departmentId !== undefined
+          ? ctx.rbacContext!.hasPermission(permission, {
+            organizationId: ctx.organizationId,
+            departmentId: departmentId ?? undefined,
+          })
+          : ctx.rbacContext!.hasPermission(permission),
+      );
+
+    if (!allowed) {
+      throw new ForbiddenError(
+        "Only authorized Transport Managers can perform this operation.",
+      );
+    }
+    return;
+  }
+
   const hasManagerPermission =
-    ctx.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
-    ctx.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
-    TRANSPORT_MANAGERS.includes(ctx.role);
+    capability === "view"
+      ? Boolean(
+        ctx.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+        ctx.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
+        TRANSPORT_MANAGERS.includes(ctx.role),
+      )
+      : Boolean(
+        ctx.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+        TRANSPORT_MANAGERS.includes(ctx.role),
+      );
 
   if (!hasManagerPermission) {
     throw new ForbiddenError("Only authorized Transport Managers can perform this operation.");

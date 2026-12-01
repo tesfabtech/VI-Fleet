@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { updateDriverProfile } from "../../management-actions";
@@ -14,11 +13,6 @@ type EditDriverPageProps = {
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-const ALLOWED_ROLES = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-] as const;
 
 const ERROR_MESSAGES: Record<string, string> = {
   "missing-fields": "First name, last name, and license number are required.",
@@ -38,13 +32,17 @@ export default async function EditDriverPage({
   searchParams,
 }: EditDriverPageProps) {
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) {
+  if (!authContext) {
     redirect("/login");
   }
+  if (!authContext.organizationId) {
+    notFound();
+  }
 
+  const organizationId = authContext.organizationId;
   if (
     !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE)
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE, { organizationId })
   ) {
     notFound();
   }
@@ -55,7 +53,6 @@ export default async function EditDriverPage({
   }
 
   const query = await searchParams;
-  const organizationId = authContext.organizationId;
 
   const [driver, activeVehicles] = await Promise.all([
     prisma.driver.findFirst({

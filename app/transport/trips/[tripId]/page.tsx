@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { hasScopedTripPermission } from "@/lib/trips/access";
 import { formatVehicleLabel } from "@/lib/drivers/preferred-vehicle";
 import {
   decodeSpecialRequirements,
@@ -31,12 +31,6 @@ import {
 } from "@/lib/driver-trip/serializer";
 import { PhotoEvidenceViewer } from "@/components/driver/photo-evidence-viewer";
 
-const ALLOWED_ROLES = [
-  "SYSTEM_ADMINISTRATOR",
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-];
-
 const badgeStyles: Record<string, string> = {
   SCHEDULED: "bg-blue-50 text-blue-800 border-blue-200",
   IN_PROGRESS: "bg-amber-50 text-amber-800 border-amber-200",
@@ -53,11 +47,9 @@ export default async function TransportTripDetailPage({
   params,
   searchParams,
 }: PageProps) {
-  const session = await auth();
-  if (!session?.user?.id) redirect("/login");
-
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) notFound();
+  if (!authContext) redirect("/login");
+  if (!authContext.organizationId) notFound();
 
   const hasAccess =
     authContext.isSystemAdministrator ||
@@ -148,13 +140,39 @@ export default async function TransportTripDetailPage({
   if (!trip) notFound();
 
   const req = trip.transportationRequest;
+  if (
+    !hasScopedTripPermission(
+      authContext,
+      [PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_DISPATCH],
+      organizationId,
+      req.departmentId,
+    )
+  ) {
+    notFound();
+  }
+
+  const canDispatch = hasScopedTripPermission(
+    authContext,
+    PERMISSIONS.TRIPS_DISPATCH,
+    organizationId,
+    req.departmentId,
+  );
+  const canManageLifecycle =
+    canDispatch ||
+    hasScopedTripPermission(
+      authContext,
+      PERMISSIONS.TRIPS_CANCEL,
+      organizationId,
+      req.departmentId,
+    );
+
   const meta = decodeSpecialRequirements(req.specialRequirements);
   const { cleanNotes, history } = parseTripNotesAndHistory(trip.notes);
 
   let evaluatedVehicles: ReturnType<typeof evaluateVehicleCandidate>[] = [];
   let evaluatedDrivers: ReturnType<typeof evaluateDriverCandidate>[] = [];
 
-  if (trip.status === "SCHEDULED") {
+  if (canDispatch && trip.status === "SCHEDULED") {
     const { bufferedStart, bufferedEnd } = getBufferedWindow(
       trip.scheduledStart,
       trip.scheduledEnd,
@@ -330,16 +348,18 @@ export default async function TransportTripDetailPage({
   }
 
   // Vehicles and drivers list for interruption reassignment
-  const [fleetVehicles, fleetDrivers] = await Promise.all([
-    prisma.vehicle.findMany({
-      where: { organizationId, status: "ACTIVE", deletedAt: null },
-      select: { id: true, registrationNumber: true, make: true, model: true },
-    }),
-    prisma.driver.findMany({
-      where: { organizationId, status: "ACTIVE", deletedAt: null },
-      select: { id: true, firstName: true, lastName: true },
-    }),
-  ]);
+  const [fleetVehicles, fleetDrivers] = canDispatch
+    ? await Promise.all([
+        prisma.vehicle.findMany({
+          where: { organizationId, status: "ACTIVE", deletedAt: null },
+          select: { id: true, registrationNumber: true, make: true, model: true },
+        }),
+        prisma.driver.findMany({
+          where: { organizationId, status: "ACTIVE", deletedAt: null },
+          select: { id: true, firstName: true, lastName: true },
+        }),
+      ])
+    : [[], []];
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -449,15 +469,27 @@ export default async function TransportTripDetailPage({
             </h2>
           </div>
           <div className="space-y-3">
-            {trip.interruptionReports.map((report) => (
-              <ManagerInterruptionReviewControl
-                key={report.id}
-                report={report}
-                tripId={trip.id}
-                availableVehicles={fleetVehicles}
-                availableDrivers={fleetDrivers}
-              />
-            ))}
+            {trip.interruptionReports.map((report) =>
+              canDispatch ? (
+                <ManagerInterruptionReviewControl
+                  key={report.id}
+                  report={report}
+                  tripId={trip.id}
+                  availableVehicles={fleetVehicles}
+                  availableDrivers={fleetDrivers}
+                />
+              ) : (
+                <div
+                  key={report.id}
+                  className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-700 shadow-xs"
+                >
+                  <p className="font-semibold text-slate-900">
+                    {report.category.replace(/_/g, " ")} ({report.status})
+                  </p>
+                  <p className="mt-1">{report.description}</p>
+                </div>
+              ),
+            )}
           </div>
         </section>
       )}
@@ -468,28 +500,39 @@ export default async function TransportTripDetailPage({
           <h2 className="text-sm font-bold text-slate-900">
             Driver Completion Report & Sign-off
           </h2>
-          <ManagerCompletionReviewControl
-            report={serializeCompletionReportForReview(trip.completionReport)}
-            tripId={trip.id}
-          />
+          {canDispatch ? (
+            <ManagerCompletionReviewControl
+              report={serializeCompletionReportForReview(trip.completionReport)}
+              tripId={trip.id}
+            />
+          ) : (
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 text-xs text-slate-700 shadow-xs">
+              <p className="font-semibold text-slate-900">
+                Review Status: {trip.completionReport.reviewStatus} (Outcome: {trip.completionReport.outcome})
+              </p>
+              <p className="mt-1">{trip.completionReport.description}</p>
+            </div>
+          )}
         </section>
       )}
 
       {/* Lifecycle Controls */}
-      <TripLifecycleControls
-        tripId={trip.id}
-        currentStatus={trip.status}
-        defaultOdometer={
-          trip.startOdometer
-            ? Number(trip.startOdometer)
-            : trip.vehicle.currentOdometer
-              ? Number(trip.vehicle.currentOdometer)
-              : null
-        }
-      />
+      {canManageLifecycle && (
+        <TripLifecycleControls
+          tripId={trip.id}
+          currentStatus={trip.status}
+          defaultOdometer={
+            trip.startOdometer
+              ? Number(trip.startOdometer)
+              : trip.vehicle.currentOdometer
+                ? Number(trip.vehicle.currentOdometer)
+                : null
+          }
+        />
+      )}
 
       {/* Reassign Form for Scheduled Trips */}
-      {trip.status === "SCHEDULED" && (
+      {canDispatch && trip.status === "SCHEDULED" && (
         <ScheduleOrReassignTripForm
           mode="reassign"
           requestId={req.id}

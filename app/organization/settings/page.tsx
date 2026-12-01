@@ -2,17 +2,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   updateAdministratorPassword,
   updateAdministratorProfile,
   updateOrganizationProfile,
 } from "./actions";
 import ThemePreferences from "./theme-preferences";
-
-const ALLOWED_ROLES = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-] as const;
 
 type SettingsPageProps = {
   searchParams: Promise<{
@@ -91,20 +87,17 @@ export default async function OrganizationSettingsPage({
     redirect("/login");
   }
 
+  const authContext = await getAuthorizationContext();
   if (
-    !session.user.role ||
-    !ALLOWED_ROLES.includes(
-      session.user.role as (typeof ALLOWED_ROLES)[number],
-    )
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_UPDATE)
   ) {
     notFound();
   }
 
-  const organizationId = session.user.organizationId;
-
-  if (!organizationId) {
-    notFound();
-  }
+  const organizationId = authContext.organizationId;
 
   const params = await searchParams;
   const now = new Date();

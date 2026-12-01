@@ -2,17 +2,49 @@ import type { UserRole } from "@prisma/client";
 import type { AuthorizationContext } from "@/lib/rbac/types";
 import { PERMISSIONS, BUILT_IN_ROLES } from "@/lib/rbac/permissions";
 
+const BUILT_IN_SLUG_SET = new Set<string>(Object.values(BUILT_IN_ROLES));
+
+/**
+ * Determines whether an organization user should be routed to the unified
+ * permission-driven custom-role dashboard (/workspace).
+ *
+ * Rules:
+ * - Platform System Administrators are always separate (/admin).
+ * - Organization users with at least one active CUSTOM role assignment -> true.
+ * - Organization users with both built-in and custom role assignments -> true.
+ * - Organization users whose legacyRole is CUSTOM -> true.
+ * - Built-in-only organization users and Driver-only users -> false.
+ */
+export function isCustomRoleDashboardUser(
+  context: AuthorizationContext | null,
+): boolean {
+  if (!context || context.isSystemAdministrator) {
+    return false;
+  }
+
+  if (context.legacyRole === "CUSTOM") {
+    return true;
+  }
+
+  return context.assignments.some(
+    (a) =>
+      a.roleType === "CUSTOM" ||
+      (a.roleType === undefined && !BUILT_IN_SLUG_SET.has(a.roleSlug)),
+  );
+}
+
 /**
  * Resolves the appropriate destination dashboard URL for an authenticated user
  * based on their database-authoritative effective permissions and assignments.
  *
  * Priority Order:
  * 1. Platform Administrator -> /admin
- * 2. Organization Administration (org-admin role, administrative permissions, or org:view without transport operations) -> /organization
- * 3. Transport Operations (trips:dispatch, trips:view, vehicles:view, drivers:view, maintenance:view) -> /transport
- * 4. Department User permissions (requests:create, requests:view, requests:cancel) -> /department
- * 5. Driver Execution permission (trips:execute) -> /driver
- * 6. Fallback to legacy User.role mapping if no matching assignments.
+ * 2. Custom-role or mixed built-in/custom organization user -> /workspace
+ * 3. Organization Administration (built-in org-admin / vice-org-admin) -> /organization
+ * 4. Transport Operations (built-in transport-manager / vice-transport-manager) -> /transport
+ * 5. Department User permissions -> /department
+ * 6. Driver Execution permission -> /driver
+ * 7. Fallback to legacy User.role mapping if no matching assignments.
  */
 export function resolveUserDashboardPath(
   context: AuthorizationContext | null,
@@ -24,6 +56,11 @@ export function resolveUserDashboardPath(
   // 1. Platform Administrator
   if (context.isSystemAdministrator) {
     return "/admin";
+  }
+
+  // 2. Unified permission-driven dashboard for custom-role and mixed-role users
+  if (isCustomRoleDashboardUser(context)) {
+    return "/workspace";
   }
 
   const hasOrgAdminPerm =
@@ -115,6 +152,9 @@ export function getDashboardPath(role: UserRole): string {
 
     case "DRIVER":
       return "/driver";
+
+    case "CUSTOM":
+      return "/workspace";
 
     default: {
       const exhaustiveCheck: never = role;

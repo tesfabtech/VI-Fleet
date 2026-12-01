@@ -74,7 +74,12 @@ export async function uploadTripEvidence(
       organizationId: authContext.organizationId,
       deletedAt: null,
     },
-    select: { id: true, driverId: true, status: true },
+    select: {
+      id: true,
+      driverId: true,
+      status: true,
+      transportationRequest: { select: { departmentId: true } },
+    },
   });
 
   if (!trip) {
@@ -83,10 +88,19 @@ export async function uploadTripEvidence(
 
   const isAssignedDriver =
     Boolean(authContext.driver?.id && authContext.driver.id === trip.driverId);
-  const isManager =
-    authContext.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
-    authContext.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
-    TRANSPORT_MANAGERS.includes(authContext.role);
+  const isManager = authContext.rbacContext
+    ? authContext.rbacContext.isSystemAdministrator ||
+      authContext.rbacContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH, {
+        organizationId: authContext.organizationId,
+        departmentId: trip.transportationRequest.departmentId,
+      }) ||
+      authContext.rbacContext.hasPermission(PERMISSIONS.TRIPS_VIEW, {
+        organizationId: authContext.organizationId,
+        departmentId: trip.transportationRequest.departmentId,
+      })
+    : authContext.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+      authContext.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
+      TRANSPORT_MANAGERS.includes(authContext.role);
 
   if (!isAssignedDriver && !isManager) {
     throw new ForbiddenError("Only the assigned driver or a transport manager can upload evidence for this trip.");
@@ -164,6 +178,7 @@ export async function getEvidenceSignedUrl(
       trip: {
         select: {
           driverId: true,
+          transportationRequest: { select: { departmentId: true } },
         },
       },
     },
@@ -175,10 +190,19 @@ export async function getEvidenceSignedUrl(
 
   const isAssignedDriver =
     Boolean(authContext.driver?.id && authContext.driver.id === evidence.trip.driverId);
-  const isManager =
-    authContext.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
-    authContext.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
-    TRANSPORT_MANAGERS.includes(authContext.role);
+  const isManager = authContext.rbacContext
+    ? authContext.rbacContext.isSystemAdministrator ||
+      authContext.rbacContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH, {
+        organizationId: authContext.organizationId,
+        departmentId: evidence.trip.transportationRequest.departmentId,
+      }) ||
+      authContext.rbacContext.hasPermission(PERMISSIONS.TRIPS_VIEW, {
+        organizationId: authContext.organizationId,
+        departmentId: evidence.trip.transportationRequest.departmentId,
+      })
+    : authContext.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
+      authContext.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
+      TRANSPORT_MANAGERS.includes(authContext.role);
 
   if (!isAssignedDriver && !isManager) {
     throw new ForbiddenError("You are not authorized to view evidence for this trip.");

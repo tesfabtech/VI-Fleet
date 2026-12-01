@@ -3,16 +3,10 @@
 import bcrypt from "bcryptjs";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const SETTINGS_PATH = "/organization/settings";
-
-const ALLOWED_ROLES = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-] as const;
 
 function readText(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -38,15 +32,17 @@ async function getAuthorizedOrganizationAdmin() {
     redirect("/login");
   }
 
-  if (
-    !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(PERMISSIONS.ORG_UPDATE)
-  ) {
-    redirect("/dashboard");
-  }
-
   if (!authContext.organizationId) {
     redirect("/login");
+  }
+
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.ORG_UPDATE, {
+      organizationId: authContext.organizationId,
+    })
+  ) {
+    redirect("/dashboard");
   }
 
   const adminUser = await prisma.user.findFirst({

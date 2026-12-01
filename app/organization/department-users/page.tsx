@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DepartmentUserApplicationStatus, UserStatus } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   approveDepartmentUserApplication,
   createDepartmentUserInvitation,
@@ -10,7 +11,6 @@ import {
   rejectDepartmentUserApplication,
 } from "./actions";
 
-const ALLOWED_ROLES = ["ORGANIZATION_ADMINISTRATOR", "VICE_ORGANIZATION_ADMINISTRATOR"];
 const PAGE_SIZE = 20;
 
 const MESSAGES: Record<string, string> = {
@@ -54,9 +54,18 @@ export default async function DepartmentUsersPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role) || !session.user.organizationId) notFound();
 
-  const organizationId = session.user.organizationId;
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE)
+  ) {
+    notFound();
+  }
+
+  const organizationId = authContext.organizationId;
   const params = await searchParams;
   const q = params.q?.trim() ?? "";
   const departmentId = params.departmentId?.trim() || undefined;
@@ -74,15 +83,15 @@ export default async function DepartmentUsersPage({
     ...(userStatus ? { status: userStatus } : {}),
     ...(q
       ? {
-          OR: [
-            { firstName: { contains: q, mode: "insensitive" as const } },
-            { middleName: { contains: q, mode: "insensitive" as const } },
-            { lastName: { contains: q, mode: "insensitive" as const } },
-            { email: { contains: q, mode: "insensitive" as const } },
-            { pendingEmail: { contains: q, mode: "insensitive" as const } },
-            { phone: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
+        OR: [
+          { firstName: { contains: q, mode: "insensitive" as const } },
+          { middleName: { contains: q, mode: "insensitive" as const } },
+          { lastName: { contains: q, mode: "insensitive" as const } },
+          { email: { contains: q, mode: "insensitive" as const } },
+          { pendingEmail: { contains: q, mode: "insensitive" as const } },
+          { phone: { contains: q, mode: "insensitive" as const } },
+        ],
+      }
       : {}),
   };
 

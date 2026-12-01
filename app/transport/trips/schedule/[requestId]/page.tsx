@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { hasScopedTripPermission } from "@/lib/trips/access";
 import { formatVehicleLabel } from "@/lib/drivers/preferred-vehicle";
 import {
   decodeSpecialRequirements,
@@ -18,12 +18,6 @@ import {
 } from "@/lib/trip-scheduling";
 import { ScheduleOrReassignTripForm } from "../../trip-forms";
 
-const ALLOWED_ROLES = [
-  "SYSTEM_ADMINISTRATOR",
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-];
-
 type PageProps = {
   params: Promise<{ requestId: string }>;
 };
@@ -31,11 +25,9 @@ type PageProps = {
 export default async function ScheduleApprovedRequestPage({
   params,
 }: PageProps) {
-  const session = await auth();
-  if (!session?.user?.id) redirect("/login");
-
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) notFound();
+  if (!authContext) redirect("/login");
+  if (!authContext.organizationId) notFound();
 
   const hasAccess =
     authContext.isSystemAdministrator ||
@@ -66,6 +58,17 @@ export default async function ScheduleApprovedRequestPage({
   });
 
   if (!request) notFound();
+
+  if (
+    !hasScopedTripPermission(
+      authContext,
+      PERMISSIONS.TRIPS_DISPATCH,
+      organizationId,
+      request.departmentId,
+    )
+  ) {
+    notFound();
+  }
 
   if (request.trip && request.trip.status !== "CANCELLED") {
     redirect(`/transport/trips/${request.trip.id}`);

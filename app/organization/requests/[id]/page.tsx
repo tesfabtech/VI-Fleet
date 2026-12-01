@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   canReviewTransportationRequest,
   decodeSpecialRequirements,
@@ -13,11 +14,6 @@ import {
   AdminCancelApprovedCard,
   ReviewDecisionCard,
 } from "../review-actions";
-
-const ALLOWED_ROLES = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-];
 
 const statusBadge: Record<string, string> = {
   PENDING: "bg-amber-50 text-amber-800 border-amber-200",
@@ -35,33 +31,20 @@ export default async function OrganizationRequestDetailPage({
 }: PageProps) {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role)) notFound();
 
-  const { id } = await params;
-  if (!isUuid(id)) notFound();
-
-  const adminUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    include: {
-      organization: {
-        select: { id: true, name: true, status: true, deletedAt: true },
-      },
-    },
-  });
-
+  const authContext = await getAuthorizationContext();
   if (
-    !adminUser ||
-    adminUser.deletedAt !== null ||
-    adminUser.status !== "ACTIVE" ||
-    !adminUser.organizationId ||
-    !adminUser.organization ||
-    adminUser.organization.deletedAt !== null ||
-    adminUser.organization.status !== "ACTIVE"
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator
   ) {
     notFound();
   }
 
-  const organizationId = adminUser.organizationId;
+  const { id } = await params;
+  if (!isUuid(id)) notFound();
+
+  const organizationId = authContext.organizationId;
 
   const request = await prisma.transportationRequest.findFirst({
     where: {
@@ -109,6 +92,15 @@ export default async function OrganizationRequestDetailPage({
   });
 
   if (!request) notFound();
+
+  try {
+    authContext.requireResourceAccess(PERMISSIONS.REQUESTS_VIEW, {
+      organizationId: request.organizationId,
+      departmentId: request.departmentId,
+    });
+  } catch {
+    notFound();
+  }
 
   // Advisory Window-Based Fleet Feasibility Check in [requestedStart, requestedEnd]
   const [windowFreeVehicles, totalActiveVehicles, overlappingApprovedRequests] =
@@ -169,14 +161,19 @@ export default async function OrganizationRequestDetailPage({
   );
 
   const meta = decodeSpecialRequirements(request.specialRequirements);
-  const canReview = canReviewTransportationRequest(
-    request.status,
-    request.deletedAt,
-  );
+  const resourceScope = {
+    organizationId: request.organizationId,
+    departmentId: request.departmentId,
+  };
+  const canReview =
+    canReviewTransportationRequest(request.status, request.deletedAt) &&
+    (authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE, resourceScope) ||
+      authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT, resourceScope));
   const isExpired =
     request.status === "PENDING" &&
     request.requestedStart.getTime() < Date.now();
   const canAdminCancel =
+    authContext.hasPermission(PERMISSIONS.REQUESTS_CANCEL, resourceScope) &&
     request.status === "APPROVED" &&
     (!request.trip ||
       (request.trip.status !== "IN_PROGRESS" &&

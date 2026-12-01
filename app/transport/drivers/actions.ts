@@ -1,7 +1,6 @@
 "use server";
 
 import { randomBytes, createHash } from "node:crypto";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import {
   getAppUrl,
@@ -10,11 +9,6 @@ import {
 import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-
-const ALLOWED_ROLES = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-] as const;
 
 function normalizeText(value: FormDataEntryValue | null): string {
   return typeof value === "string" ? value.trim() : "";
@@ -36,7 +30,9 @@ export async function createDriver(formData: FormData): Promise<void> {
 
   if (
     !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE)
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE, {
+      organizationId: authContext.organizationId,
+    })
   ) {
     redirect("/transport/drivers?error=forbidden");
   }

@@ -7,7 +7,7 @@ import {
   PERMISSIONS,
 } from "@/lib/rbac";
 import { createRole } from "../actions";
-import { PermissionSelector } from "../role-components";
+import { PermissionSelector, RoleScopeSelector } from "../role-components";
 
 type NewRolePageProps = {
   searchParams: Promise<{
@@ -22,6 +22,7 @@ const errorMessages: Record<string, string> = {
   "duplicate-name": "A role with that name already exists in your organization.",
   "reserved-name": "That role name is reserved for system built-in roles.",
   "invalid-permissions": "One or more selected permissions are invalid.",
+  "invalid-scope": "Select a valid role assignment scope.",
   "platform-permission-rejected":
     "Platform-only permissions cannot be assigned to organization roles.",
   unauthorized: "You do not have permission to create organization roles.",
@@ -151,6 +152,11 @@ export default async function NewCustomRolePage({
                 placeholder="e.g. Coordinates day-to-day vehicle inspections and logs fuel consumption records."
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
               />
+            </div>
+
+            {/* Scope Configuration */}
+            <div className="pt-2">
+              <RoleScopeSelector defaultValue="ORGANIZATION_ONLY" />
             </div>
           </div>
         </section>

@@ -2,6 +2,11 @@ import type { ReactNode } from "react";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 import { requireDepartmentUserContext } from "@/lib/department-auth";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { isCustomRoleDashboardUser } from "@/lib/dashboard";
+import {
+  buildCustomRoleNavigation,
+  formatWorkspaceRoleLabel,
+} from "@/lib/workspace";
 
 export default async function DepartmentLayout({
   children,
@@ -10,6 +15,21 @@ export default async function DepartmentLayout({
 }) {
   const ctx = await requireDepartmentUserContext();
   const authContext = await getAuthorizationContext();
+
+  if (authContext && isCustomRoleDashboardUser(authContext)) {
+    return (
+      <ManagementDashboardShell
+        brand="Workspace"
+        roleLabel={formatWorkspaceRoleLabel(authContext)}
+        userName={ctx.userName}
+        navigation={buildCustomRoleNavigation(authContext)}
+        homeHref="/workspace"
+        subtitle={ctx.organizationName}
+      >
+        {children}
+      </ManagementDashboardShell>
+    );
+  }
 
   const canCreate = Boolean(
     authContext?.hasPermission(PERMISSIONS.REQUESTS_CREATE, {

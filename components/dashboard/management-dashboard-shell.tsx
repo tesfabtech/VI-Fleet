@@ -60,18 +60,24 @@ export default function ManagementDashboardShell({
     homeHref ||
     navigation.find((item) => item.label.toLowerCase() === "overview")?.href ||
     navigation.find((item) => item.href)?.href ||
-    (brand === "Organization"
-      ? "/organization"
-      : brand === "Department"
-        ? "/department"
-        : brand === "Transport"
-          ? "/transport"
-          : brand === "Administration" || brand === "System Administrator"
-            ? "/admin"
-            : "/");
+    (brand === "Workspace"
+      ? "/workspace"
+      : brand === "Organization"
+        ? "/organization"
+        : brand === "Department"
+          ? "/department"
+          : brand === "Transport"
+            ? "/transport"
+            : brand === "Administration" || brand === "System Administrator"
+              ? "/admin"
+              : "/");
 
   const settingsHref =
-    brand === "Organization" ? "/organization/settings" : undefined;
+    brand === "Organization" ||
+    (brand === "Workspace" &&
+      navigation.some((item) => item.href === "/organization/settings"))
+      ? "/organization/settings"
+      : undefined;
 
   // Initialize and synchronize theme
   useEffect(() => {

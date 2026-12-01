@@ -16,7 +16,8 @@ import { ForbiddenError } from "./types";
 export interface PendingRoleAssignmentParams {
   organizationId: string;
   userId: string;
-  roleSlug: BuiltInRoleSlug;
+  roleSlug?: BuiltInRoleSlug;
+  roleId?: string;
   departmentId?: string | null;
   assignedById?: string | null;
 }
@@ -25,7 +26,7 @@ export interface PendingRoleAssignmentParams {
  * Creates a PENDING_VERIFICATION role assignment for an invited organization user.
  *
  * Rules:
- * - Resolves the active built-in role matching roleSlug for the organization.
+ * - Resolves the active role matching roleId or roleSlug for the organization.
  * - Validates role scope allowed (ORGANIZATION_ONLY requires null departmentId; DEPARTMENT_ONLY requires departmentId).
  * - Avoids duplicate ACTIVE or PENDING_VERIFICATION assignments.
  * - Never reactivates an INACTIVE or REVOKED assignment.
@@ -39,38 +40,47 @@ export async function createPendingRoleAssignment(
     organizationId,
     userId,
     roleSlug,
+    roleId,
     departmentId = null,
     assignedById = null,
   } = params;
 
-  // 1. Locate the active built-in role
+  if (!roleId && !roleSlug) {
+    throw new Error("Either roleId or roleSlug must be provided.");
+  }
+
+  // 1. Locate the active organization role
   const role = await tx.organizationRole.findFirst({
     where: {
       organizationId,
-      slug: roleSlug,
+      ...(roleId ? { id: roleId } : { slug: roleSlug }),
       status: "ACTIVE",
       deletedAt: null,
     },
     select: {
       id: true,
+      slug: true,
       scopeAllowed: true,
     },
   });
 
   if (!role) {
     throw new Error(
-      `Active organization role not found for slug "${roleSlug}" in organization "${organizationId}".`,
+      `Active organization role not found for "${roleId ?? roleSlug}" in organization "${organizationId}".`,
     );
   }
 
   // 2. Validate department scope according to role constraints
   if (role.scopeAllowed === "ORGANIZATION_ONLY" && departmentId !== null) {
     throw new Error(
-      `Role "${roleSlug}" is organization-only and cannot be scoped to a department.`,
+      `Role "${role.slug}" is organization-only and cannot be scoped to a department.`,
     );
   }
   if (role.scopeAllowed === "DEPARTMENT_ONLY" && departmentId === null) {
-    throw new Error(`Role "${roleSlug}" requires a department scope.`);
+    throw new Error(`Role "${role.slug}" requires a department scope.`);
+  }
+  if (role.slug === "department-user" && departmentId === null) {
+    throw new Error(`Role "${role.slug}" requires a department scope.`);
   }
 
   // If departmentId is provided, verify that the department exists and belongs to the organization
@@ -164,6 +174,7 @@ export interface OrganizationUserWithAssignments {
   status: UserStatus;
   departmentId: string | null;
   departmentName: string | null;
+  hasPassword: boolean;
   createdAt: Date;
   assignments: UserRoleAssignmentItem[];
   activeAssignmentCount: number;
@@ -207,6 +218,7 @@ export interface UserAssignmentDetailsResult {
     status: UserStatus;
     departmentId: string | null;
     departmentName: string | null;
+    hasPassword: boolean;
     createdAt: Date;
   };
   assignments: UserRoleAssignmentItem[];
@@ -321,6 +333,7 @@ export async function getOrganizationUserAssignments(
         phone: true,
         role: true,
         status: true,
+        passwordHash: true,
         departmentId: true,
         createdAt: true,
         department: {
@@ -474,6 +487,7 @@ export async function getOrganizationUserAssignments(
       status: u.status,
       departmentId: u.departmentId,
       departmentName: u.department?.name ?? null,
+      hasPassword: Boolean(u.passwordHash),
       createdAt: u.createdAt,
       assignments,
       activeAssignmentCount,
@@ -522,6 +536,7 @@ export async function getUserAssignmentDetails(
       phone: true,
       role: true,
       status: true,
+      passwordHash: true,
       departmentId: true,
       createdAt: true,
       department: {
@@ -664,6 +679,7 @@ export async function getUserAssignmentDetails(
       status: user.status,
       departmentId: user.departmentId,
       departmentName: user.department?.name ?? null,
+      hasPassword: Boolean(user.passwordHash),
       createdAt: user.createdAt,
     },
     assignments,

@@ -5,13 +5,9 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/gmail-email";
 import { decryptRegistrationToken } from "@/lib/department-registration-token";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import RegistrationLinkManager from "./registration-link-manager";
 import { revokeRegistrationLink } from "./actions";
-
-const allowedRoles = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-];
 
 type PageProps = {
   searchParams: Promise<{
@@ -25,10 +21,18 @@ export default async function RegistrationLinksPage({
   const session = await auth();
 
   if (!session?.user) redirect("/login");
-  if (!allowedRoles.includes(session.user.role)) notFound();
 
-  const organizationId = session.user.organizationId;
-  if (!organizationId) notFound();
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE)
+  ) {
+    notFound();
+  }
+
+  const organizationId = authContext.organizationId;
 
   const [params, organization, links] = await Promise.all([
     searchParams,
