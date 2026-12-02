@@ -4,7 +4,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { UserStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import {
   getAppUrl,
   sendDepartmentUserInvitationEmail,
@@ -15,7 +14,6 @@ import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } fro
 
 const BASE_PATH = "/organization/department-users";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALLOWED_ROLES = ["ORGANIZATION_ADMINISTRATOR", "VICE_ORGANIZATION_ADMINISTRATOR"] as const;
 const COOLDOWN_MS = 2 * 60 * 1000; // 2-minute resend throttle
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");

@@ -4,40 +4,36 @@
 import { createHash, randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/gmail-email";
 import { encryptRegistrationToken } from "@/lib/department-registration-token";
-
-const allowedRoles = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "VICE_ORGANIZATION_ADMINISTRATOR",
-];
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 const linksPath =
   "/organization/department-users/registration-links";
 
 async function getOrganizationAdmin() {
-  const session = await auth();
+  const authContext = await getAuthorizationContext();
 
   if (
-    !session?.user?.id ||
-    !allowedRoles.includes(session.user.role)
+    !authContext?.userId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE)
   ) {
     throw new Error(
       "You are not authorized to manage registration links.",
     );
   }
 
-  if (!session.user.organizationId) {
+  if (!authContext.organizationId) {
     throw new Error(
       "Your account is not linked to an organization.",
     );
   }
 
   return {
-    userId: session.user.id,
-    organizationId: session.user.organizationId,
+    userId: authContext.userId,
+    organizationId: authContext.organizationId,
   };
 }
 

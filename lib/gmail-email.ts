@@ -269,36 +269,50 @@ export async function sendDepartmentUserInvitationEmail(
 
 
 
-export async function sendTransportManagerInvitationEmail(
+export async function sendOrganizationUserInvitationEmail(
   input: {
     to: string;
     organizationName: string;
-    roleLabel: string;
+    roleName: string;
+    departmentName?: string | null;
     invitationUrl: string;
+    expiresInHours?: number;
   }
 ): Promise<void> {
   const organizationName = escapeHtml(input.organizationName);
-  const roleLabel = escapeHtml(input.roleLabel);
+  const roleName = escapeHtml(input.roleName);
+  const departmentName = input.departmentName
+    ? escapeHtml(input.departmentName)
+    : null;
   const invitationUrl = escapeHtml(input.invitationUrl);
+  const expiresInHours = input.expiresInHours ?? 48;
+
+  const textLines = [
+    `You have been invited to join ${input.organizationName} on VI-Fleet.`,
+    `Assigned Role: ${input.roleName}`,
+    ...(input.departmentName ? [`Department: ${input.departmentName}`] : []),
+    "",
+    "Use this link to set up your password and verify your email address:",
+    input.invitationUrl,
+    "",
+    `This invitation expires in ${expiresInHours} hours and can only be used once.`,
+    "Your account will become active after you set a password and verify your email.",
+    "If you were not expecting this email, you can ignore it.",
+  ];
 
   await sendEmail({
     to: input.to,
-    subject: "Set up your VI-Fleet Transport account",
-    text: [
-      `You have been invited to join ${input.organizationName} as a ${input.roleLabel}.`,
-      "",
-      "Use this link to set up your VI-Fleet account:",
-      input.invitationUrl,
-      "",
-      "This invitation expires in 48 hours and can only be used once.",
-      "Your account will become active after you set a password and verify your email.",
-      "If you were not expecting this email, you can ignore it.",
-    ].join("\n"),
+    subject: `Set up your VI-Fleet account for ${input.organizationName}`,
+    text: textLines.join("\n"),
     html: `
       <div style="font-family:Arial,sans-serif;line-height:1.6;max-width:600px;margin:auto">
         <h2>Welcome to VI-Fleet</h2>
-        <p>You have been invited to join <strong>${organizationName}</strong> as a <strong>${roleLabel}</strong>.</p>
-        <p>Use the button below to set up your account.</p>
+        <p>You have been invited to join <strong>${organizationName}</strong>.</p>
+        <p>
+          Assigned Role: <strong>${roleName}</strong>
+          ${departmentName ? `<br />Department: <strong>${departmentName}</strong>` : ""}
+        </p>
+        <p>Use the button below to set up your password and complete your account registration.</p>
         <p>
           <a
             href="${invitationUrl}"
@@ -307,11 +321,27 @@ export async function sendTransportManagerInvitationEmail(
             Set up your account
           </a>
         </p>
-        <p>This invitation expires in 48 hours and can only be used once.</p>
+        <p>This invitation expires in ${expiresInHours} hours and can only be used once.</p>
         <p>Your account will become active after you set a password and verify your email.</p>
         <p>If you were not expecting this email, you can ignore it.</p>
       </div>
     `,
+  });
+}
+
+export async function sendTransportManagerInvitationEmail(
+  input: {
+    to: string;
+    organizationName: string;
+    roleLabel: string;
+    invitationUrl: string;
+  }
+): Promise<void> {
+  await sendOrganizationUserInvitationEmail({
+    to: input.to,
+    organizationName: input.organizationName,
+    roleName: input.roleLabel,
+    invitationUrl: input.invitationUrl,
   });
 }
 

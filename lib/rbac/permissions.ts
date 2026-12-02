@@ -24,6 +24,11 @@ export const PERMISSIONS = {
   // Department Management
   ORG_DEPARTMENTS_MANAGE: "org:departments:manage" as OrganizationPermissionCode,
 
+  // Archive & Lifecycle Management
+  ORG_ARCHIVE_VIEW: "org:archive:view" as OrganizationPermissionCode,
+  ORG_ARCHIVE_RESTORE: "org:archive:restore" as OrganizationPermissionCode,
+  ORG_ARCHIVE_DELETE: "org:archive:delete" as OrganizationPermissionCode,
+
   // Vehicle & Fleet Management
   VEHICLES_VIEW: "vehicles:view" as OrganizationPermissionCode,
   VEHICLES_CREATE: "vehicles:create" as OrganizationPermissionCode,
@@ -89,6 +94,7 @@ export const LEGACY_ROLE_TO_BUILTIN_SLUG: Record<UserRole, BuiltInRoleSlug | nul
   DEPARTMENT_USER: BUILT_IN_ROLES.DEPARTMENT_USER,
   DRIVER: BUILT_IN_ROLES.DRIVER,
   SYSTEM_ADMINISTRATOR: null,
+  CUSTOM: null,
 };
 
 /**

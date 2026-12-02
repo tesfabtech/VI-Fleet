@@ -3,7 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext } from "@/lib/rbac";
-import { resolveUserDashboardPath } from "@/lib/dashboard";
+import { isCustomRoleDashboardUser, resolveUserDashboardPath } from "@/lib/dashboard";
+import {
+  buildCustomRoleNavigation,
+  formatWorkspaceRoleLabel,
+} from "@/lib/workspace";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function ApprovalsLayout({
@@ -22,6 +26,25 @@ export default async function ApprovalsLayout({
     notFound();
   }
 
+  const userName = authContext.userName || "User";
+
+  if (isCustomRoleDashboardUser(authContext)) {
+    return (
+      <ManagementDashboardShell
+        brand="Workspace"
+        roleLabel={formatWorkspaceRoleLabel(authContext)}
+        userName={userName}
+        navigation={buildCustomRoleNavigation(authContext, {
+          hasApproverDuties: true,
+        })}
+        homeHref="/workspace"
+        subtitle={authContext.organizationName ?? "Custom Role Workspace"}
+      >
+        {children}
+      </ManagementDashboardShell>
+    );
+  }
+
   const user = await prisma.user.findFirst({
     where: {
       id: authContext.userId,
@@ -34,7 +57,6 @@ export default async function ApprovalsLayout({
     },
   });
 
-  const userName = authContext.userName || "User";
   const homeHref = resolveUserDashboardPath(authContext);
 
   let brand = "Approvals";

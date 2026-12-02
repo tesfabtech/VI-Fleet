@@ -2,6 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
+import { softDeleteUserAction } from "../../assignments/actions";
 import {
   resendDepartmentUserInvitation,
   resendDepartmentUserVerificationEmail,
@@ -11,7 +14,6 @@ import {
 import { getUserStage } from "../page";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALLOWED_ROLES = ["ORGANIZATION_ADMINISTRATOR", "VICE_ORGANIZATION_ADMINISTRATOR"];
 
 const MESSAGES: Record<string, string> = {
   "department-updated": "Department updated. Existing transport requests remain with their original department.",
@@ -27,6 +29,10 @@ const ERRORS: Record<string, string> = {
   throttled: "Please wait at least 2 minutes before resending another email.",
   "approval-failed": "Email delivery failed. Check server logs.",
   inactive: "Your organization is currently inactive.",
+  "archive-blocked": "This user account could not be moved to the Archive.",
+  unauthorized: "You are not authorized to archive this user.",
+  "user-not-found": "Department User not found.",
+  "organization-inactive": "Your organization is currently inactive.",
 };
 
 export default async function DepartmentUserDetailPage({
@@ -34,16 +40,25 @@ export default async function DepartmentUserDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ message?: string; error?: string }>;
+  searchParams: Promise<{ message?: string; error?: string; detail?: string }>;
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role) || !session.user.organizationId) notFound();
+
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE)
+  ) {
+    notFound();
+  }
 
   const { id } = await params;
   if (!UUID_RE.test(id)) notFound();
 
-  const organizationId = session.user.organizationId;
+  const organizationId = authContext.organizationId;
   const query = await searchParams;
 
   const [user, activeDepts] = await Promise.all([
@@ -76,25 +91,43 @@ export default async function DepartmentUserDetailPage({
 
   return (
     <main className="space-y-6">
-      <div>
-        <Link href="/organization/department-users" className="text-sm font-medium text-blue-600 hover:underline">
-          ← Back to Department Users
-        </Link>
-        <div className="mt-3 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-bold text-slate-900">{fullName}</h1>
-          <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${stage.cls}`}>{stage.label}</span>
-          <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">{user.role}</span>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <Link href="/organization/department-users" className="text-sm font-medium text-blue-600 hover:underline">
+            ← Back to Department Users
+          </Link>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold text-slate-900">{fullName}</h1>
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${stage.cls}`}>{stage.label}</span>
+            <span className="rounded bg-slate-100 px-2 py-0.5 font-mono text-xs text-slate-600">{user.role}</span>
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            {user.email ?? user.pendingEmail ?? "No email"} {user.phone ? `• ${user.phone}` : ""} • Joined {user.createdAt.toLocaleDateString()}
+          </p>
         </div>
-        <p className="mt-1 text-sm text-slate-600">
-          {user.email ?? user.pendingEmail ?? "No email"} {user.phone ? `• ${user.phone}` : ""} • Joined {user.createdAt.toLocaleDateString()}
-        </p>
+
+        <SoftDeleteModalButton
+          action={softDeleteUserAction}
+          entityId={user.id}
+          entityFieldName="userId"
+          entityLabel="Department User"
+          entityName={fullName}
+          returnTo={returnTo}
+          buttonLabel="Archive User"
+          disabled={user.id === session.user.id}
+          disabledTitle="You cannot archive your own active session account."
+          buttonClassName="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+          warningText="Archiving revokes pending setup invitations and verification tokens, disables active assignments, and moves this Department User into the centralized Archive while preserving historical requests."
+        />
       </div>
 
       {query.message && MESSAGES[query.message] && (
         <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">{MESSAGES[query.message]}</p>
       )}
-      {query.error && ERRORS[query.error] && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{ERRORS[query.error]}</p>
+      {query.error && (ERRORS[query.error] || query.detail) && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {query.error === "archive-blocked" && query.detail ? query.detail : ERRORS[query.error]}
+        </p>
       )}
 
       <div className="grid gap-6 md:grid-cols-2">

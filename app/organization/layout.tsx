@@ -1,6 +1,11 @@
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { requirePermission, PERMISSIONS } from "@/lib/rbac";
+import { getAuthorizationContext, requirePermission, PERMISSIONS } from "@/lib/rbac";
+import { isCustomRoleDashboardUser } from "@/lib/dashboard";
+import {
+  buildCustomRoleNavigation,
+  formatWorkspaceRoleLabel,
+} from "@/lib/workspace";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 const navigation = [
@@ -17,6 +22,7 @@ const navigation = [
   { label: "Role Assignments", href: "/organization/assignments" },
   { label: "Approval Workflows", href: "/organization/workflows" },
   { label: "Approvals Inbox", href: "/approvals" },
+  { label: "Archive", href: "/organization/archive" },
   { label: "Fleet" },
   { label: "Reports" },
   { label: "Settings", href: "/organization/settings" },
@@ -33,15 +39,50 @@ export default async function OrganizationLayout({
   }
 
   // 2. Centralized RBAC authorization
+  const currentContext = await getAuthorizationContext();
+  if (!currentContext || currentContext.isSystemAdministrator || !currentContext.organizationId) {
+    notFound();
+  }
+
+  const displayName =
+    currentContext.userName || session.user.name?.trim() || "Administrator";
+
+  // Custom-role and mixed-role users keep their unified permission-driven sidebar
+  if (isCustomRoleDashboardUser(currentContext)) {
+    const hasOrgAreaAccess =
+      currentContext.hasPermission(PERMISSIONS.ORG_VIEW) ||
+      currentContext.hasPermission(PERMISSIONS.ORG_UPDATE) ||
+      currentContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE) ||
+      currentContext.hasPermission(PERMISSIONS.ORG_ROLES_ASSIGN) ||
+      currentContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) ||
+      currentContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE) ||
+      currentContext.hasPermission(PERMISSIONS.REQUESTS_VIEW) ||
+      currentContext.hasPermission(PERMISSIONS.ORG_ARCHIVE_VIEW);
+
+    if (!hasOrgAreaAccess) {
+      notFound();
+    }
+
+    return (
+      <ManagementDashboardShell
+        brand="Workspace"
+        roleLabel={formatWorkspaceRoleLabel(currentContext)}
+        userName={displayName}
+        navigation={buildCustomRoleNavigation(currentContext)}
+        homeHref="/workspace"
+        subtitle={currentContext.organizationName ?? "Custom Role Workspace"}
+      >
+        {children}
+      </ManagementDashboardShell>
+    );
+  }
+
   let authContext;
   try {
     authContext = await requirePermission(PERMISSIONS.ORG_VIEW);
   } catch {
     notFound();
   }
-
-  const displayName =
-    authContext.userName || session.user.name?.trim() || "Administrator";
 
   const canViewRequests = authContext.hasPermission(PERMISSIONS.REQUESTS_VIEW);
   const canManageDepartments = authContext.hasPermission(
@@ -58,6 +99,9 @@ export default async function OrganizationLayout({
   );
   const canManageWorkflows = authContext.hasPermission(
     PERMISSIONS.ORG_ROLES_MANAGE,
+  );
+  const canViewArchive = authContext.hasPermission(
+    PERMISSIONS.ORG_ARCHIVE_VIEW,
   );
   const canManageSettings = authContext.hasPermission(PERMISSIONS.ORG_UPDATE);
 
@@ -83,6 +127,9 @@ export default async function OrganizationLayout({
     }
     if (item.href === "/organization/workflows") {
       return canManageWorkflows;
+    }
+    if (item.href === "/organization/archive") {
+      return canViewArchive;
     }
     if (item.href === "/organization/settings") {
       return canManageSettings;

@@ -2,8 +2,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
 import {
   approveApplicationFromDepartment,
+  archiveDepartmentAction,
   rejectApplicationFromDepartment,
   setDepartmentStatus,
   updateDepartment,
@@ -16,6 +19,7 @@ type DepartmentDetailPageProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
   }>;
 };
@@ -39,6 +43,9 @@ const errorMessages: Record<string, string> = {
     "Reactivate this department before approving new staff applications.",
   "approval-failed":
     "Could not approve the application or send the invitation email.",
+  "archive-blocked":
+    "This department cannot be moved to the archive right now.",
+  unauthorized: "You do not have permission to archive this department.",
   "organization-inactive":
     "Your organization is currently inactive.",
 };
@@ -62,14 +69,12 @@ export default async function DepartmentDetailsPage({
     redirect("/login");
   }
 
-  const allowedRoles = [
-    "ORGANIZATION_ADMINISTRATOR",
-    "VICE_ORGANIZATION_ADMINISTRATOR",
-  ];
-
+  const authContext = await getAuthorizationContext();
   if (
-    !allowedRoles.includes(session.user.role) ||
-    !session.user.organizationId
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE)
   ) {
     notFound();
   }
@@ -80,7 +85,7 @@ export default async function DepartmentDetailsPage({
     notFound();
   }
 
-  const organizationId = session.user.organizationId;
+  const organizationId = authContext.organizationId;
   const queryParams = await searchParams;
 
   const department = await prisma.department.findFirst({
@@ -173,9 +178,12 @@ export default async function DepartmentDetailsPage({
     (r) => r.status === "PENDING",
   ).length;
 
-  const errorMessage = queryParams.error
-    ? errorMessages[queryParams.error] ?? "Could not complete the action."
-    : null;
+  const errorMessage =
+    queryParams.error === "archive-blocked" && queryParams.detail
+      ? queryParams.detail
+      : queryParams.error
+        ? errorMessages[queryParams.error] ?? "Could not complete the action."
+        : null;
 
   const successMessage = queryParams.success
     ? successMessages[queryParams.success] ?? null
@@ -227,25 +235,39 @@ export default async function DepartmentDetailsPage({
           </p>
         </div>
 
-        <form action={setDepartmentStatus}>
-          <input type="hidden" name="id" value={department.id} />
-          <input type="hidden" name="returnTo" value={returnPath} />
-          <input
-            type="hidden"
-            name="status"
-            value={isActive ? "INACTIVE" : "ACTIVE"}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <form action={setDepartmentStatus}>
+            <input type="hidden" name="id" value={department.id} />
+            <input type="hidden" name="returnTo" value={returnPath} />
+            <input
+              type="hidden"
+              name="status"
+              value={isActive ? "INACTIVE" : "ACTIVE"}
+            />
+            <button
+              type="submit"
+              className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${
+                isActive
+                  ? "border-red-200 bg-white text-red-600 hover:bg-red-50"
+                  : "border-green-200 bg-green-600 text-white hover:bg-green-700"
+              }`}
+            >
+              {isActive ? "Deactivate department" : "Reactivate department"}
+            </button>
+          </form>
+
+          <SoftDeleteModalButton
+            action={archiveDepartmentAction}
+            entityId={department.id}
+            entityFieldName="id"
+            entityLabel="Department"
+            entityName={department.name}
+            returnTo={returnPath}
+            buttonLabel="Archive department"
+            buttonClassName="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-semibold text-red-700 hover:bg-red-50"
+            warningText="Moving this department to the centralized Archive hides it from active listings and staff registration while preserving historical requests and members. Blocked only if open requests or active approval workflows remain."
           />
-          <button
-            type="submit"
-            className={`rounded-lg border px-4 py-2 text-sm font-semibold transition ${
-              isActive
-                ? "border-red-200 bg-white text-red-600 hover:bg-red-50"
-                : "border-green-200 bg-green-600 text-white hover:bg-green-700"
-            }`}
-          >
-            {isActive ? "Deactivate department" : "Reactivate department"}
-          </button>
-        </form>
+        </div>
       </section>
 
       {errorMessage && (

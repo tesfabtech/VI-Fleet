@@ -7,11 +7,14 @@ import {
   getOrganizationRoles,
   PERMISSIONS,
 } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
+import { archiveRoleAction } from "./actions";
 import { ActivateRoleButton, DeactivateRoleModal } from "./role-components";
 
 type RolesPageProps = {
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
     q?: string;
     type?: string;
@@ -38,6 +41,7 @@ const errorMessages: Record<string, string> = {
   "creation-failed": "Could not create custom role. Please verify your inputs.",
   "update-failed": "Could not update custom role. Please try again.",
   "status-update-failed": "Could not change role status. Please try again.",
+  "archive-blocked": "This custom role cannot be archived while active or pending assignments or approval workflow links reference it.",
 };
 
 const successMessages: Record<string, string> = {
@@ -45,6 +49,7 @@ const successMessages: Record<string, string> = {
   updated: "Role information and permissions updated successfully.",
   deactivated: "Custom role deactivated successfully.",
   reactivated: "Custom role reactivated successfully.",
+  "role-archived": "Custom role moved to the centralized Archive.",
 };
 
 export default async function OrganizationRolesPage({
@@ -104,9 +109,12 @@ export default async function OrganizationRolesPage({
   const customRolesCount = allRoles.filter((r) => r.roleType === "CUSTOM").length;
   const activeRolesCount = allRoles.filter((r) => r.status === "ACTIVE").length;
 
-  const errorMessage = params.error
-    ? errorMessages[params.error] ?? "An error occurred. Please try again."
-    : null;
+  const errorMessage =
+    params.error === "archive-blocked" && params.detail
+      ? params.detail
+      : params.error
+        ? errorMessages[params.error] ?? "An error occurred. Please try again."
+        : null;
   const successMessage = params.success
     ? successMessages[params.success] ?? null
     : null;
@@ -527,6 +535,17 @@ export default async function OrganizationRolesPage({
                                   returnTo="/organization/roles"
                                 />
                               )}
+
+                              <SoftDeleteModalButton
+                                action={archiveRoleAction}
+                                entityId={role.id}
+                                entityFieldName="roleId"
+                                entityLabel="Custom Role"
+                                entityName={role.name}
+                                returnTo="/organization/roles"
+                                buttonLabel="Archive"
+                                warningText="Moving this custom role to the centralized Archive deactivates it and removes it from active role listings while preserving historical assignment records. Blocked if users currently hold active/pending assignments or approval stages reference it."
+                              />
                             </>
                           )}
                         </div>

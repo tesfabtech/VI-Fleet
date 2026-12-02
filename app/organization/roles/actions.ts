@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { RoleStatus } from "@prisma/client";
+import { RoleScopeAllowed, RoleStatus } from "@prisma/client";
+import { ArchiveError, softDeleteArchiveEntity } from "@/lib/archive";
 import {
   createCustomRole,
   ForbiddenError,
@@ -17,6 +18,20 @@ const ROLES_PATH = "/organization/roles";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function parseScopeAllowed(raw: string): RoleScopeAllowed | null {
+  switch (raw) {
+    case "ORGANIZATION_ONLY":
+      return RoleScopeAllowed.ORGANIZATION_ONLY;
+    case "DEPARTMENT_ONLY":
+      return RoleScopeAllowed.DEPARTMENT_ONLY;
+    case "ORGANIZATION_OR_DEPARTMENT":
+    case "BOTH":
+      return RoleScopeAllowed.ORGANIZATION_OR_DEPARTMENT;
+    default:
+      return null;
+  }
+}
 
 function readText(formData: FormData, key: string): string {
   const value = formData.get(key);
@@ -52,6 +67,14 @@ export async function createRole(formData: FormData) {
     if (!authContext.organizationId) {
       redirectWithError(ROLES_PATH, "organization-inactive");
     }
+    if (
+      !authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+        organizationId: authContext.organizationId,
+      })
+    ) {
+      redirectWithError(ROLES_PATH, "unauthorized");
+    }
     organizationId = authContext.organizationId;
     userId = authContext.userId;
   } catch (err) {
@@ -66,10 +89,16 @@ export async function createRole(formData: FormData) {
 
   const name = readText(formData, "name");
   const description = readText(formData, "description");
+  const rawScope = readText(formData, "scopeAllowed") || "ORGANIZATION_ONLY";
+  const scopeAllowed = parseScopeAllowed(rawScope);
   const rawPermissions = formData.getAll("permissions");
   const permissionCodes = rawPermissions
     .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
     .map((p) => p.trim());
+
+  if (!scopeAllowed) {
+    redirectWithError(`${ROLES_PATH}/new`, "invalid-scope");
+  }
 
   if (!name) {
     redirectWithError(`${ROLES_PATH}/new`, "name-required");
@@ -88,6 +117,7 @@ export async function createRole(formData: FormData) {
       name,
       description: description || null,
       permissionCodes,
+      scopeAllowed,
     });
 
     revalidateRoleViews(newRole.id);
@@ -108,6 +138,9 @@ export async function createRole(formData: FormData) {
     if (message.includes("permission codes")) {
       redirectWithError(`${ROLES_PATH}/new`, "invalid-permissions");
     }
+    if (message.includes("Invalid role scope")) {
+      redirectWithError(`${ROLES_PATH}/new`, "invalid-scope");
+    }
     redirectWithError(`${ROLES_PATH}/new`, "creation-failed");
   }
 
@@ -124,6 +157,14 @@ export async function updateRole(formData: FormData) {
     const authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
     if (!authContext.organizationId) {
       redirectWithError(ROLES_PATH, "organization-inactive");
+    }
+    if (
+      !authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+        organizationId: authContext.organizationId,
+      })
+    ) {
+      redirectWithError(ROLES_PATH, "unauthorized");
     }
     organizationId = authContext.organizationId;
   } catch (err) {
@@ -144,10 +185,16 @@ export async function updateRole(formData: FormData) {
   const editPath = `${ROLES_PATH}/${roleId}/edit`;
   const name = readText(formData, "name");
   const description = readText(formData, "description");
+  const rawScope = readText(formData, "scopeAllowed");
+  const scopeAllowed = rawScope ? parseScopeAllowed(rawScope) : undefined;
   const rawPermissions = formData.getAll("permissions");
   const permissionCodes = rawPermissions
     .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
     .map((p) => p.trim());
+
+  if (rawScope && !scopeAllowed) {
+    redirectWithError(editPath, "invalid-scope");
+  }
 
   if (!name) {
     redirectWithError(editPath, "name-required");
@@ -166,6 +213,7 @@ export async function updateRole(formData: FormData) {
       name,
       description: description || null,
       permissionCodes,
+      ...(scopeAllowed ? { scopeAllowed } : {}),
     });
 
     revalidateRoleViews(roleId);
@@ -190,6 +238,12 @@ export async function updateRole(formData: FormData) {
     if (message.includes("permission codes")) {
       redirectWithError(editPath, "invalid-permissions");
     }
+    if (message.includes("Cannot change scope")) {
+      redirectWithError(editPath, "incompatible-scope");
+    }
+    if (message.includes("Invalid role scope")) {
+      redirectWithError(editPath, "invalid-scope");
+    }
     if (message.includes("Role not found")) {
       redirectWithError(ROLES_PATH, "role-not-found");
     }
@@ -209,6 +263,14 @@ export async function setRoleStatus(formData: FormData) {
     const authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
     if (!authContext.organizationId) {
       redirectWithError(ROLES_PATH, "organization-inactive");
+    }
+    if (
+      !authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+        organizationId: authContext.organizationId,
+      })
+    ) {
+      redirectWithError(ROLES_PATH, "unauthorized");
     }
     organizationId = authContext.organizationId;
   } catch (err) {
@@ -257,4 +319,75 @@ export async function setRoleStatus(formData: FormData) {
 
   const successKey = newStatus === "ACTIVE" ? "reactivated" : "deactivated";
   redirectWithSuccess(targetPath, successKey);
+}
+
+/**
+ * Soft-deletes (archives) an unassigned custom role into the centralized Archive.
+ */
+export async function archiveRoleAction(formData: FormData) {
+  const roleId = readText(formData, "roleId");
+  const reason = readText(formData, "reason") || null;
+  const rawReturnTo = readText(formData, "returnTo");
+  const targetPath = rawReturnTo.startsWith(ROLES_PATH)
+    ? rawReturnTo
+    : roleId
+      ? `${ROLES_PATH}/${roleId}`
+      : ROLES_PATH;
+
+  let authContext;
+  try {
+    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    redirectWithError(ROLES_PATH, "unauthorized");
+  }
+
+  if (!roleId || !UUID_PATTERN.test(roleId)) {
+    redirectWithError(ROLES_PATH, "role-not-found");
+  }
+
+  try {
+    await softDeleteArchiveEntity("CUSTOM_ROLE", roleId, {
+      actorContext: authContext,
+      reason,
+    });
+  } catch (err) {
+    if (err instanceof ArchiveError) {
+      if (err.code === "PROTECTED_ENTITY") {
+        redirectWithError(targetPath, "builtin-protected");
+      }
+      if (err.code === "NOT_FOUND") {
+        redirectWithError(ROLES_PATH, "role-not-found");
+      }
+      if (err.code === "ORGANIZATION_INACTIVE") {
+        redirectWithError(targetPath, "organization-inactive");
+      }
+      const affectedSummary =
+        err.affectedItems && err.affectedItems.length > 0
+          ? ` (${err.affectedItems.slice(0, 5).join(", ")}${
+              err.affectedItems.length > 5
+                ? ` and ${err.affectedItems.length - 5} more`
+                : ""
+            })`
+          : "";
+      redirect(
+        `${targetPath}?error=archive-blocked&detail=${encodeURIComponent(
+          `${err.message}${affectedSummary}`,
+        )}`,
+      );
+    }
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    if (err instanceof ForbiddenError) {
+      redirectWithError(targetPath, "unauthorized");
+    }
+    redirectWithError(targetPath, "archive-blocked");
+  }
+
+  revalidateRoleViews(roleId);
+  revalidatePath("/organization/archive");
+  redirectWithSuccess(ROLES_PATH, "role-archived");
 }

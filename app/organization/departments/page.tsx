@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { DepartmentStatus, Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
 import {
+  archiveDepartmentAction,
   createDepartment,
-  deleteEmptyDepartment,
   setDepartmentStatus,
   updateDepartment,
 } from "./actions";
@@ -13,6 +15,7 @@ import {
 type DepartmentsPageProps = {
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
     q?: string;
     filter?: string;
@@ -34,6 +37,9 @@ const errorMessages: Record<string, string> = {
     "This department has pending transportation requests. Resolve or cancel its pending requests before deactivating it.",
   "department-not-empty":
     "Only departments with zero users, applications, and transportation requests can be deleted. Deactivate the department instead.",
+  "archive-blocked":
+    "This department cannot be moved to the archive right now.",
+  unauthorized: "You do not have permission to archive this department.",
   "organization-inactive":
     "Your organization is inactive. Department changes are currently unavailable.",
 };
@@ -43,7 +49,8 @@ const successMessages: Record<string, string> = {
   updated: "Department updated successfully.",
   deactivated: "Department deactivated successfully.",
   reactivated: "Department reactivated successfully.",
-  deleted: "Empty department removed successfully.",
+  archived: "Department moved to the centralized Archive.",
+  deleted: "Department moved to the centralized Archive.",
 };
 
 export default async function DepartmentsPage({
@@ -55,20 +62,17 @@ export default async function DepartmentsPage({
     redirect("/login");
   }
 
-  const allowedRoles = [
-    "ORGANIZATION_ADMINISTRATOR",
-    "VICE_ORGANIZATION_ADMINISTRATOR",
-  ];
-
-  if (!allowedRoles.includes(session.user.role)) {
-    redirect("/dashboard");
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE)
+  ) {
+    notFound();
   }
 
-  const organizationId = session.user.organizationId;
-
-  if (!organizationId) {
-    redirect("/login");
-  }
+  const organizationId = authContext.organizationId;
 
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
@@ -105,11 +109,11 @@ export default async function DepartmentsPage({
         ...(statusFilter ? { status: statusFilter } : {}),
         ...(query
           ? {
-              OR: [
-                { name: { contains: query, mode: "insensitive" } },
-                { description: { contains: query, mode: "insensitive" } },
-              ],
-            }
+            OR: [
+              { name: { contains: query, mode: "insensitive" } },
+              { description: { contains: query, mode: "insensitive" } },
+            ],
+          }
           : {}),
       },
       orderBy,
@@ -172,9 +176,12 @@ export default async function DepartmentsPage({
     }),
   ]);
 
-  const errorMessage = params.error
-    ? errorMessages[params.error] ?? "Something went wrong. Please try again."
-    : null;
+  const errorMessage =
+    params.error === "archive-blocked" && params.detail
+      ? params.detail
+      : params.error
+        ? errorMessages[params.error] ?? "Something went wrong. Please try again."
+        : null;
 
   const successMessage = params.success
     ? successMessages[params.success] ?? null
@@ -410,10 +417,6 @@ export default async function DepartmentsPage({
               const pendingApps =
                 department.departmentUserApplications.length;
               const pendingReqs = department.transportationRequests.length;
-              const isCompletelyEmpty =
-                department._count.users === 0 &&
-                department._count.departmentUserApplications === 0 &&
-                department._count.transportationRequests === 0;
 
               return (
                 <article key={department.id} className="p-6">
@@ -429,21 +432,19 @@ export default async function DepartmentsPage({
                           </Link>
 
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                              isActive
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${isActive
                                 ? "bg-green-50 text-green-700"
                                 : "bg-slate-100 text-slate-600"
-                            }`}
+                              }`}
                           >
                             {isActive ? "Active" : "Inactive"}
                           </span>
 
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                              isActive
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${isActive
                                 ? "bg-blue-50 text-blue-700"
                                 : "bg-slate-100 text-slate-500"
-                            }`}
+                              }`}
                           >
                             {isActive
                               ? "Open for staff registration"
@@ -525,31 +526,25 @@ export default async function DepartmentsPage({
                           />
                           <button
                             type="submit"
-                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
-                              isActive
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${isActive
                                 ? "border-amber-200 text-amber-800 hover:bg-amber-50"
                                 : "border-green-200 text-green-700 hover:bg-green-50"
-                            }`}
+                              }`}
                           >
                             {isActive ? "Deactivate" : "Reactivate"}
                           </button>
                         </form>
 
-                        {isCompletelyEmpty && (
-                          <form action={deleteEmptyDepartment}>
-                            <input
-                              type="hidden"
-                              name="id"
-                              value={department.id}
-                            />
-                            <button
-                              type="submit"
-                              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                            >
-                              Delete empty
-                            </button>
-                          </form>
-                        )}
+                        <SoftDeleteModalButton
+                          action={archiveDepartmentAction}
+                          entityId={department.id}
+                          entityFieldName="id"
+                          entityLabel="Department"
+                          entityName={department.name}
+                          returnTo="/organization/departments"
+                          buttonLabel="Archive"
+                          warningText="Moving this department to the centralized Archive hides it from active registration and new assignments while preserving historical users and transportation requests. Blocked only if pending requests or in-progress approval workflows remain."
+                        />
                       </div>
                     </div>
 

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -15,6 +16,10 @@ export default async function TransportDashboardPage() {
 
   const authContext = await getAuthorizationContext();
   if (!authContext) notFound();
+
+  if (isCustomRoleDashboardUser(authContext)) {
+    redirect("/workspace");
+  }
 
   const hasTransportAccess =
     authContext.isSystemAdministrator ||

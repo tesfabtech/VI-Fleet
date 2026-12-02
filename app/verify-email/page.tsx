@@ -1,4 +1,3 @@
-
 import Link from "next/link";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
@@ -29,31 +28,40 @@ export default async function VerifyEmailPage({
           status: "INACTIVE",
           pendingEmail: { not: null },
           passwordHash: { not: null },
-          OR: [
+          role: { not: "SYSTEM_ADMINISTRATOR" },
+          organizationId: { not: null },
+          organization: {
+            status: "ACTIVE",
+            deletedAt: null,
+          },
+          AND: [
             {
-              role: "ORGANIZATION_ADMINISTRATOR",
-              organizationId: { not: null },
-              departmentId: null,
+              OR: [
+                { role: { not: "DEPARTMENT_USER" } },
+                { departmentId: { not: null } },
+              ],
             },
             {
-              role: "DEPARTMENT_USER",
-              organizationId: { not: null },
-              departmentId: { not: null },
-            },
-            {
-              role: "TRANSPORT_MANAGER",
-              organizationId: { not: null },
-              departmentId: null,
-            },
-            {
-              role: "VICE_TRANSPORT_MANAGER",
-              organizationId: { not: null },
-              departmentId: null,
-            },
-            {
-              role: "DRIVER",
-              organizationId: { not: null },
-              departmentId: null,
+              OR: [
+                { role: { not: "CUSTOM" } },
+                {
+                  roleAssignments: {
+                    some: {
+                      status: "PENDING_VERIFICATION",
+                      role: { status: "ACTIVE", deletedAt: null },
+                      OR: [
+                        { departmentId: null },
+                        {
+                          department: {
+                            status: "ACTIVE",
+                            deletedAt: null,
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
             },
           ],
         },

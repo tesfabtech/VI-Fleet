@@ -1,8 +1,88 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import type { RoleScopeAllowed } from "@prisma/client";
 import type { PermissionGroup } from "@/lib/rbac";
 import { setRoleStatus } from "./actions";
+
+const SCOPE_OPTIONS: Array<{
+  value: RoleScopeAllowed;
+  title: string;
+  description: string;
+}> = [
+  {
+    value: "ORGANIZATION_ONLY",
+    title: "Organization-wide only (ORGANIZATION_ONLY)",
+    description:
+      "Users assigned this role hold permissions across the entire organization and cannot be restricted to a single department.",
+  },
+  {
+    value: "DEPARTMENT_ONLY",
+    title: "Department-scoped only (DEPARTMENT_ONLY)",
+    description:
+      "Users must be assigned to a specific department; permissions apply strictly to resources in that department.",
+  },
+  {
+    value: "ORGANIZATION_OR_DEPARTMENT",
+    title: "Both: Organization or Department (BOTH)",
+    description:
+      "Administrators can assign this role either organization-wide or restricted to a specific department per user.",
+  },
+];
+
+export function RoleScopeSelector({
+  defaultValue = "ORGANIZATION_ONLY",
+}: {
+  defaultValue?: RoleScopeAllowed;
+}) {
+  const [selected, setSelected] = useState<RoleScopeAllowed>(defaultValue);
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <label className="block text-sm font-medium text-slate-900">
+          Allowed Assignment Scope <span className="text-red-500">*</span>
+        </label>
+        <p className="mt-0.5 text-xs text-slate-500">
+          Determines whether this role applies organization-wide, per department, or supports both when assigning users.
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        {SCOPE_OPTIONS.map((opt) => {
+          const isChecked = selected === opt.value;
+          return (
+            <label
+              key={opt.value}
+              className={`flex cursor-pointer items-start gap-2.5 rounded-xl border p-3.5 transition-colors ${
+                isChecked
+                  ? "border-blue-600 bg-blue-50/60"
+                  : "border-slate-200 bg-white hover:bg-slate-50"
+              }`}
+            >
+              <input
+                type="radio"
+                name="scopeAllowed"
+                value={opt.value}
+                checked={isChecked}
+                onChange={() => setSelected(opt.value)}
+                className="mt-0.5 text-blue-600 focus:ring-blue-500"
+              />
+              <div>
+                <span className="block text-xs font-semibold text-slate-900">
+                  {opt.title}
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed text-slate-500">
+                  {opt.description}
+                </span>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 interface PermissionSelectorProps {
   groups: PermissionGroup[];

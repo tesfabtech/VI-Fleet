@@ -1,4 +1,3 @@
-
 "use server";
 
 import { prisma } from "@/lib/prisma";
@@ -31,23 +30,14 @@ function validEmail(email: string): boolean {
   );
 }
 
-const eligibleRoles = [
-  "ORGANIZATION_ADMINISTRATOR",
-  "DEPARTMENT_USER",
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-  "DRIVER",
-] as const;
-
-
 export async function setInitialPassword(
   _previousState: PasswordSetupState,
   formData: FormData,
 ): Promise<PasswordSetupState> {
   const token = getText(formData, "token");
 
-  // Organization Administrators may enter details during setup.
-  // Department Users, Transport Managers, and Drivers use saved details.
+  // Initial Organization Administrators may enter details during setup.
+  // All other invited organization users (including CUSTOM roles) use saved details.
   const submittedFirstName = getText(formData, "firstName");
   const submittedMiddleName = getText(formData, "middleName");
   const submittedLastName = getText(formData, "lastName");
@@ -108,7 +98,12 @@ export async function setInitialPassword(
             deletedAt: null,
             passwordHash: null,
             status: "INACTIVE",
-            role: { in: [...eligibleRoles] },
+            role: { not: "SYSTEM_ADMINISTRATOR" },
+            organizationId: { not: null },
+            organization: {
+              status: "ACTIVE",
+              deletedAt: null,
+            },
           },
         },
         select: {
@@ -124,6 +119,26 @@ export async function setInitialPassword(
               lastName: true,
               email: true,
               pendingEmail: true,
+              roleAssignments: {
+                where: {
+                  status: "PENDING_VERIFICATION",
+                  role: {
+                    status: "ACTIVE",
+                    deletedAt: null,
+                  },
+                },
+                select: {
+                  id: true,
+                  organizationId: true,
+                  departmentId: true,
+                  department: {
+                    select: {
+                      status: true,
+                      deletedAt: true,
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -136,44 +151,49 @@ export async function setInitialPassword(
       const invitedUser = invitation.user;
 
       if (
-        invitedUser.role !== "ORGANIZATION_ADMINISTRATOR" &&
-        invitedUser.role !== "DEPARTMENT_USER" &&
-        invitedUser.role !== "TRANSPORT_MANAGER" &&
-        invitedUser.role !== "VICE_TRANSPORT_MANAGER" &&
-        invitedUser.role !== "DRIVER"
+        invitedUser.role === "SYSTEM_ADMINISTRATOR" ||
+        !invitedUser.organizationId
       ) {
         throw new Error("INVITATION_INVALID");
       }
 
-      const isDepartmentUser =
-        invitedUser.role === "DEPARTMENT_USER";
+      const isDepartmentUser = invitedUser.role === "DEPARTMENT_USER";
+      const isCustomUser = invitedUser.role === "CUSTOM";
 
-      const isTransportManager =
-        invitedUser.role === "TRANSPORT_MANAGER" ||
-        invitedUser.role === "VICE_TRANSPORT_MANAGER";
+      if (isDepartmentUser && !invitedUser.departmentId) {
+        throw new Error("INVITATION_INVALID");
+      }
 
-      const isDriver = invitedUser.role === "DRIVER";
+      if (
+        !isDepartmentUser &&
+        !isCustomUser &&
+        invitedUser.departmentId !== null
+      ) {
+        throw new Error("INVITATION_INVALID");
+      }
+
+      if (isCustomUser) {
+        const hasValidPendingAssignment = invitedUser.roleAssignments.some(
+          (a) =>
+            a.organizationId === invitedUser.organizationId &&
+            (a.departmentId === null ||
+              (a.department &&
+                a.department.status === "ACTIVE" &&
+                a.department.deletedAt === null)),
+        );
+
+        if (!hasValidPendingAssignment) {
+          throw new Error("INVITATION_INVALID");
+        }
+      }
 
       const usesSavedDetails =
-        isDepartmentUser || isTransportManager || isDriver;
+        invitedUser.role !== "ORGANIZATION_ADMINISTRATOR";
 
-      // Enforce the required organization and department scope.
-      if (
-        !invitedUser.organizationId ||
-        (invitedUser.role === "ORGANIZATION_ADMINISTRATOR" &&
-          invitedUser.departmentId !== null) ||
-        (isDepartmentUser && !invitedUser.departmentId) ||
-        (isTransportManager && invitedUser.departmentId !== null) ||
-        (isDriver && invitedUser.departmentId !== null)
-      ) {
-        throw new Error("INVITATION_INVALID");
-      }
-
-      // Drivers may have email stored in pendingEmail until verification.
+      // Invited users may have email stored in pendingEmail until verification.
       const savedEmail =
         invitedUser.pendingEmail ?? invitedUser.email;
 
-      // Invited users must have complete details saved on their accounts.
       if (
         usesSavedDetails &&
         (
@@ -217,18 +237,19 @@ export async function setInitialPassword(
         throw new Error("PROFILE_INVALID");
       }
 
-      // Check for an account already using this verified email.
+      // Check for another account already using this verified or pending email.
       const existingEmail = await tx.user.findFirst({
         where: {
-          email: { equals: email, mode: "insensitive" },
+          id: { not: invitation.userId },
+          OR: [
+            { email: { equals: email, mode: "insensitive" } },
+            { pendingEmail: { equals: email, mode: "insensitive" } },
+          ],
         },
         select: { id: true },
       });
 
-      if (
-        existingEmail &&
-        existingEmail.id !== invitation.userId
-      ) {
+      if (existingEmail) {
         throw new Error("EMAIL_ALREADY_USED");
       }
 

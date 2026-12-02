@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DepartmentUserApplicationStatus, UserStatus } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   approveDepartmentUserApplication,
   createDepartmentUserInvitation,
@@ -10,7 +11,6 @@ import {
   rejectDepartmentUserApplication,
 } from "./actions";
 
-const ALLOWED_ROLES = ["ORGANIZATION_ADMINISTRATOR", "VICE_ORGANIZATION_ADMINISTRATOR"];
 const PAGE_SIZE = 20;
 
 const MESSAGES: Record<string, string> = {
@@ -22,6 +22,7 @@ const MESSAGES: Record<string, string> = {
   "status-updated": "User status updated.",
   "invitation-resent": "Password setup invitation resent.",
   "verification-resent": "Email verification link resent.",
+  "user-archived": "Department User moved to the centralized Archive.",
 };
 
 const ERRORS: Record<string, string> = {
@@ -37,6 +38,8 @@ const ERRORS: Record<string, string> = {
   reviewed: "This application has already been processed.",
   inactive: "Your organization or the selected department is inactive.",
   "approval-failed": "Action or email delivery failed. Check server logs.",
+  "archive-blocked": "This user account could not be moved to the Archive.",
+  "organization-inactive": "Your organization is currently inactive.",
 };
 
 export function getUserStage(u: { status: UserStatus; passwordHash: string | null; email: string | null; pendingEmail: string | null }) {
@@ -54,9 +57,18 @@ export default async function DepartmentUsersPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
-  if (!ALLOWED_ROLES.includes(session.user.role) || !session.user.organizationId) notFound();
 
-  const organizationId = session.user.organizationId;
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    !authContext.organizationId ||
+    authContext.isSystemAdministrator ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE)
+  ) {
+    notFound();
+  }
+
+  const organizationId = authContext.organizationId;
   const params = await searchParams;
   const q = params.q?.trim() ?? "";
   const departmentId = params.departmentId?.trim() || undefined;
@@ -74,15 +86,15 @@ export default async function DepartmentUsersPage({
     ...(userStatus ? { status: userStatus } : {}),
     ...(q
       ? {
-          OR: [
-            { firstName: { contains: q, mode: "insensitive" as const } },
-            { middleName: { contains: q, mode: "insensitive" as const } },
-            { lastName: { contains: q, mode: "insensitive" as const } },
-            { email: { contains: q, mode: "insensitive" as const } },
-            { pendingEmail: { contains: q, mode: "insensitive" as const } },
-            { phone: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
+        OR: [
+          { firstName: { contains: q, mode: "insensitive" as const } },
+          { middleName: { contains: q, mode: "insensitive" as const } },
+          { lastName: { contains: q, mode: "insensitive" as const } },
+          { email: { contains: q, mode: "insensitive" as const } },
+          { pendingEmail: { contains: q, mode: "insensitive" as const } },
+          { phone: { contains: q, mode: "insensitive" as const } },
+        ],
+      }
       : {}),
   };
 
@@ -143,8 +155,10 @@ export default async function DepartmentUsersPage({
       {params.message && MESSAGES[params.message] && (
         <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">{MESSAGES[params.message]}</p>
       )}
-      {params.error && ERRORS[params.error] && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{ERRORS[params.error]}</p>
+      {params.error && (ERRORS[params.error] || params.detail) && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {params.error === "archive-blocked" && params.detail ? params.detail : ERRORS[params.error]}
+        </p>
       )}
 
       {/* KPI Cards */}

@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { DriverStatus, Prisma } from "@prisma/client";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
@@ -18,11 +17,6 @@ type DriversPageProps = {
     page?: string;
   }>;
 };
-
-const ALLOWED_ROLES = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-] as const;
 
 const PAGE_SIZE = 15;
 
@@ -217,21 +211,24 @@ export default async function DriversPage({
   searchParams,
 }: DriversPageProps) {
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) {
+  if (!authContext) {
     redirect("/login");
   }
-
-  if (
-    !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW)
-  ) {
-    redirect("/transport");
+  if (!authContext.organizationId) {
+    notFound();
   }
 
   const organizationId = authContext.organizationId;
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW, { organizationId })
+  ) {
+    notFound();
+  }
+
   const canCreate =
     authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE);
+    authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE, { organizationId });
   const params = await searchParams;
   const notice = getNotice(params);
 
@@ -449,11 +446,10 @@ export default async function DriversPage({
       {notice && (
         <div
           role="status"
-          className={`rounded-lg border px-4 py-3 text-sm ${
-            notice.type === "success"
+          className={`rounded-lg border px-4 py-3 text-sm ${notice.type === "success"
               ? "border-green-200 bg-green-50 text-green-800"
               : "border-red-200 bg-red-50 text-red-800"
-          }`}
+            }`}
         >
           {notice.message}
         </div>
@@ -681,7 +677,7 @@ export default async function DriversPage({
                   const initials =
                     (driver.firstName.charAt(0) + driver.lastName.charAt(0))
                       .toUpperCase() || "D";
-                  
+
                   return (
                     <tr key={driver.id} className="hover:bg-gray-50">
                       {/* Driver Name & Initials */}

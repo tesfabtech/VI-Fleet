@@ -2,6 +2,7 @@
 "use client";
 
 import { useActionState } from "react";
+import type { UserRole } from "@prisma/client";
 import {
   setInitialPassword,
   type PasswordSetupState,
@@ -14,12 +15,9 @@ const initialState: PasswordSetupState = {
 
 type SetupPasswordFormProps = {
   token: string;
-  role:
-    | "ORGANIZATION_ADMINISTRATOR"
-    | "DEPARTMENT_USER"
-    | "TRANSPORT_MANAGER"
-    | "VICE_TRANSPORT_MANAGER"
-    | "DRIVER";
+  role: Exclude<UserRole, "SYSTEM_ADMINISTRATOR">;
+  roleLabel?: string;
+  departmentName?: string | null;
   applicantDetails?: {
     firstName: string;
     middleName: string;
@@ -31,6 +29,8 @@ type SetupPasswordFormProps = {
 export default function SetupPasswordForm({
   token,
   role,
+  roleLabel,
+  departmentName,
   applicantDetails,
 }: SetupPasswordFormProps) {
   const [state, formAction, pending] = useActionState(
@@ -39,15 +39,7 @@ export default function SetupPasswordForm({
   );
 
   const isDepartmentUser = role === "DEPARTMENT_USER";
-
-  const isTransportManager =
-    role === "TRANSPORT_MANAGER" ||
-    role === "VICE_TRANSPORT_MANAGER";
-
-  const isDriver = role === "DRIVER";
-
-  const usesSavedDetails =
-    isDepartmentUser || isTransportManager || isDriver;
+  const usesSavedDetails = role !== "ORGANIZATION_ADMINISTRATOR";
 
   const inputClassName =
     "w-full rounded-lg border border-gray-300 px-4 py-3 text-sm outline-none focus:border-blue-700 focus:ring-2 focus:ring-blue-100 disabled:bg-gray-100";
@@ -102,6 +94,18 @@ export default function SetupPasswordForm({
               {applicantDetails.email}
             </p>
           </div>
+
+          {roleLabel && (
+            <div>
+              <p className="text-xs font-medium text-gray-500">
+                Assigned role
+              </p>
+              <p className="mt-1 text-sm font-medium text-gray-900">
+                {roleLabel}
+                {departmentName ? ` • ${departmentName}` : ""}
+              </p>
+            </div>
+          )}
 
           <p className="text-xs leading-5 text-gray-500">
             These details were provided by your organization.

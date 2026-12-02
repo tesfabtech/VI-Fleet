@@ -36,6 +36,7 @@ enum UserRole {
   VICE_TRANSPORT_MANAGER
   DEPARTMENT_USER
   DRIVER
+  CUSTOM
 }
 
 enum UserStatus {
@@ -276,6 +277,18 @@ enum WorkflowEventType {
   INSTANCE_CANCELLED
 }
 
+enum ArchiveEntityType {
+  USER
+  DEPARTMENT
+  CUSTOM_ROLE
+}
+
+enum ArchiveAction {
+  SOFT_DELETE
+  RESTORE
+  HARD_DELETE
+}
+
 // ============================================================
 // ORGANIZATION
 // ============================================================
@@ -339,6 +352,7 @@ model Organization {
   approvalStageInstances        ApprovalStageInstance[]
   approvalDecisions             ApprovalDecision[]
   approvalWorkflowEvents        ApprovalWorkflowEvent[]
+  archiveAuditEvents            ArchiveAuditEvent[]
 
   application OrganizationApplication?
 
@@ -497,12 +511,14 @@ model Department {
   description String?
   status      DepartmentStatus @default(ACTIVE)
 
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id") @db.Uuid
 
   organization               Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  users                      User[]
+  deletedBy                  User?                       @relation("DepartmentDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  users                      User[]                      @relation("UserDepartment")
   userRoleAssignments        UserRoleAssignment[]
   transportationRequests     TransportationRequest[]
   departmentUserApplications DepartmentUserApplication[]
@@ -510,6 +526,7 @@ model Department {
 
   @@unique([organizationId, id])
   @@index([organizationId])
+  @@index([organizationId, deletedAt])
   @@map("departments")
 }
 
@@ -535,13 +552,20 @@ model User {
   role   UserRole
   status UserStatus @default(ACTIVE)
 
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  deletedById String?   @map("deleted_by_id") @db.Uuid
 
   organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  department Department? @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
+  department Department? @relation("UserDepartment", fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
+  deletedBy  User?       @relation("UserDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+
+  deletedUsers       User[]             @relation("UserDeletedBy")
+  deletedDepartments Department[]       @relation("DepartmentDeletedBy")
+  deletedRoles       OrganizationRole[] @relation("RoleDeletedBy")
+  archiveAuditEvents ArchiveAuditEvent[] @relation("ArchiveAuditActor")
 
   driver Driver?
 
@@ -582,6 +606,7 @@ model User {
   @@unique([organizationId, id])
   @@index([organizationId])
   @@index([organizationId, role])
+  @@index([organizationId, deletedAt])
   @@index([departmentId])
   @@map("users")
 }
@@ -623,9 +648,11 @@ model OrganizationRole {
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(6)
+  deletedById    String?          @map("deleted_by_id") @db.Uuid
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   createdBy    User?        @relation("CreatedRoles", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
+  deletedBy    User?        @relation("RoleDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
 
   rolePermissions RolePermission[]
   userAssignments UserRoleAssignment[]
@@ -634,6 +661,7 @@ model OrganizationRole {
   @@unique([organizationId, id])
   @@index([organizationId, slug])
   @@index([organizationId, status])
+  @@index([organizationId, deletedAt])
   @@index([createdById])
   @@map("organization_roles")
 }
@@ -1659,4 +1687,30 @@ model ApprovalWorkflowEvent {
   @@index([organizationId, eventType])
   @@index([actorId])
   @@map("approval_workflow_events")
+}
+
+// ============================================================
+// ARCHIVE AUDIT EVENT
+// ============================================================
+
+model ArchiveAuditEvent {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  entityType     ArchiveEntityType @map("entity_type")
+  entityId       String            @map("entity_id") @db.Uuid
+  action         ArchiveAction
+  actorId        String?           @map("actor_id") @db.Uuid
+  actorLabel     String            @map("actor_label") @db.VarChar(150)
+  entityLabel    String            @map("entity_label") @db.VarChar(200)
+  reason         String?           @db.Text
+  metadata       Json?             @db.JsonB
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?        @relation("ArchiveAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, entityType, entityId])
+  @@index([actorId])
+  @@map("archive_audit_events")
 }

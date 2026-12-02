@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { DriverStatus, UserStatus } from "@prisma/client";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
@@ -23,11 +22,6 @@ type DriverDetailPageProps = {
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-const ALLOWED_ROLES = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-] as const;
 
 const MESSAGES: Record<string, string> = {
   "profile-updated": "Driver profile has been updated successfully.",
@@ -210,13 +204,17 @@ export default async function DriverDetailPage({
   searchParams,
 }: DriverDetailPageProps) {
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) {
+  if (!authContext) {
     redirect("/login");
   }
+  if (!authContext.organizationId) {
+    notFound();
+  }
 
+  const organizationId = authContext.organizationId;
   if (
     !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW)
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW, { organizationId })
   ) {
     notFound();
   }
@@ -227,10 +225,9 @@ export default async function DriverDetailPage({
   }
 
   const query = await searchParams;
-  const organizationId = authContext.organizationId;
   const canUpdate =
     authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE);
+    authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE, { organizationId });
 
   const [driver, activeVehicles] = await Promise.all([
     prisma.driver.findFirst({
@@ -389,14 +386,16 @@ export default async function DriverDetailPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <Link
-            href={`/transport/drivers/${driver.id}/edit`}
-            className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-          >
-            Edit profile
-          </Link>
-        </div>
+        {canUpdate && (
+          <div className="flex items-center gap-3">
+            <Link
+              href={`/transport/drivers/${driver.id}/edit`}
+              className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+            >
+              Edit profile
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Notice Message/Error Banner */}
@@ -523,40 +522,46 @@ export default async function DriverDetailPage({
             Controls whether this driver is eligible for trip assignments.
           </p>
 
-          <form action={updateDriverStatus} className="mt-4 space-y-3">
-            <input type="hidden" name="driverId" value={driver.id} />
-            <input type="hidden" name="returnTo" value={returnTo} />
+          {canUpdate ? (
+            <form action={updateDriverStatus} className="mt-4 space-y-3">
+              <input type="hidden" name="driverId" value={driver.id} />
+              <input type="hidden" name="returnTo" value={returnTo} />
 
-            <div>
-              <label
-                htmlFor="status"
-                className="block text-xs font-medium text-gray-700"
-              >
-                Driver operational state
-              </label>
-              <select
-                id="status"
-                name="status"
-                defaultValue={driver.status}
-                className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                <option value="ACTIVE">ACTIVE (Available for trips)</option>
-                <option value="INACTIVE">
-                  INACTIVE (Temporarily off-duty / on leave)
-                </option>
-                <option value="SUSPENDED">
-                  SUSPENDED (Disqualified from driving)
-                </option>
-              </select>
-            </div>
+              <div>
+                <label
+                  htmlFor="status"
+                  className="block text-xs font-medium text-gray-700"
+                >
+                  Driver operational state
+                </label>
+                <select
+                  id="status"
+                  name="status"
+                  defaultValue={driver.status}
+                  className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="ACTIVE">ACTIVE (Available for trips)</option>
+                  <option value="INACTIVE">
+                    INACTIVE (Temporarily off-duty / on leave)
+                  </option>
+                  <option value="SUSPENDED">
+                    SUSPENDED (Disqualified from driving)
+                  </option>
+                </select>
+              </div>
 
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
-            >
-              Update operational status
-            </button>
-          </form>
+              <button
+                type="submit"
+                className="w-full rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
+              >
+                Update operational status
+              </button>
+            </form>
+          ) : (
+            <p className="mt-4 text-xs text-gray-500">
+              Current operational status: <strong>{driver.status}</strong> (read-only view).
+            </p>
+          )}
         </div>
       </div>
 
@@ -584,7 +589,7 @@ export default async function DriverDetailPage({
                 className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${accountStage.step >= 1
                   ? "bg-green-600 text-white"
                   : "bg-gray-300 text-gray-700"
-                }`}
+                  }`}
               >
                 1
               </span>
@@ -594,7 +599,7 @@ export default async function DriverDetailPage({
                 className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.passwordHash
                   ? "bg-green-600 text-white"
                   : "bg-gray-300 text-gray-700"
-                }`}
+                  }`}
               >
                 2
               </span>
@@ -604,7 +609,7 @@ export default async function DriverDetailPage({
                 className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.email && !driver.user?.pendingEmail
                   ? "bg-green-600 text-white"
                   : "bg-gray-300 text-gray-700"
-                }`}
+                  }`}
               >
                 3
               </span>
@@ -620,16 +625,18 @@ export default async function DriverDetailPage({
                   receive or misplaced their setup link, you can resend an
                   invitation email.
                 </p>
-                <form action={resendDriverInvitation} className="mt-3">
-                  <input type="hidden" name="driverId" value={driver.id} />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700"
-                  >
-                    Resend password setup invitation
-                  </button>
-                </form>
+                {canUpdate && (
+                  <form action={resendDriverInvitation} className="mt-3">
+                    <input type="hidden" name="driverId" value={driver.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700"
+                    >
+                      Resend password setup invitation
+                    </button>
+                  </form>
+                )}
               </div>
             ) : accountStage.stage === "VERIFY" ? (
               <div>
@@ -638,16 +645,18 @@ export default async function DriverDetailPage({
                   You can resend a verification link to{" "}
                   <strong>{driver.user?.pendingEmail}</strong>.
                 </p>
-                <form action={resendDriverVerificationEmail} className="mt-3">
-                  <input type="hidden" name="driverId" value={driver.id} />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <button
-                    type="submit"
-                    className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
-                  >
-                    Resend verification email
-                  </button>
-                </form>
+                {canUpdate && (
+                  <form action={resendDriverVerificationEmail} className="mt-3">
+                    <input type="hidden" name="driverId" value={driver.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+                    >
+                      Resend verification email
+                    </button>
+                  </form>
+                )}
               </div>
             ) : accountStage.stage === "NO_ACCOUNT" ? (
               <p className="text-sm text-gray-500">
@@ -657,35 +666,36 @@ export default async function DriverDetailPage({
             ) : (
               <div>
                 <p className="text-xs text-gray-600">
-                  Onboarding complete. You can modify login privileges for this
-                  account below:
+                  Onboarding complete. {canUpdate ? "You can modify login privileges for this account below:" : "Login account is managed by authorized staff."}
                 </p>
-                <form
-                  action={updateDriverAccountStatus}
-                  className="mt-3 flex flex-col gap-2 sm:flex-row"
-                >
-                  <input type="hidden" name="driverId" value={driver.id} />
-                  <input type="hidden" name="returnTo" value={returnTo} />
-                  <select
-                    name="userStatus"
-                    defaultValue={driver.user?.status}
-                    className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none"
+                {canUpdate && (
+                  <form
+                    action={updateDriverAccountStatus}
+                    className="mt-3 flex flex-col gap-2 sm:flex-row"
                   >
-                    <option value="ACTIVE">ACTIVE (Can log in)</option>
-                    <option value="INACTIVE">
-                      INACTIVE (Login disabled)
-                    </option>
-                    <option value="SUSPENDED">
-                      SUSPENDED (Account locked)
-                    </option>
-                  </select>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
-                  >
-                    Save account status
-                  </button>
-                </form>
+                    <input type="hidden" name="driverId" value={driver.id} />
+                    <input type="hidden" name="returnTo" value={returnTo} />
+                    <select
+                      name="userStatus"
+                      defaultValue={driver.user?.status}
+                      className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none"
+                    >
+                      <option value="ACTIVE">ACTIVE (Can log in)</option>
+                      <option value="INACTIVE">
+                        INACTIVE (Login disabled)
+                      </option>
+                      <option value="SUSPENDED">
+                        SUSPENDED (Account locked)
+                      </option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+                    >
+                      Save account status
+                    </button>
+                  </form>
+                )}
               </div>
             )}
           </div>
@@ -794,7 +804,7 @@ export default async function DriverDetailPage({
                       className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${driver.preferredVehicle.status === "ACTIVE"
                         ? "bg-green-100 text-green-800"
                         : "bg-amber-100 text-amber-800"
-                      }`}
+                        }`}
                     >
                       {driver.preferredVehicle.status}
                     </span>
@@ -822,16 +832,18 @@ export default async function DriverDetailPage({
                     View vehicle
                   </Link>
 
-                  <form action={removeDriverPreferredVehicle}>
-                    <input type="hidden" name="driverId" value={driver.id} />
-                    <input type="hidden" name="returnTo" value={returnTo} />
-                    <button
-                      type="submit"
-                      className="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
-                    >
-                      Remove preference
-                    </button>
-                  </form>
+                  {canUpdate && (
+                    <form action={removeDriverPreferredVehicle}>
+                      <input type="hidden" name="driverId" value={driver.id} />
+                      <input type="hidden" name="returnTo" value={returnTo} />
+                      <button
+                        type="submit"
+                        className="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                      >
+                        Remove preference
+                      </button>
+                    </form>
+                  )}
                 </div>
               </div>
 
@@ -854,7 +866,8 @@ export default async function DriverDetailPage({
         </div>
 
         {/* Change / Assign Form */}
-        <div className="mt-5 border-t border-gray-100 pt-5">
+        {canUpdate && (
+          <div className="mt-5 border-t border-gray-100 pt-5">
           <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
             {driver.preferredVehicle ? "Change preferred vehicle" : "Assign preferred vehicle"}
           </h3>
@@ -899,6 +912,7 @@ export default async function DriverDetailPage({
             </button>
           </form>
         </div>
+        )}
       </div>
 
       {/* Recent Trips Section */}

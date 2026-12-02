@@ -11,6 +11,8 @@ import type {
   VehicleAvailability,
 } from "@prisma/client";
 
+import type { AuthorizationContext } from "@/lib/rbac";
+
 export type {
   TripStatus,
   TripInterruptionCategory,
@@ -54,6 +56,7 @@ export interface AuthContext {
   organizationName: string;
   driver?: AuthenticatedDriverProfile | null;
   permissions?: ReadonlySet<string> | Set<string>;
+  rbacContext?: AuthorizationContext | null;
 }
 
 export class ServiceError extends Error {

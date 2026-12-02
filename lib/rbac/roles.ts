@@ -403,6 +403,12 @@ export async function getOrganizationRoleDetails(
   };
 }
 
+const VALID_ROLE_SCOPES: ReadonlySet<RoleScopeAllowed> = new Set([
+  RoleScopeAllowed.ORGANIZATION_ONLY,
+  RoleScopeAllowed.DEPARTMENT_ONLY,
+  RoleScopeAllowed.ORGANIZATION_OR_DEPARTMENT,
+]);
+
 export interface CreateCustomRoleInput {
   name: string;
   description?: string | null;
@@ -421,6 +427,11 @@ export async function createCustomRole(
   const trimmedName = input.name?.trim() ?? "";
   const trimmedDescription = input.description?.trim() || null;
   const permissionCodes = Array.from(new Set(input.permissionCodes ?? []));
+  const scopeAllowed = input.scopeAllowed ?? RoleScopeAllowed.ORGANIZATION_ONLY;
+
+  if (!VALID_ROLE_SCOPES.has(scopeAllowed)) {
+    throw new Error("Invalid role scope configuration.");
+  }
 
   // 1. Validate role name
   if (!trimmedName) {
@@ -506,7 +517,7 @@ export async function createCustomRole(
         description: trimmedDescription,
         roleType: RoleType.CUSTOM,
         status: RoleStatus.ACTIVE,
-        scopeAllowed: input.scopeAllowed ?? RoleScopeAllowed.ORGANIZATION_ONLY,
+        scopeAllowed,
         isSystemRole: false,
         createdById: createdById ?? undefined,
       },
@@ -531,6 +542,7 @@ export interface UpdateCustomRoleInput {
   name: string;
   description?: string | null;
   permissionCodes: string[];
+  scopeAllowed?: RoleScopeAllowed;
 }
 
 /**
@@ -541,6 +553,7 @@ export interface UpdateCustomRoleInput {
  * - Verify role belongs to organization.
  * - Update existing role without deleting and recreating it.
  * - Keep existing user assignments intact.
+ * - Reject scope changes that would invalidate existing active or pending assignments.
  */
 export async function updateCustomRole(
   organizationId: string,
@@ -550,6 +563,14 @@ export async function updateCustomRole(
   const trimmedName = input.name?.trim() ?? "";
   const trimmedDescription = input.description?.trim() || null;
   const permissionCodes = Array.from(new Set(input.permissionCodes ?? []));
+  const requestedScope = input.scopeAllowed;
+
+  if (
+    requestedScope !== undefined &&
+    !VALID_ROLE_SCOPES.has(requestedScope)
+  ) {
+    throw new Error("Invalid role scope configuration.");
+  }
 
   // 1. Validate role name
   if (!trimmedName) {
@@ -616,6 +637,7 @@ export async function updateCustomRole(
         roleType: true,
         isSystemRole: true,
         name: true,
+        scopeAllowed: true,
       },
     });
 
@@ -630,6 +652,42 @@ export async function updateCustomRole(
       throw new ForbiddenError(
         "Built-in roles are protected system roles and cannot be modified.",
       );
+    }
+
+    // Validate scope compatibility with existing active or pending assignments
+    if (
+      requestedScope !== undefined &&
+      requestedScope !== existingRole.scopeAllowed
+    ) {
+      if (requestedScope === RoleScopeAllowed.ORGANIZATION_ONLY) {
+        const incompatibleDeptCount = await tx.userRoleAssignment.count({
+          where: {
+            organizationId,
+            roleId,
+            status: { in: ["ACTIVE", "PENDING_VERIFICATION"] },
+            departmentId: { not: null },
+          },
+        });
+        if (incompatibleDeptCount > 0) {
+          throw new Error(
+            "Cannot change scope to Organization-only while active or pending department-scoped assignments exist for this role.",
+          );
+        }
+      } else if (requestedScope === RoleScopeAllowed.DEPARTMENT_ONLY) {
+        const incompatibleOrgCount = await tx.userRoleAssignment.count({
+          where: {
+            organizationId,
+            roleId,
+            status: { in: ["ACTIVE", "PENDING_VERIFICATION"] },
+            departmentId: null,
+          },
+        });
+        if (incompatibleOrgCount > 0) {
+          throw new Error(
+            "Cannot change scope to Department-only while active or pending organization-wide assignments exist for this role.",
+          );
+        }
+      }
     }
 
     // Check duplicate name within organization (excluding current role)
@@ -658,6 +716,7 @@ export async function updateCustomRole(
       data: {
         name: trimmedName,
         description: trimmedDescription,
+        ...(requestedScope !== undefined ? { scopeAllowed: requestedScope } : {}),
         updatedAt: new Date(),
       },
     });

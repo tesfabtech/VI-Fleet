@@ -1,5 +1,8 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext } from "@/lib/rbac";
+import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
   canSoftDeleteTransportationRequest,
   decodeSpecialRequirements,
@@ -18,6 +21,10 @@ const badge: Record<string, string> = {
 
 export default async function DepartmentDashboardPage() {
   const ctx = await requireDepartmentUserContext();
+  const authContext = await getAuthorizationContext();
+  if (authContext && isCustomRoleDashboardUser(authContext)) {
+    redirect("/workspace");
+  }
   const baseWhere = {
     organizationId: ctx.organizationId,
     departmentId: ctx.departmentId,

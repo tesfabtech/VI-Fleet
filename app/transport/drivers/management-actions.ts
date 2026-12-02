@@ -4,7 +4,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { DriverStatus, UserStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { auth } from "@/auth";
 import {
   getAppUrl,
   sendEmailVerificationEmail,
@@ -16,10 +15,6 @@ import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } fro
 const BASE_PATH = "/transport/drivers";
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const ALLOWED_ROLES = [
-  "TRANSPORT_MANAGER",
-  "VICE_TRANSPORT_MANAGER",
-] as const;
 const COOLDOWN_MS = 2 * 60 * 1000; // 2-minute resend throttle
 
 function hashToken(token: string): string {
@@ -61,7 +56,9 @@ async function requireTransportManager(
 
   if (
     !authContext.isSystemAdministrator &&
-    !authContext.hasPermission(requiredPermission)
+    !authContext.hasPermission(requiredPermission, {
+      organizationId: authContext.organizationId,
+    })
   ) {
     respond(path, "error", "forbidden");
   }

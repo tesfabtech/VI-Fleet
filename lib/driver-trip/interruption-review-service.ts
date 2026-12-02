@@ -16,7 +16,7 @@ export async function decideInterruptionReport(
   input: InterruptionDecisionInput,
   authContext: AuthContext,
 ) {
-  requireTransportManagerRole(authContext);
+  requireTransportManagerRole(authContext, "dispatch");
 
   if (!input.decision || !["RESUME", "REASSIGN", "CANCEL", "COMPLETE"].includes(input.decision)) {
     throw new ValidationError(`Invalid decision: ${input.decision}. Valid decisions: RESUME, REASSIGN, CANCEL, COMPLETE.`);
@@ -45,6 +45,12 @@ export async function decideInterruptionReport(
     if (!report) {
       throw new NotFoundError("Interruption report not found.");
     }
+
+    requireTransportManagerRole(
+      authContext,
+      "dispatch",
+      report.trip.transportationRequest.departmentId,
+    );
 
     if (report.status === "RESOLVED") {
       throw new ConflictError("This interruption report has already been resolved.");

@@ -10,6 +10,7 @@ export type DashboardNavItem = {
   label: string;
   href?: string;
   icon?: ReactNode;
+  group?: string;
 };
 
 export type DashboardSidebarProps = {
@@ -169,6 +170,9 @@ function getDefaultNavIcon(label: string): ReactNode {
       );
 
     case "transport requests":
+    case "request reviews":
+    case "department requests":
+    case "approvals inbox":
       return (
         <svg
           viewBox="0 0 24 24"
@@ -221,8 +225,27 @@ function getDefaultNavIcon(label: string): ReactNode {
         </svg>
       );
 
+    case "archive":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <rect x="3" y="4" width="18" height="4" rx="1" />
+          <path d="M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8" />
+          <path d="M10 12h4" />
+        </svg>
+      );
+
     case "roles":
     case "roles & permissions":
+    case "approval workflows":
       return (
         <svg
           viewBox="0 0 24 24"
@@ -313,6 +336,8 @@ function getDefaultNavIcon(label: string): ReactNode {
       );
 
     case "trips":
+    case "trips & dispatch":
+    case "driver trips":
       return (
         <svg
           viewBox="0 0 24 24"
@@ -404,6 +429,7 @@ function isRouteActive(pathname: string, href?: string): boolean {
     "/transport",
     "/department",
     "/admin",
+    "/workspace",
   ];
 
   if (rootRoutes.includes(href)) {
@@ -536,49 +562,45 @@ export default function DashboardSidebar({
           aria-label={`${brand} workspace navigation`}
           className="space-y-1"
         >
-          {navigation.map((item) => {
+          {navigation.map((item, idx) => {
             const icon = item.icon ?? getDefaultNavIcon(item.label);
             const active = isRouteActive(pathname, item.href);
+            const prevGroup = idx > 0 ? navigation[idx - 1]?.group : undefined;
+            const showGroupHeader = Boolean(item.group && item.group !== prevGroup);
 
             const baseClass =
               "group flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition";
 
-            if (item.href) {
-              return (
-                <Link
-                  key={item.label}
-                  href={item.href}
-                  onClick={isMobile ? onMobileClose : undefined}
-                  className={`${baseClass} ${
-                    active
-                      ? "bg-blue-50 text-[#245B85] font-semibold dark:bg-blue-950/40 dark:text-blue-300"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
-                  }`}
-                  aria-current={active ? "page" : undefined}
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span
-                      className={`shrink-0 transition ${
-                        active
-                          ? "text-[#245B85] dark:text-blue-400"
-                          : "text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300"
-                      }`}
-                      aria-hidden="true"
-                    >
-                      {icon}
-                    </span>
-                    <span className="truncate">{item.label}</span>
-                  </div>
-                  {active && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#245B85] dark:bg-blue-400" />
-                  )}
-                </Link>
-              );
-            }
-
-            return (
+            const linkElement = item.href ? (
+              <Link
+                href={item.href}
+                onClick={isMobile ? onMobileClose : undefined}
+                className={`${baseClass} ${
+                  active
+                    ? "bg-blue-50 text-[#245B85] font-semibold dark:bg-blue-950/40 dark:text-blue-300"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                }`}
+                aria-current={active ? "page" : undefined}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span
+                    className={`shrink-0 transition ${
+                      active
+                        ? "text-[#245B85] dark:text-blue-400"
+                        : "text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300"
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {icon}
+                  </span>
+                  <span className="truncate">{item.label}</span>
+                </div>
+                {active && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#245B85] dark:bg-blue-400" />
+                )}
+              </Link>
+            ) : (
               <div
-                key={item.label}
                 className={`${baseClass} cursor-not-allowed text-slate-400 dark:text-slate-500`}
                 title="This section has not been implemented yet"
                 aria-disabled="true"
@@ -595,6 +617,17 @@ export default function DashboardSidebar({
                 <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:bg-slate-800 dark:text-slate-500">
                   Soon
                 </span>
+              </div>
+            );
+
+            return (
+              <div key={item.href ?? item.label}>
+                {showGroupHeader && (
+                  <p className="mt-4 mb-1.5 px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    {item.group}
+                  </p>
+                )}
+                {linkElement}
               </div>
             );
           })}
