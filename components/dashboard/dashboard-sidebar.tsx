@@ -225,6 +225,24 @@ function getDefaultNavIcon(label: string): ReactNode {
         </svg>
       );
 
+    case "archive":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <rect x="3" y="4" width="18" height="4" rx="1" />
+          <path d="M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8" />
+          <path d="M10 12h4" />
+        </svg>
+      );
+
     case "roles":
     case "roles & permissions":
     case "approval workflows":

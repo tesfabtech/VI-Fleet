@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
+import { softDeleteUserAction } from "../assignments/actions";
 import {
   createTransportManager,
   resendTransportManagerInvitation,
@@ -17,6 +19,7 @@ type PageProps = {
   searchParams: Promise<{
     message?: string;
     error?: string;
+    detail?: string;
   }>;
 };
 
@@ -25,6 +28,7 @@ const messages: Record<string, string> = {
     "The account was created and the invitation email was sent.",
   "invitation-created-email-failed":
     "The pending account was created, but the invitation email could not be delivered. Use Resend invitation below.",
+  "user-archived": "Transport Manager moved to the centralized Archive.",
 };
 
 const errors: Record<string, string> = {
@@ -36,6 +40,9 @@ const errors: Record<string, string> = {
     "This account is no longer eligible for an initial setup invitation.",
   "creation-failed":
     "The account could not be created or the invitation email could not be delivered. Please try again.",
+  "archive-blocked": "This account could not be moved to the Archive.",
+  unauthorized: "You do not have permission to archive this account.",
+  "user-not-found": "That account could not be found.",
 };
 
 const inputClass =
@@ -121,12 +128,14 @@ export default async function TransportManagersPage({
         </p>
       )}
 
-      {params.error && errors[params.error] && (
+      {params.error && (errors[params.error] || params.detail) && (
         <p
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
         >
-          {errors[params.error]}
+          {params.error === "archive-blocked" && params.detail
+            ? params.detail
+            : errors[params.error]}
         </p>
       )}
 
@@ -301,19 +310,39 @@ export default async function TransportManagersPage({
                         {user.createdAt.toLocaleDateString()}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-right">
-                        {canResend ? (
-                          <form action={resendTransportManagerInvitation}>
-                            <input type="hidden" name="userId" value={user.id} />
-                            <button
-                              type="submit"
-                              className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
-                            >
-                              Resend invitation
-                            </button>
-                          </form>
-                        ) : (
-                          <span className="text-xs text-slate-400">—</span>
-                        )}
+                        <div className="flex items-center justify-end gap-2">
+                          {canResend ? (
+                            <form action={resendTransportManagerInvitation}>
+                              <input type="hidden" name="userId" value={user.id} />
+                              <button
+                                type="submit"
+                                className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
+                              >
+                                Resend invitation
+                              </button>
+                            </form>
+                          ) : null}
+
+                          <SoftDeleteModalButton
+                            action={softDeleteUserAction}
+                            entityId={user.id}
+                            entityFieldName="userId"
+                            entityLabel="Transport Manager"
+                            entityName={
+                              [user.firstName, user.middleName, user.lastName]
+                                .filter(Boolean)
+                                .join(" ") ||
+                              user.email ||
+                              user.pendingEmail ||
+                              "User"
+                            }
+                            returnTo="/organization/transport-managers"
+                            buttonLabel="Archive"
+                            disabled={user.id === session.user.id}
+                            disabledTitle="You cannot archive your own active session account."
+                            warningText="Archiving revokes unused invitation tokens, disables active assignments, and moves this Transport Manager into the centralized Archive while preserving trip and approval history."
+                          />
+                        </div>
                       </td>
                     </tr>
                   );

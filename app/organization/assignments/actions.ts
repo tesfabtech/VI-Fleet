@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { ArchiveError, softDeleteArchiveEntity } from "@/lib/archive";
 import {
   activateAssignment,
   assignRolesToUser,
@@ -578,4 +579,90 @@ export async function resendUserInvitationAction(formData: FormData) {
   }
 
   redirectWithSuccess(targetBasePath, "invitation-resent");
+}
+
+/**
+ * Soft-deletes an organization user into the centralized Archive.
+ */
+export async function softDeleteUserAction(formData: FormData) {
+  const userId = readText(formData, "userId");
+  const reason = readText(formData, "reason") || null;
+  const returnTo = readText(formData, "returnTo");
+
+  const isTransportManagerRoute = returnTo.startsWith(
+    "/organization/transport-managers",
+  );
+  const isDeptUsersRoute = returnTo.startsWith("/organization/department-users");
+
+  const successRedirectPath = isTransportManagerRoute
+    ? "/organization/transport-managers"
+    : isDeptUsersRoute
+      ? "/organization/department-users"
+      : ASSIGNMENTS_PATH;
+
+  const failureRedirectPath = isTransportManagerRoute
+    ? "/organization/transport-managers"
+    : isDeptUsersRoute
+      ? returnTo
+      : returnTo.startsWith(ASSIGNMENTS_PATH)
+        ? returnTo
+        : userId && UUID_PATTERN.test(userId)
+          ? `${ASSIGNMENTS_PATH}/${userId}`
+          : ASSIGNMENTS_PATH;
+
+  const authContext = await getAuthorizationContext();
+  if (!authContext?.userId) {
+    redirect("/login");
+  }
+
+  if (
+    authContext.isSystemAdministrator ||
+    !authContext.organizationId ||
+    !authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE, {
+      organizationId: authContext.organizationId,
+    })
+  ) {
+    redirectWithError(failureRedirectPath, "unauthorized");
+  }
+
+  if (!userId || !UUID_PATTERN.test(userId)) {
+    redirectWithError(failureRedirectPath, "user-not-found");
+  }
+
+  try {
+    await softDeleteArchiveEntity("USER", userId, {
+      actorContext: authContext,
+      reason,
+    });
+  } catch (err) {
+    if (err instanceof ArchiveError) {
+      if (err.code === "NOT_FOUND") {
+        redirectWithError(failureRedirectPath, "user-not-found");
+      }
+      if (err.code === "ORGANIZATION_INACTIVE") {
+        redirectWithError(failureRedirectPath, "organization-inactive");
+      }
+      const sep = failureRedirectPath.includes("?") ? "&" : "?";
+      redirect(
+        `${failureRedirectPath}${sep}error=archive-blocked&detail=${encodeURIComponent(err.message)}`,
+      );
+    }
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    if (err instanceof ForbiddenError) {
+      redirectWithError(failureRedirectPath, "unauthorized");
+    }
+    redirectWithError(failureRedirectPath, "archive-blocked");
+  }
+
+  revalidateAssignmentViews(userId);
+  revalidatePath("/organization/department-users");
+  revalidatePath("/organization/transport-managers");
+  revalidatePath("/organization/archive");
+
+  const sep = successRedirectPath.includes("?") ? "&" : "?";
+  const key =
+    isTransportManagerRoute || isDeptUsersRoute ? "message" : "success";
+  redirect(`${successRedirectPath}${sep}${key}=user-archived`);
 }

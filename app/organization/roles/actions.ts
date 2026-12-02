@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { RoleScopeAllowed, RoleStatus } from "@prisma/client";
+import { ArchiveError, softDeleteArchiveEntity } from "@/lib/archive";
 import {
   createCustomRole,
   ForbiddenError,
@@ -318,4 +319,75 @@ export async function setRoleStatus(formData: FormData) {
 
   const successKey = newStatus === "ACTIVE" ? "reactivated" : "deactivated";
   redirectWithSuccess(targetPath, successKey);
+}
+
+/**
+ * Soft-deletes (archives) an unassigned custom role into the centralized Archive.
+ */
+export async function archiveRoleAction(formData: FormData) {
+  const roleId = readText(formData, "roleId");
+  const reason = readText(formData, "reason") || null;
+  const rawReturnTo = readText(formData, "returnTo");
+  const targetPath = rawReturnTo.startsWith(ROLES_PATH)
+    ? rawReturnTo
+    : roleId
+      ? `${ROLES_PATH}/${roleId}`
+      : ROLES_PATH;
+
+  let authContext;
+  try {
+    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    redirectWithError(ROLES_PATH, "unauthorized");
+  }
+
+  if (!roleId || !UUID_PATTERN.test(roleId)) {
+    redirectWithError(ROLES_PATH, "role-not-found");
+  }
+
+  try {
+    await softDeleteArchiveEntity("CUSTOM_ROLE", roleId, {
+      actorContext: authContext,
+      reason,
+    });
+  } catch (err) {
+    if (err instanceof ArchiveError) {
+      if (err.code === "PROTECTED_ENTITY") {
+        redirectWithError(targetPath, "builtin-protected");
+      }
+      if (err.code === "NOT_FOUND") {
+        redirectWithError(ROLES_PATH, "role-not-found");
+      }
+      if (err.code === "ORGANIZATION_INACTIVE") {
+        redirectWithError(targetPath, "organization-inactive");
+      }
+      const affectedSummary =
+        err.affectedItems && err.affectedItems.length > 0
+          ? ` (${err.affectedItems.slice(0, 5).join(", ")}${
+              err.affectedItems.length > 5
+                ? ` and ${err.affectedItems.length - 5} more`
+                : ""
+            })`
+          : "";
+      redirect(
+        `${targetPath}?error=archive-blocked&detail=${encodeURIComponent(
+          `${err.message}${affectedSummary}`,
+        )}`,
+      );
+    }
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    if (err instanceof ForbiddenError) {
+      redirectWithError(targetPath, "unauthorized");
+    }
+    redirectWithError(targetPath, "archive-blocked");
+  }
+
+  revalidateRoleViews(roleId);
+  revalidatePath("/organization/archive");
+  redirectWithSuccess(ROLES_PATH, "role-archived");
 }

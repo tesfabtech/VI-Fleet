@@ -77,7 +77,7 @@ test("integration: Organization Administrator can list organization roles", asyn
   // Check each role has valid permission counts
   const orgAdmin = roles.find((r) => r.slug === "org-admin");
   assert.ok(orgAdmin);
-  assert.equal(orgAdmin.permissionCount, 28);
+  assert.equal(orgAdmin.permissionCount, 31);
 });
 
 test("integration: Organization A cannot see Organization B roles (strict tenant isolation)", async () => {

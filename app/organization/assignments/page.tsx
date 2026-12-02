@@ -19,6 +19,7 @@ import {
 type AssignmentsPageProps = {
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
     q?: string;
     role?: string;
@@ -51,6 +52,7 @@ const errorMessages: Record<string, string> = {
     "This user is no longer eligible for an initial setup invitation.",
   "resend-failed":
     "Could not resend the invitation email. Check your mail configuration and try again.",
+  "archive-blocked": "This user account could not be moved to the Archive.",
 };
 
 const successMessages: Record<string, string> = {
@@ -59,6 +61,7 @@ const successMessages: Record<string, string> = {
   deactivated: "Role assignment deactivated successfully.",
   revoked: "Role assignment permanently revoked.",
   "invitation-resent": "Setup invitation email resent successfully.",
+  "user-archived": "User moved to the centralized Archive.",
 };
 
 export default async function AssignmentsDirectoryPage({
@@ -141,9 +144,12 @@ export default async function AssignmentsDirectoryPage({
     legacyRole: u.legacyRole,
   }));
 
-  const errorMessage = params.error
-    ? errorMessages[params.error] ?? "An error occurred. Please try again."
-    : null;
+  const errorMessage =
+    params.error === "archive-blocked" && params.detail
+      ? params.detail
+      : params.error
+        ? errorMessages[params.error] ?? "An error occurred. Please try again."
+        : null;
   const successMessage = params.success
     ? successMessages[params.success] ?? null
     : null;

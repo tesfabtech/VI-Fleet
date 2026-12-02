@@ -14,6 +14,10 @@ export type OrganizationPermissionCode =
   | "org:users:manage"
   // Department Management
   | "org:departments:manage"
+  // Archive & Lifecycle Management
+  | "org:archive:view"
+  | "org:archive:restore"
+  | "org:archive:delete"
   // Vehicle & Fleet Management
   | "vehicles:view"
   | "vehicles:create"

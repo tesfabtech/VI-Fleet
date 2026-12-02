@@ -287,10 +287,23 @@ export function buildCustomRoleNavigation(
     });
   }
 
+  const canViewArchive = authContext.hasPermission(
+    PERMISSIONS.ORG_ARCHIVE_VIEW,
+    orgCtx,
+  );
+
   if (canAssignRoles) {
     items.push({
       label: "Role Assignments",
       href: "/organization/assignments",
+      group: "Organization Management",
+    });
+  }
+
+  if (canViewArchive) {
+    items.push({
+      label: "Archive",
+      href: "/organization/archive",
       group: "Organization Management",
     });
   }

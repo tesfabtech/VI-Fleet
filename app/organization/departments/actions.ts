@@ -10,7 +10,14 @@ import {
   sendDepartmentUserInvitationEmail,
 } from "@/lib/gmail-email";
 import { prisma } from "@/lib/prisma";
-import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { ArchiveError, softDeleteArchiveEntity } from "@/lib/archive";
+import {
+  createPendingRoleAssignment,
+  ForbiddenError,
+  getAuthorizationContext,
+  PERMISSIONS,
+  UnauthorizedError,
+} from "@/lib/rbac";
 
 const DEPARTMENTS_PATH = "/organization/departments";
 
@@ -257,66 +264,62 @@ export async function setDepartmentStatus(formData: FormData) {
 }
 
 /**
- * 4. Safely archive (soft-delete) an empty department created by mistake.
- *    Only allowed if the department has 0 users, 0 applications, and 0 transport requests.
+ * 4. Soft-delete (archive) a department into the centralized Archive.
+ *    Preserves historical records and blocks only if active workflows or open requests remain.
  */
-export async function deleteEmptyDepartment(formData: FormData) {
+export async function archiveDepartmentAction(formData: FormData) {
   const { organizationId } = await getOrganizationAdmin(DEPARTMENTS_PATH);
   const id = readText(formData, "id");
+  const reason = readText(formData, "reason") || null;
+  const returnPath = getSafeReturnPath(formData);
 
   if (!id || !UUID_PATTERN.test(id)) {
-    redirectWithError(DEPARTMENTS_PATH, "invalid-department");
+    redirectWithError(returnPath, "invalid-department");
   }
 
-  const department = await prisma.department.findFirst({
-    where: {
-      id,
-      organizationId,
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      _count: {
-        select: {
-          users: { where: { deletedAt: null } },
-          departmentUserApplications: true,
-          transportationRequests: { where: { deletedAt: null } },
-        },
-      },
-    },
-  });
-
-  if (!department) {
-    redirectWithError(DEPARTMENTS_PATH, "department-not-found");
+  const authContext = await getAuthorizationContext();
+  if (
+    !authContext ||
+    authContext.isSystemAdministrator ||
+    authContext.organizationId !== organizationId
+  ) {
+    redirectWithError(returnPath, "organization-inactive");
   }
 
-  const hasLinkedRecords =
-    department._count.users > 0 ||
-    department._count.departmentUserApplications > 0 ||
-    department._count.transportationRequests > 0;
-
-  if (hasLinkedRecords) {
-    redirectWithError(DEPARTMENTS_PATH, "department-not-empty");
-  }
-
-  const result = await prisma.department.updateMany({
-    where: {
-      id,
-      organizationId,
-      deletedAt: null,
-    },
-    data: {
-      status: DepartmentStatus.INACTIVE,
-      deletedAt: new Date(),
-    },
-  });
-
-  if (result.count !== 1) {
-    redirectWithError(DEPARTMENTS_PATH, "department-not-found");
+  try {
+    await softDeleteArchiveEntity("DEPARTMENT", id, {
+      actorContext: authContext,
+      reason,
+    });
+  } catch (err) {
+    if (err instanceof ArchiveError) {
+      if (err.code === "NOT_FOUND") {
+        redirectWithError(DEPARTMENTS_PATH, "department-not-found");
+      }
+      if (err.code === "ORGANIZATION_INACTIVE") {
+        redirectWithError(returnPath, "organization-inactive");
+      }
+      const sep = returnPath.includes("?") ? "&" : "?";
+      redirect(
+        `${returnPath}${sep}error=archive-blocked&detail=${encodeURIComponent(err.message)}`,
+      );
+    }
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    if (err instanceof ForbiddenError) {
+      redirectWithError(returnPath, "unauthorized");
+    }
+    redirectWithError(returnPath, "archive-blocked");
   }
 
   revalidateDepartmentViews(id);
-  redirectWithSuccess(DEPARTMENTS_PATH, "deleted");
+  revalidatePath("/organization/archive");
+  redirectWithSuccess(DEPARTMENTS_PATH, "archived");
+}
+
+export async function deleteEmptyDepartment(formData: FormData) {
+  return archiveDepartmentAction(formData);
 }
 
 /**

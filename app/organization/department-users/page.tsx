@@ -22,6 +22,7 @@ const MESSAGES: Record<string, string> = {
   "status-updated": "User status updated.",
   "invitation-resent": "Password setup invitation resent.",
   "verification-resent": "Email verification link resent.",
+  "user-archived": "Department User moved to the centralized Archive.",
 };
 
 const ERRORS: Record<string, string> = {
@@ -37,6 +38,8 @@ const ERRORS: Record<string, string> = {
   reviewed: "This application has already been processed.",
   inactive: "Your organization or the selected department is inactive.",
   "approval-failed": "Action or email delivery failed. Check server logs.",
+  "archive-blocked": "This user account could not be moved to the Archive.",
+  "organization-inactive": "Your organization is currently inactive.",
 };
 
 export function getUserStage(u: { status: UserStatus; passwordHash: string | null; email: string | null; pendingEmail: string | null }) {
@@ -152,8 +155,10 @@ export default async function DepartmentUsersPage({
       {params.message && MESSAGES[params.message] && (
         <p role="status" className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800">{MESSAGES[params.message]}</p>
       )}
-      {params.error && ERRORS[params.error] && (
-        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{ERRORS[params.error]}</p>
+      {params.error && (ERRORS[params.error] || params.detail) && (
+        <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {params.error === "archive-blocked" && params.detail ? params.detail : ERRORS[params.error]}
+        </p>
       )}
 
       {/* KPI Cards */}

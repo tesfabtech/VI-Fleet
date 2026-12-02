@@ -6,6 +6,8 @@ import {
   getUserAssignmentDetails,
   PERMISSIONS,
 } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
+import { softDeleteUserAction } from "../actions";
 import {
   ActivateAssignmentButton,
   AssignRoleModal,
@@ -20,6 +22,7 @@ type UserAssignmentDetailsPageProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
   }>;
 };
@@ -61,6 +64,7 @@ const errorMessages: Record<string, string> = {
     "This user is no longer eligible for an initial setup invitation.",
   "resend-failed":
     "Could not resend the invitation email. Check your mail configuration and try again.",
+  "archive-blocked": "This user account could not be moved to the Archive.",
 };
 
 const successMessages: Record<string, string> = {
@@ -69,6 +73,7 @@ const successMessages: Record<string, string> = {
   deactivated: "Role assignment deactivated successfully.",
   revoked: "Role assignment permanently revoked.",
   "invitation-resent": "Setup invitation email resent successfully.",
+  "user-archived": "User moved to the centralized Archive.",
 };
 
 function formatDate(date: Date): string {
@@ -116,9 +121,12 @@ export default async function UserAssignmentDetailsPage({
   }
 
   const queryParams = await searchParams;
-  const errorMessage = queryParams.error
-    ? errorMessages[queryParams.error] ?? "An error occurred. Please try again."
-    : null;
+  const errorMessage =
+    queryParams.error === "archive-blocked" && queryParams.detail
+      ? queryParams.detail
+      : queryParams.error
+        ? errorMessages[queryParams.error] ?? "An error occurred. Please try again."
+        : null;
   const successMessage = queryParams.success
     ? successMessages[queryParams.success] ?? null
     : null;
@@ -131,9 +139,14 @@ export default async function UserAssignmentDetailsPage({
   );
   const inactiveAssignments = assignments.filter((a) => a.status === "INACTIVE");
   const revokedAssignments = assignments.filter((a) => a.status === "REVOKED");
-  const canResendInvite =
+  const canManageUsers =
     !authContext.isSystemAdministrator &&
-    authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) &&
+    authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE, {
+      organizationId: authContext.organizationId!,
+    });
+  const isSelfUser = user.id === session.user.id;
+  const canResendInvite =
+    canManageUsers &&
     authContext.hasPermission(PERMISSIONS.ORG_ROLES_ASSIGN) &&
     user.status === "INACTIVE" &&
     !user.hasPassword &&
@@ -184,7 +197,7 @@ export default async function UserAssignmentDetailsPage({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Link
             href="/organization/assignments"
             className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
@@ -206,6 +219,22 @@ export default async function UserAssignmentDetailsPage({
             departments={availableDepartments}
             returnTo={`/organization/assignments/${user.id}`}
           />
+
+          {canManageUsers && (
+            <SoftDeleteModalButton
+              action={softDeleteUserAction}
+              entityId={user.id}
+              entityFieldName="userId"
+              entityLabel="User"
+              entityName={user.name}
+              returnTo={`/organization/assignments/${user.id}`}
+              buttonLabel="Archive User"
+              disabled={isSelfUser}
+              disabledTitle="You cannot archive your own active session account."
+              buttonClassName="rounded-lg border border-red-300 bg-white px-3.5 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+              warningText="Archiving revokes pending setup invitations and verification tokens, disables active role assignments (keeping revoked grants unchanged), and blocks sign-in while preserving historical fleet and approval records."
+            />
+          )}
         </div>
       </div>
 

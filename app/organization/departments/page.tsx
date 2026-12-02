@@ -4,9 +4,10 @@ import { DepartmentStatus, Prisma } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
 import {
+  archiveDepartmentAction,
   createDepartment,
-  deleteEmptyDepartment,
   setDepartmentStatus,
   updateDepartment,
 } from "./actions";
@@ -14,6 +15,7 @@ import {
 type DepartmentsPageProps = {
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
     q?: string;
     filter?: string;
@@ -35,6 +37,9 @@ const errorMessages: Record<string, string> = {
     "This department has pending transportation requests. Resolve or cancel its pending requests before deactivating it.",
   "department-not-empty":
     "Only departments with zero users, applications, and transportation requests can be deleted. Deactivate the department instead.",
+  "archive-blocked":
+    "This department cannot be moved to the archive right now.",
+  unauthorized: "You do not have permission to archive this department.",
   "organization-inactive":
     "Your organization is inactive. Department changes are currently unavailable.",
 };
@@ -44,7 +49,8 @@ const successMessages: Record<string, string> = {
   updated: "Department updated successfully.",
   deactivated: "Department deactivated successfully.",
   reactivated: "Department reactivated successfully.",
-  deleted: "Empty department removed successfully.",
+  archived: "Department moved to the centralized Archive.",
+  deleted: "Department moved to the centralized Archive.",
 };
 
 export default async function DepartmentsPage({
@@ -170,9 +176,12 @@ export default async function DepartmentsPage({
     }),
   ]);
 
-  const errorMessage = params.error
-    ? errorMessages[params.error] ?? "Something went wrong. Please try again."
-    : null;
+  const errorMessage =
+    params.error === "archive-blocked" && params.detail
+      ? params.detail
+      : params.error
+        ? errorMessages[params.error] ?? "Something went wrong. Please try again."
+        : null;
 
   const successMessage = params.success
     ? successMessages[params.success] ?? null
@@ -408,10 +417,6 @@ export default async function DepartmentsPage({
               const pendingApps =
                 department.departmentUserApplications.length;
               const pendingReqs = department.transportationRequests.length;
-              const isCompletelyEmpty =
-                department._count.users === 0 &&
-                department._count.departmentUserApplications === 0 &&
-                department._count.transportationRequests === 0;
 
               return (
                 <article key={department.id} className="p-6">
@@ -530,21 +535,16 @@ export default async function DepartmentsPage({
                           </button>
                         </form>
 
-                        {isCompletelyEmpty && (
-                          <form action={deleteEmptyDepartment}>
-                            <input
-                              type="hidden"
-                              name="id"
-                              value={department.id}
-                            />
-                            <button
-                              type="submit"
-                              className="rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-50"
-                            >
-                              Delete empty
-                            </button>
-                          </form>
-                        )}
+                        <SoftDeleteModalButton
+                          action={archiveDepartmentAction}
+                          entityId={department.id}
+                          entityFieldName="id"
+                          entityLabel="Department"
+                          entityName={department.name}
+                          returnTo="/organization/departments"
+                          buttonLabel="Archive"
+                          warningText="Moving this department to the centralized Archive hides it from active registration and new assignments while preserving historical users and transportation requests. Blocked only if pending requests or in-progress approval workflows remain."
+                        />
                       </div>
                     </div>
 

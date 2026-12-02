@@ -6,6 +6,8 @@ import {
   getOrganizationRoleDetails,
   PERMISSIONS,
 } from "@/lib/rbac";
+import { SoftDeleteModalButton } from "@/components/archive/soft-delete-button";
+import { archiveRoleAction } from "../actions";
 import {
   ActivateRoleButton,
   DeactivateRoleModal,
@@ -15,6 +17,7 @@ type RoleDetailPageProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     error?: string;
+    detail?: string;
     success?: string;
   }>;
 };
@@ -29,12 +32,14 @@ const errorMessages: Record<string, string> = {
   "invalid-status": "Invalid status specified.",
   unauthorized: "You do not have permission to manage this role.",
   "status-update-failed": "Could not update role status. Please try again.",
+  "archive-blocked": "This custom role cannot be archived while active or pending assignments or approval workflow links reference it.",
 };
 
 const successMessages: Record<string, string> = {
   updated: "Role details and permissions updated successfully.",
   deactivated: "Role deactivated successfully.",
   reactivated: "Role reactivated successfully.",
+  "role-archived": "Custom role moved to the centralized Archive.",
 };
 
 function formatDate(date: Date): string {
@@ -83,7 +88,12 @@ export default async function RoleDetailsPage({
   const isBuiltIn = role.roleType === "BUILT_IN";
   const isActive = role.status === "ACTIVE";
 
-  const errorMessage = queryParams.error ? errorMessages[queryParams.error] : null;
+  const errorMessage =
+    queryParams.error === "archive-blocked" && queryParams.detail
+      ? queryParams.detail
+      : queryParams.error
+        ? errorMessages[queryParams.error]
+        : null;
   const successMessage = queryParams.success
     ? successMessages[queryParams.success]
     : null;
@@ -237,6 +247,18 @@ export default async function RoleDetailsPage({
                   className="rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700"
                 />
               )}
+
+              <SoftDeleteModalButton
+                action={archiveRoleAction}
+                entityId={role.id}
+                entityFieldName="roleId"
+                entityLabel="Custom Role"
+                entityName={role.name}
+                returnTo={`/organization/roles/${role.id}`}
+                buttonLabel="Archive Role"
+                buttonClassName="rounded-lg border border-red-300 bg-white px-3.5 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
+                warningText="Moving this custom role to the centralized Archive deactivates it and hides it from active role assignment forms while preserving historical assignment logs. Blocked if active/pending assignments or approval stage references exist."
+              />
             </>
           )}
         </div>
