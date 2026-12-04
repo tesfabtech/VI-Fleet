@@ -7,22 +7,62 @@ import {
   toAddisDateTimeLocalValue,
 } from "@/lib/department-auth";
 import { PERMISSIONS } from "@/lib/rbac";
+import { resolveAvailableCategoriesForRequester } from "@/lib/workflow";
 import RequestForm, { type RequestFormInitialValues } from "../request-form";
 
 type PageProps = {
   searchParams: Promise<{
     cloneFrom?: string;
+    departmentId?: string;
   }>;
 };
 
 export default async function NewDepartmentRequestPage({
   searchParams,
 }: PageProps) {
-  const ctx = await requireDepartmentUserContext(PERMISSIONS.REQUESTS_CREATE);
   const params = await searchParams;
+  const requestedDeptId =
+    params.departmentId && isUuid(params.departmentId)
+      ? params.departmentId
+      : null;
 
-  const defaultStart = new Date(Date.now() + 3 * 60 * 60 * 1000);
-  const defaultEnd = new Date(Date.now() + 6 * 60 * 60 * 1000);
+  const ctx = await requireDepartmentUserContext(
+    PERMISSIONS.REQUESTS_CREATE,
+    requestedDeptId,
+  );
+
+  const [departmentOptions, categoryResolution, maxVehicleAgg] =
+    await Promise.all([
+      prisma.department.findMany({
+        where: {
+          organizationId: ctx.organizationId,
+          status: "ACTIVE",
+          deletedAt: null,
+          ...(ctx.authorizedDepartmentIds === "ALL"
+            ? {}
+            : { id: { in: ctx.authorizedDepartmentIds } }),
+        },
+        orderBy: { name: "asc" },
+        select: { id: true, name: true },
+      }),
+      resolveAvailableCategoriesForRequester({
+        organizationId: ctx.organizationId,
+        userId: ctx.userId,
+        departmentId: ctx.departmentId,
+      }),
+      prisma.vehicle.aggregate({
+        where: {
+          organizationId: ctx.organizationId,
+          status: "ACTIVE",
+          deletedAt: null,
+        },
+        _max: { seatingCapacity: true },
+      }),
+    ]);
+
+  const nowMs = new Date().getTime();
+  const defaultStart = new Date(nowMs + 3 * 60 * 60 * 1000);
+  const defaultEnd = new Date(nowMs + 6 * 60 * 60 * 1000);
 
   let initialValues: RequestFormInitialValues = {
     purpose: "",
@@ -77,15 +117,6 @@ export default async function NewDepartmentRequestPage({
     }
   }
 
-  const maxVehicleAgg = await prisma.vehicle.aggregate({
-    where: {
-      organizationId: ctx.organizationId,
-      status: "ACTIVE",
-      deletedAt: null,
-    },
-    _max: { seatingCapacity: true },
-  });
-
   const maxVehicleCapacity = maxVehicleAgg._max.seatingCapacity ?? 0;
 
   return (
@@ -118,6 +149,21 @@ export default async function NewDepartmentRequestPage({
         maxVehicleCapacity={maxVehicleCapacity}
         departmentName={ctx.departmentName}
         organizationName={ctx.organizationName}
+        selectedDepartmentId={ctx.departmentId}
+        departmentOptions={departmentOptions}
+        categoryResolution={{
+          mode: categoryResolution.mode,
+          showCategorySelector: categoryResolution.showCategorySelector,
+          defaultCategory: categoryResolution.defaultCategory,
+          canSubmitAny: categoryResolution.canSubmitAny,
+          availableCategories: categoryResolution.availableCategories.map(
+            (c) => ({
+              category: c.category,
+              label: c.label,
+              workflowName: c.workflowName,
+            }),
+          ),
+        }}
       />
     </div>
   );

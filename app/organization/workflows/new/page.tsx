@@ -1,37 +1,28 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
+import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  getSystemDefaultWorkflow,
+  parseTransportationRequestCategory,
+  TRANSPORTATION_REQUEST_CATEGORIES,
+  TRANSPORTATION_REQUEST_CATEGORY_VALUES,
+} from "@/lib/workflow";
 import { createWorkflowAction } from "../actions";
 
 type NewWorkflowPageProps = {
   searchParams: Promise<{
     error?: string;
+    category?: string;
+    template?: string;
   }>;
 };
-
-const errorMessages: Record<string, string> = {
-  unauthorized: "You do not have permission to create approval workflows.",
-  "organization-inactive": "Your organization is inactive. Workflow creation is unavailable.",
-  "name-required": "Workflow name is required.",
-  "name-too-long": "Workflow name must be 150 characters or fewer.",
-  "type-too-long": "Workflow type must be 100 characters or fewer.",
-  "description-too-long": "Description must be 1,000 characters or fewer.",
-  "creation-failed": "Could not create approval workflow. Please try again.",
-};
-
-const COMMON_WORKFLOW_TYPES = [
-  { value: "TRANSPORTATION_REQUEST", label: "Transportation Request Approval (Standard)" },
-  { value: "VEHICLE_REQUISITION", label: "Vehicle Requisition & Assignment" },
-  { value: "MAINTENANCE_APPROVAL", label: "Maintenance & Service Work Order" },
-  { value: "FUEL_REQUISITION", label: "Fuel Requisition & Card Authorization" },
-];
 
 export default async function NewWorkflowPage({
   searchParams,
 }: NewWorkflowPageProps) {
   const session = await auth();
-
   if (!session?.user?.id) {
     redirect("/login");
   }
@@ -46,140 +37,181 @@ export default async function NewWorkflowPage({
     notFound();
   }
 
+  const sysDefault = await getSystemDefaultWorkflow(organizationId);
+
+  const existingOrgWorkflows = await prisma.approvalWorkflow.findMany({
+    where: {
+      organizationId,
+      ownershipType: "ORGANIZATION",
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      category: true,
+      status: true,
+      currentVersionId: true,
+    },
+  });
+
+  const existingCats = new Set(
+    existingOrgWorkflows.map((w) => w.category).filter(Boolean),
+  );
+  const normalWf = existingOrgWorkflows.find((w) => w.category === "NORMAL");
+  const isNormalActive = Boolean(
+    normalWf && normalWf.status === "ACTIVE" && normalWf.currentVersionId,
+  );
+
+  const availableCategories = TRANSPORTATION_REQUEST_CATEGORY_VALUES.filter(
+    (cat) => !existingCats.has(cat) && (cat === "NORMAL" || isNormalActive),
+  );
+
   const params = await searchParams;
-  const errorMessage = params.error
-    ? errorMessages[params.error] || decodeURIComponent(params.error)
-    : null;
+  const requestedCategory = parseTransportationRequestCategory(params.category);
+  const defaultCategory =
+    requestedCategory && availableCategories.includes(requestedCategory)
+      ? requestedCategory
+      : availableCategories[0] ?? null;
+
+  const errorMessage = params.error ? decodeURIComponent(params.error) : null;
 
   return (
     <main className="max-w-3xl space-y-6">
-      {/* Back button & Page title */}
       <div>
         <Link
           href="/organization/workflows"
           className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
         >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
-          </svg>
-          Back to Approval Workflows
+          ← Back to Approval Workflows
         </Link>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900">
-          Create Approval Workflow
+          Configure Category Approval Workflow
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Define a new approval workflow for your organization. A draft version (Version 1) will be initialized, allowing you to configure ordered approval stages with ANY_ONE or ALL approver policies, assign role or user approvers, and validate policies before publishing.
+          Choose one of the 5 predefined transportation request categories. Workflow names are automatically generated from the category to maintain consistency across the organization.
         </p>
       </div>
 
       {errorMessage && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800 flex items-center justify-between"
+          className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800"
         >
-          <div className="flex items-center gap-2">
-            <svg className="h-5 w-5 text-red-600 shrink-0" viewBox="0 0 20 20" fill="currentColor">
-              <path
-                fillRule="evenodd"
-                d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z"
-                clipRule="evenodd"
-              />
-            </svg>
-            <span>{errorMessage}</span>
-          </div>
+          {errorMessage}
         </div>
       )}
 
-      {/* Workflow Creation Form */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
-        <form action={createWorkflowAction} className="space-y-6">
-          <div>
-            <label htmlFor="name" className="block text-sm font-semibold text-slate-900 mb-1">
-              Workflow Name <span className="text-red-600">*</span>
-            </label>
-            <input
-              id="name"
-              name="name"
-              type="text"
-              required
-              maxLength={150}
-              placeholder="e.g. Standard Department Request Approval"
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
-            />
-            <p className="text-xs text-slate-500 mt-1">
-              Descriptive name visible to administrators and approvers.
-            </p>
-          </div>
+      {!isNormalActive && !existingCats.has("NORMAL") && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
+          <strong>Primary Workflow Required:</strong> Create, publish, and activate the{" "}
+          <strong>Normal Request</strong> workflow first. Additional categories (Emergency, Executive, Field Operation, Logistics) unlock once Normal Request is active.
+        </div>
+      )}
 
-          <div>
-            <label htmlFor="workflowType" className="block text-sm font-semibold text-slate-900 mb-1">
-              Process / Workflow Type <span className="text-red-600">*</span>
-            </label>
-            <input
-              id="workflowType"
-              name="workflowType"
-              type="text"
-              required
-              maxLength={100}
-              defaultValue="TRANSPORTATION_REQUEST"
-              list="workflow-type-suggestions"
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
-            />
-            <datalist id="workflow-type-suggestions">
-              {COMMON_WORKFLOW_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>
-                  {t.label}
-                </option>
-              ))}
-            </datalist>
-            <p className="text-xs text-slate-500 mt-1">
-              Identifier linking this workflow to the application business process (e.g. <code>TRANSPORTATION_REQUEST</code>).
-            </p>
-          </div>
-
-          <div>
-            <label htmlFor="description" className="block text-sm font-semibold text-slate-900 mb-1">
-              Description <span className="text-slate-400 font-normal">(Optional)</span>
-            </label>
-            <textarea
-              id="description"
-              name="description"
-              rows={4}
-              maxLength={1000}
-              placeholder="Describe what requests this workflow handles, required stages, or operational guidelines..."
-              className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
-            />
-          </div>
-
-          {/* Lifecycle Notice */}
-          <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-4 text-xs text-blue-900 space-y-1.5">
-            <div className="font-semibold flex items-center gap-1.5">
-              <svg className="h-4 w-4 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              What happens next?
+      {availableCategories.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-700 shadow-xs space-y-3">
+          <p className="font-semibold text-slate-900">
+            No additional categories are currently available to create.
+          </p>
+          <p className="text-xs text-slate-600">
+            {existingCats.size >= 5
+              ? "All 5 transportation request categories are already configured for your organization."
+              : "Publish and activate your Normal Request workflow first to unlock additional category workflows."}
+          </p>
+          <Link
+            href="/organization/workflows"
+            className="inline-block rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+          >
+            Return to Approval Workflows
+          </Link>
+        </div>
+      ) : (
+        <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs">
+          <form action={createWorkflowAction} className="space-y-6">
+            <div>
+              <label
+                htmlFor="category"
+                className="mb-1 block text-sm font-semibold text-slate-900"
+              >
+                Transportation Request Category <span className="text-red-600">*</span>
+              </label>
+              <select
+                id="category"
+                name="category"
+                defaultValue={defaultCategory ?? availableCategories[0]}
+                required
+                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              >
+                {availableCategories.map((cat) => {
+                  const def = TRANSPORTATION_REQUEST_CATEGORIES[cat];
+                  return (
+                    <option key={cat} value={cat}>
+                      {def.label} — {def.workflowName}
+                    </option>
+                  );
+                })}
+              </select>
+              <p className="mt-1 text-xs text-slate-500">
+                Workflow name is automatically set to the canonical name for the selected category and cannot be customized.
+              </p>
             </div>
-            <p>
-              Submitting this form initializes <strong>Version 1 (Draft)</strong>. You will be redirected to the workflow management interface where you can add ordered approval stages, configure approval policies (ANY_ONE or ALL), assign role and user approvers, and run publication validation.
-            </p>
-          </div>
 
-          <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
-            <Link
-              href="/organization/workflows"
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none"
-            >
-              Cancel
-            </Link>
-            <button
-              type="submit"
-              className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              Create Workflow Draft
-            </button>
-          </div>
-        </form>
-      </section>
+            <div>
+              <label
+                htmlFor="description"
+                className="mb-1 block text-sm font-semibold text-slate-900"
+              >
+                Description <span className="font-normal text-slate-400">(Optional)</span>
+              </label>
+              <textarea
+                id="description"
+                name="description"
+                rows={3}
+                maxLength={1000}
+                placeholder="Document approval guidelines or SLA notes for this category..."
+                className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+              />
+            </div>
+
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-2">
+              <input
+                type="hidden"
+                name="sourceSystemDefaultId"
+                value={sysDefault?.id ?? ""}
+              />
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-indigo-950">
+                <input
+                  type="checkbox"
+                  name="useTemplate"
+                  value="true"
+                  defaultChecked={params.template === "default"}
+                  className="mt-0.5 h-4 w-4 rounded border-indigo-300 text-indigo-600"
+                />
+                <span>
+                  <strong className="block">
+                    Copy stages & role structure from Protected VI-Fleet System Default
+                  </strong>
+                  Initializes Draft v1 with an independent copy of the System Default stages so you can adjust roles and policies without affecting the System Default.
+                </span>
+              </label>
+            </div>
+
+            <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-5">
+              <Link
+                href="/organization/workflows"
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </Link>
+              <button
+                type="submit"
+                className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+              >
+                Create Draft Workflow
+              </button>
+            </div>
+          </form>
+        </section>
+      )}
     </main>
   );
 }

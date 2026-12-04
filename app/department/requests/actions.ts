@@ -5,10 +5,14 @@ import type { TransportationRequestStatus, TripStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   cancelWorkflowInstance,
+  evaluateInitiatorEligibility,
+  notifyStageEntered,
+  resolveWorkflowForTransportationRequestSubmission,
   resubmitWorkflowInstance,
   startWorkflowInstance,
 } from "@/lib/workflow";
 import {
+  canDirectUpdateTransportationRequest,
   encodeSpecialRequirements,
   requireDepartmentActionContext,
   type PriorityOption,
@@ -31,6 +35,10 @@ const isUuid = (value: string): boolean =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     value.trim(),
   );
+
+function getActionErrorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 const canCancelStatus = (
   status: TransportationRequestStatus,
@@ -76,6 +84,8 @@ function revalidateDepartmentPaths(requestId?: string) {
     revalidatePath("/department");
     revalidatePath("/department/requests");
     revalidatePath("/department/requests/recycle-bin");
+    revalidatePath("/approvals");
+    revalidatePath("/organization/requests");
     if (requestId) revalidatePath(`/department/requests/${requestId}`);
   } catch {
     // Ignore revalidate errors outside request context
@@ -213,11 +223,23 @@ export async function createTransportationRequest(
   formData: FormData,
 ): Promise<RequestActionState> {
   try {
+    const rawDepartmentId = String(formData.get("departmentId") ?? "").trim();
+    if (rawDepartmentId && !isUuid(rawDepartmentId)) {
+      return { error: "Invalid department selection." };
+    }
+
     const authRes = await requireDepartmentActionContext(
       PERMISSIONS.REQUESTS_CREATE,
+      rawDepartmentId || null,
     );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
+
+    if (rawDepartmentId && ctx.departmentId !== rawDepartmentId) {
+      return {
+        error: "You are not authorized to submit requests for the selected department.",
+      };
+    }
 
     await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
       organizationId: ctx.organizationId,
@@ -263,12 +285,27 @@ export async function createTransportationRequest(
       }
     }
 
+    const rawCategory = formData.get("category");
+
     const created = await prisma.$transaction(async (tx) => {
+      // Server-side authoritative category + workflow resolution (ignores any client workflowId)
+      const resolution = await resolveWorkflowForTransportationRequestSubmission({
+        organizationId: ctx.organizationId,
+        rawCategory:
+          typeof rawCategory === "string" && rawCategory.trim().length > 0
+            ? rawCategory
+            : null,
+        userId: ctx.userId,
+        departmentId: ctx.departmentId,
+        tx,
+      });
+
       const req = await tx.transportationRequest.create({
         data: {
           organizationId: ctx.organizationId,
           departmentId: ctx.departmentId,
           requestedById: ctx.userId,
+          category: resolution.category,
           purpose: data.purpose,
           description: data.description,
           origin: data.origin,
@@ -283,87 +320,60 @@ export async function createTransportationRequest(
         select: { id: true },
       });
 
-      // Workflow resolution: resolve active workflow for TRANSPORTATION_REQUEST
-      const activeWorkflows = await tx.approvalWorkflow.findMany({
-        where: {
-          organizationId: ctx.organizationId,
-          workflowType: "TRANSPORTATION_REQUEST",
-          status: "ACTIVE",
-          deletedAt: null,
-        },
-        include: {
-          currentVersion: {
-            include: {
-              stages: {
-                include: { approvers: true },
-                orderBy: { stageOrder: "asc" },
-              },
-            },
-          },
-        },
+      const requestSnapshot = {
+        category: resolution.category,
+        purpose: data.purpose,
+        description: data.description,
+        origin: data.origin,
+        destination: data.destination,
+        passengerCount: data.passengerCount,
+        requestedStart: data.requestedStart.toISOString(),
+        requestedEnd: data.requestedEnd.toISOString(),
+        notes: data.notes,
+      };
+
+      const started = await startWorkflowInstance({
+        organizationId: ctx.organizationId,
+        workflowType: "TRANSPORTATION_REQUEST",
+        category: resolution.category,
+        initiatingRoleId: resolution.matchedInitiatingRoleId,
+        entityType: "TRANSPORTATION_REQUEST",
+        entityId: req.id,
+        requesterId: ctx.userId,
+        departmentId: ctx.departmentId,
+        requestSnapshot,
+        tx,
+        resolvedWorkflow: resolution.workflow,
       });
 
-      if (activeWorkflows.length > 1) {
-        throw new Error(
-          "Multiple active approval workflows found for transportation requests. Please contact your organization administrator.",
-        );
-      } else if (activeWorkflows.length === 1) {
-        const wf = activeWorkflows[0];
-        if (!wf.currentVersionId || !wf.currentVersion) {
-          throw new Error(
-            `Configured approval workflow "${wf.name}" has no published version.`,
-          );
-        }
-        if (wf.currentVersion.status !== "PUBLISHED") {
-          throw new Error(
-            `Configured approval workflow version (v${wf.currentVersion.versionNumber}) is not published.`,
-          );
-        }
-        if (wf.currentVersion.stages.length === 0) {
-          throw new Error(
-            `Configured approval workflow version (v${wf.currentVersion.versionNumber}) has no approval stages.`,
-          );
-        }
-
-        // Initialize workflow instance atomically
-        await startWorkflowInstance({
-          organizationId: ctx.organizationId,
-          workflowType: "TRANSPORTATION_REQUEST",
-          entityType: "TRANSPORTATION_REQUEST",
-          entityId: req.id,
-          requesterId: ctx.userId,
-          departmentId: ctx.departmentId,
-          tx,
-          resolvedWorkflow: wf,
-        });
-      }
-      // If activeWorkflows.length === 0: Explicit legacy fallback (status stays PENDING, no instance)
-
-      await tx.alert.create({
-        data: {
-          organizationId: ctx.organizationId,
-          alertType: "TRANSPORTATION_REQUEST_SUBMITTED",
-          severity: data.priority === "URGENT" ? "WARNING" : "INFO",
-          title: `${data.priority === "URGENT" ? "[URGENT] " : ""}New Transport Request: ${data.purpose}`.slice(
-            0,
-            200,
-          ),
-          message: `${ctx.userName} (${ctx.departmentName}) requested transport (${data.origin} → ${data.destination}) for ${data.passengerCount} pax.`,
-          status: "OPEN",
-          occurredAt: new Date(),
-        },
+      await notifyStageEntered({
+        tx,
+        organizationId: ctx.organizationId,
+        instanceId: started.instance.id,
+        stageInstanceId: started.stageInstance.id,
+        stageId: started.firstStage.id,
+        stageName: started.firstStage.name,
+        stageOrder: started.firstStage.stageOrder,
+        cycleNumber: started.cycle.cycleNumber,
+        requesterId: ctx.userId,
+        departmentId: ctx.departmentId,
+        requestPurpose: data.purpose,
+        requestEntityId: req.id,
+        isResubmission: false,
       });
+
       return req;
     });
 
     revalidateDepartmentPaths(created.id);
     return { ok: true, requestId: created.id, message: "Request submitted." };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("createTransportationRequest failed:", err);
     return {
-      error:
-        err?.message ||
+      error: getActionErrorMessage(
+        err,
         "Could not submit your transportation request. Please try again.",
+      ),
     };
   }
 }
@@ -379,45 +389,108 @@ export async function updateTransportationRequest(
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
-    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
-      organizationId: ctx.organizationId,
-      departmentId: ctx.departmentId,
-    });
-
     const requestId = String(formData.get("requestId") ?? "").trim();
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
 
     const { data, fieldErrors, error } = validateRequestForm(formData, false);
     if (!data) return { error, fieldErrors };
 
-    const updated = await prisma.transportationRequest.updateMany({
-      where: {
-        id: requestId,
+    const outcome = await prisma.$transaction(async (tx) => {
+      const existing = await tx.transportationRequest.findFirst({
+        where: {
+          id: requestId,
+          organizationId: ctx.organizationId,
+          requestedById: ctx.userId,
+          deletedAt: null,
+        },
+        select: {
+          id: true,
+          departmentId: true,
+          status: true,
+          deletedAt: true,
+        },
+      });
+
+      if (!existing) {
+        return {
+          ok: false as const,
+          error:
+            "This request was not found or was moved to the Recycle Bin.",
+        };
+      }
+
+      await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
         organizationId: ctx.organizationId,
-        departmentId: ctx.departmentId,
-        requestedById: ctx.userId,
-        status: "PENDING",
-        deletedAt: null,
-      },
-      data: {
-        purpose: data.purpose,
-        description: data.description,
-        origin: data.origin,
-        destination: data.destination,
-        passengerCount: data.passengerCount,
-        requestedStart: data.requestedStart,
-        requestedEnd: data.requestedEnd,
-        specialRequirements: data.specialRequirements,
-        notes: data.notes,
-      },
+        departmentId: existing.departmentId,
+      });
+
+      const workflowInstance = await tx.approvalWorkflowInstance.findFirst({
+        where: {
+          organizationId: ctx.organizationId,
+          entityType: "TRANSPORTATION_REQUEST",
+          entityId: requestId,
+        },
+        select: { id: true, status: true },
+      });
+
+      if (workflowInstance) {
+        return {
+          ok: false as const,
+          error:
+            existing.status === "CHANGES_REQUESTED"
+              ? "Please use the Resubmit Request workflow to submit changes after a reviewer requests revisions."
+              : "Editing is locked once an approval workflow has started.",
+        };
+      }
+
+      if (
+        !canDirectUpdateTransportationRequest(
+          existing.status,
+          existing.deletedAt,
+          Boolean(workflowInstance),
+        )
+      ) {
+        return {
+          ok: false as const,
+          error:
+            "This request has already been reviewed or cancelled and cannot be edited.",
+        };
+      }
+
+      const updated = await tx.transportationRequest.updateMany({
+        where: {
+          id: requestId,
+          organizationId: ctx.organizationId,
+          departmentId: existing.departmentId,
+          requestedById: ctx.userId,
+          status: "PENDING",
+          deletedAt: null,
+        },
+        data: {
+          purpose: data.purpose,
+          description: data.description,
+          origin: data.origin,
+          destination: data.destination,
+          passengerCount: data.passengerCount,
+          requestedStart: data.requestedStart,
+          requestedEnd: data.requestedEnd,
+          specialRequirements: data.specialRequirements,
+          notes: data.notes,
+        },
+      });
+
+      if (updated.count === 0) {
+        return {
+          ok: false as const,
+          error:
+            "This request was already reviewed, cancelled, or moved to the Recycle Bin.",
+        };
+      }
+
+      return { ok: true as const };
     });
 
-    if (updated.count === 0) {
-      return {
-        error:
-          "This request was already reviewed, cancelled, or moved to the Recycle Bin.",
-      };
-    }
+    if (!outcome.ok) return { error: outcome.error };
 
     revalidateDepartmentPaths(requestId);
     return {
@@ -425,9 +498,14 @@ export async function updateTransportationRequest(
       requestId,
       message: "Transportation request updated.",
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("updateTransportationRequest failed:", err);
-    return { error: err?.message || "Could not save your changes. Please try again." };
+    return {
+      error: getActionErrorMessage(
+        err,
+        "Could not save your changes. Please try again.",
+      ),
+    };
   }
 }
 
@@ -561,11 +639,13 @@ export async function cancelTransportationRequest(
 
     revalidateDepartmentPaths(requestId);
     return { ok: true, requestId, message: "Request cancelled." };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("cancelTransportationRequest failed:", err);
     return {
-      error:
-        err?.message || "Could not cancel the request. Please try again.",
+      error: getActionErrorMessage(
+        err,
+        "Could not cancel the request. Please try again.",
+      ),
     };
   }
 }
@@ -580,11 +660,6 @@ export async function resubmitTransportationRequest(
     );
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
-
-    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
-      organizationId: ctx.organizationId,
-      departmentId: ctx.departmentId,
-    });
 
     const requestId = String(formData.get("requestId") ?? "").trim();
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
@@ -601,15 +676,22 @@ export async function resubmitTransportationRequest(
         where: {
           id: requestId,
           organizationId: ctx.organizationId,
-          departmentId: ctx.departmentId,
           requestedById: ctx.userId,
           deletedAt: null,
+        },
+        include: {
+          department: { select: { name: true } },
         },
       });
 
       if (!existing) {
         return { ok: false as const, error: "Transportation request not found." };
       }
+
+      await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
+        organizationId: ctx.organizationId,
+        departmentId: existing.departmentId,
+      });
 
       if (existing.status !== "CHANGES_REQUESTED") {
         return {
@@ -624,6 +706,11 @@ export async function resubmitTransportationRequest(
           entityType: "TRANSPORTATION_REQUEST",
           entityId: requestId,
         },
+        include: {
+          workflowVersion: {
+            include: { initiatingRoles: true },
+          },
+        },
       });
 
       if (!workflowInstance) {
@@ -633,7 +720,27 @@ export async function resubmitTransportationRequest(
         };
       }
 
-      // Update transportation request back to PENDING
+      const initCheck = await evaluateInitiatorEligibility({
+        organizationId: ctx.organizationId,
+        userId: ctx.userId,
+        departmentId: existing.departmentId,
+        restrictToInitiatingRoles:
+          workflowInstance.workflowVersion.restrictToInitiatingRoles,
+        initiatingRoleIds:
+          workflowInstance.workflowVersion.initiatingRoles.map((r) => r.roleId),
+        tx,
+      });
+
+      if (!initCheck.eligible) {
+        return {
+          ok: false as const,
+          error:
+            initCheck.reason ??
+            "Your role is not authorized to resubmit this workflow request.",
+        };
+      }
+
+      // Category remains locked to existing.category during resubmission
       await tx.transportationRequest.update({
         where: { id: requestId },
         data: {
@@ -650,25 +757,41 @@ export async function resubmitTransportationRequest(
         },
       });
 
-      // Resubmit workflow instance
-      await resubmitWorkflowInstance({
+      const requestSnapshot = {
+        category: existing.category,
+        purpose: data.purpose,
+        description: data.description,
+        origin: data.origin,
+        destination: data.destination,
+        passengerCount: data.passengerCount,
+        requestedStart: data.requestedStart.toISOString(),
+        requestedEnd: data.requestedEnd.toISOString(),
+        notes: data.notes,
+      };
+
+      const resubmitted = await resubmitWorkflowInstance({
         organizationId: ctx.organizationId,
         instanceId: workflowInstance.id,
         requesterId: ctx.userId,
         comment: comment || undefined,
+        requestSnapshot,
         tx,
       });
 
-      await tx.alert.create({
-        data: {
-          organizationId: ctx.organizationId,
-          alertType: "TRANSPORTATION_REQUEST_SUBMITTED",
-          severity: data.priority === "URGENT" ? "WARNING" : "INFO",
-          title: `Request Resubmitted: ${data.purpose}`.slice(0, 200),
-          message: `${ctx.userName} (${ctx.departmentName}) resubmitted transport request after corrections.`,
-          status: "OPEN",
-          occurredAt: new Date(),
-        },
+      await notifyStageEntered({
+        tx,
+        organizationId: ctx.organizationId,
+        instanceId: workflowInstance.id,
+        stageInstanceId: resubmitted.stageInstance.id,
+        stageId: resubmitted.firstStage.id,
+        stageName: resubmitted.firstStage.name,
+        stageOrder: resubmitted.firstStage.stageOrder,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        requesterId: ctx.userId,
+        departmentId: existing.departmentId,
+        requestPurpose: data.purpose,
+        requestEntityId: requestId,
+        isResubmission: true,
       });
 
       return { ok: true as const };
@@ -682,11 +805,13 @@ export async function resubmitTransportationRequest(
       requestId,
       message: "Transportation request resubmitted for approval.",
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("resubmitTransportationRequest failed:", err);
     return {
-      error:
-        err?.message || "Could not resubmit your request. Please try again.",
+      error: getActionErrorMessage(
+        err,
+        "Could not resubmit your request. Please try again.",
+      ),
     };
   }
 }
@@ -702,52 +827,94 @@ export async function softDeleteTransportationRequest(
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
-    await requirePermission(PERMISSIONS.REQUESTS_CANCEL, {
-      organizationId: ctx.organizationId,
-      departmentId: ctx.departmentId,
-    });
-
     const requestId = extractRequestId(arg1, arg2);
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
 
-    const req = await prisma.transportationRequest.findFirst({
-      where: {
-        id: requestId,
+    const outcome = await prisma.$transaction(async (tx) => {
+      const req = await tx.transportationRequest.findFirst({
+        where: {
+          id: requestId,
+          organizationId: ctx.organizationId,
+          requestedById: ctx.userId,
+          deletedAt: null,
+        },
+        include: { trip: { select: { status: true } } },
+      });
+
+      if (!req) {
+        return {
+          ok: false as const,
+          error: "Request not found or already in the Recycle Bin.",
+        };
+      }
+
+      await requirePermission(PERMISSIONS.REQUESTS_CANCEL, {
         organizationId: ctx.organizationId,
-        departmentId: ctx.departmentId,
-        requestedById: ctx.userId,
-        deletedAt: null,
-      },
-      include: { trip: { select: { status: true } } },
+        departmentId: req.departmentId,
+      });
+
+      if (!canSoftDeleteStatus(req.status, req.trip?.status, req.deletedAt)) {
+        return {
+          ok: false as const,
+          error:
+            "Approved requests with a scheduled or active trip must be cancelled before moving to the Recycle Bin.",
+        };
+      }
+
+      // Prevent orphaned active workflow instances upon soft-delete
+      const workflowInstance = await tx.approvalWorkflowInstance.findFirst({
+        where: {
+          organizationId: ctx.organizationId,
+          entityType: "TRANSPORTATION_REQUEST",
+          entityId: requestId,
+        },
+      });
+
+      if (
+        workflowInstance &&
+        workflowInstance.status !== "APPROVED" &&
+        workflowInstance.status !== "REJECTED" &&
+        workflowInstance.status !== "CANCELLED"
+      ) {
+        await cancelWorkflowInstance({
+          organizationId: ctx.organizationId,
+          instanceId: workflowInstance.id,
+          actorId: ctx.userId,
+          reason: "Request moved to Recycle Bin.",
+          tx,
+        });
+      }
+
+      const nextStatus =
+        req.status === "PENDING" || req.status === "CHANGES_REQUESTED"
+          ? "CANCELLED"
+          : req.status;
+
+      const updated = await tx.transportationRequest.updateMany({
+        where: {
+          id: requestId,
+          organizationId: ctx.organizationId,
+          departmentId: req.departmentId,
+          requestedById: ctx.userId,
+          deletedAt: null,
+        },
+        data: {
+          deletedAt: new Date(),
+          status: nextStatus,
+        },
+      });
+
+      if (updated.count === 0) {
+        return {
+          ok: false as const,
+          error: "Could not move request to the Recycle Bin. Please refresh.",
+        };
+      }
+
+      return { ok: true as const };
     });
 
-    if (!req) {
-      return { error: "Request not found or already in the Recycle Bin." };
-    }
-
-    if (!canSoftDeleteStatus(req.status, req.trip?.status, req.deletedAt)) {
-      return {
-        error:
-          "Approved requests with a scheduled or active trip must be cancelled before moving to the Recycle Bin.",
-      };
-    }
-
-    const updated = await prisma.transportationRequest.updateMany({
-      where: {
-        id: requestId,
-        organizationId: ctx.organizationId,
-        departmentId: ctx.departmentId,
-        requestedById: ctx.userId,
-        deletedAt: null,
-      },
-      data: { deletedAt: new Date() },
-    });
-
-    if (updated.count === 0) {
-      return {
-        error: "Could not move request to the Recycle Bin. Please refresh.",
-      };
-    }
+    if (!outcome.ok) return { error: outcome.error };
 
     revalidateDepartmentPaths(requestId);
     return {
@@ -755,10 +922,13 @@ export async function softDeleteTransportationRequest(
       requestId,
       message: "Request moved to the Recycle Bin.",
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("softDeleteTransportationRequest failed:", err);
     return {
-      error: err?.message || "Failed to move request to the Recycle Bin. Please try again.",
+      error: getActionErrorMessage(
+        err,
+        "Failed to move request to the Recycle Bin. Please try again.",
+      ),
     };
   }
 }
@@ -803,9 +973,14 @@ export async function restoreTransportationRequest(
       requestId,
       message: "Request restored from the Recycle Bin.",
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("restoreTransportationRequest failed:", err);
-    return { error: err?.message || "Failed to restore request. Please try again." };
+    return {
+      error: getActionErrorMessage(
+        err,
+        "Failed to restore request. Please try again.",
+      ),
+    };
   }
 }
 

@@ -8,11 +8,16 @@ import {
   evaluateApproverEligibility,
   publishWorkflowVersion,
   recordApprovalDecision,
+  resolveWorkflowForTransportationRequestSubmission,
   resubmitWorkflowInstance,
   skipOptionalStage,
   startWorkflowInstance,
 } from "./index";
-import { ApproverEligibilityError, SelfApprovalProhibitedError } from "./errors";
+import {
+  ApproverEligibilityError,
+  SelfApprovalProhibitedError,
+  WorkflowValidationError,
+} from "./errors";
 import { encodeSpecialRequirements } from "@/lib/department-auth";
 
 function uniqueEmail(prefix = "test") {
@@ -138,8 +143,34 @@ async function assignRole(params: {
   });
 }
 
-test("1. Legacy fallback: Request submission without configured workflow retains PENDING status and creates no workflow instance", async () => {
-  const org = await createTestOrg("Legacy Fallback Org");
+async function createStageApproverRole(params: {
+  organizationId: string;
+  name: string;
+  userIds: string[];
+  departmentId?: string | null;
+}) {
+  const slug = `test-role-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  const role = await createCustomRole({
+    organizationId: params.organizationId,
+    name: `${params.name}-${slug.slice(-6)}`,
+    slug,
+    scopeAllowed: params.departmentId
+      ? "DEPARTMENT_ONLY"
+      : "ORGANIZATION_OR_DEPARTMENT",
+  });
+  for (const userId of params.userIds) {
+    await assignRole({
+      organizationId: params.organizationId,
+      userId,
+      roleId: role.id,
+      departmentId: params.departmentId ?? null,
+    });
+  }
+  return role;
+}
+
+test("1. System default fallback: Request submission without customized org workflows resolves to Protected VI-Fleet System Default", async () => {
+  const org = await createTestOrg("System Default Fallback Org");
   const dept = await createTestDept(org.id, "IT Support");
   const requester = await createTestUser({
     organizationId: org.id,
@@ -147,15 +178,36 @@ test("1. Legacy fallback: Request submission without configured workflow retains
     role: "DEPARTMENT_USER",
   });
 
-  // Submit request inside transaction using the exact workflow resolution pattern
-  const request = await prisma.$transaction(async (tx) => {
+  const { request, started } = await prisma.$transaction(async (tx) => {
+    const orgWorkflows = await tx.approvalWorkflow.findMany({
+      where: {
+        organizationId: org.id,
+        workflowType: "TRANSPORTATION_REQUEST",
+        ownershipType: "ORGANIZATION",
+        deletedAt: null,
+      },
+    });
+    assert.equal(orgWorkflows.length, 0);
+
+    const resolution = await resolveWorkflowForTransportationRequestSubmission({
+      organizationId: org.id,
+      rawCategory: null,
+      userId: requester.id,
+      departmentId: dept.id,
+      tx,
+    });
+
+    assert.equal(resolution.category, "NORMAL");
+    assert.equal(resolution.workflow.ownershipType, "SYSTEM_DEFAULT");
+
     const req = await tx.transportationRequest.create({
       data: {
         organizationId: org.id,
         departmentId: dept.id,
         requestedById: requester.id,
-        purpose: "Legacy Test Purpose",
-        description: "Legacy Test Description",
+        category: resolution.category,
+        purpose: "System Default Test Purpose",
+        description: "System Default Test Description",
         origin: "Campus A",
         destination: "Campus B",
         passengerCount: 4,
@@ -174,41 +226,29 @@ test("1. Legacy fallback: Request submission without configured workflow retains
       },
     });
 
-    const activeWorkflows = await tx.approvalWorkflow.findMany({
-      where: {
-        organizationId: org.id,
-        workflowType: "TRANSPORTATION_REQUEST",
-        status: "ACTIVE",
-        deletedAt: null,
-      },
-      include: {
-        currentVersion: {
-          include: {
-            stages: { orderBy: { stageOrder: "asc" } },
-          },
-        },
-      },
+    const startedInst = await startWorkflowInstance({
+      organizationId: org.id,
+      workflowType: "TRANSPORTATION_REQUEST",
+      category: resolution.category,
+      initiatingRoleId: resolution.matchedInitiatingRoleId,
+      entityType: "TRANSPORTATION_REQUEST",
+      entityId: req.id,
+      requesterId: requester.id,
+      departmentId: dept.id,
+      tx,
+      resolvedWorkflow: resolution.workflow,
     });
 
-    assert.equal(activeWorkflows.length, 0);
-    // Explicit legacy fallback: status remains PENDING, no workflow instance created
-    return req;
+    return { request: req, started: startedInst };
   });
 
   assert.equal(request.status, "PENDING");
-
-  const workflowInstance = await prisma.approvalWorkflowInstance.findFirst({
-    where: {
-      organizationId: org.id,
-      entityType: "TRANSPORTATION_REQUEST",
-      entityId: request.id,
-    },
-  });
-
-  assert.equal(workflowInstance, null);
+  assert.equal(request.category, "NORMAL");
+  assert.equal(started.instance.status, "IN_PROGRESS");
+  assert.equal(started.instance.currentCycleNumber, 1);
 });
 
-test("2. Workflow initialization: Request submission with active workflow starts instance, pins version, and enters Stage 1 IN_PROGRESS atomically", async () => {
+test("2. Workflow initialization: Request submission with active NORMAL workflow starts instance, pins version, and enters Stage 1 IN_PROGRESS atomically", async () => {
   const org = await createTestOrg("Workflow Init Org");
   const dept = await createTestDept(org.id, "Biology");
   const requester = await createTestUser({
@@ -222,12 +262,18 @@ test("2. Workflow initialization: Request submission with active workflow starts
     role: "DEPARTMENT_USER",
   });
   const admin = await createTestUser({ organizationId: org.id });
+  const approverRole = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Bio Head Role",
+    userIds: [approver.id],
+    departmentId: dept.id,
+  });
 
-  // Create and publish workflow
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Transport Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   const stage = await addStageToDraft({
@@ -235,7 +281,7 @@ test("2. Workflow initialization: Request submission with active workflow starts
     versionId: version.id,
     name: "Department Head Approval",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: [{ approverType: "ROLE", roleId: approverRole.id }],
   });
 
   await publishWorkflowVersion({
@@ -246,11 +292,22 @@ test("2. Workflow initialization: Request submission with active workflow starts
 
   // Submit request inside transaction
   const { request, instance } = await prisma.$transaction(async (tx) => {
+    const resolution = await resolveWorkflowForTransportationRequestSubmission({
+      organizationId: org.id,
+      rawCategory: "NORMAL",
+      userId: requester.id,
+      departmentId: dept.id,
+      tx,
+    });
+
+    assert.equal(resolution.workflow.ownershipType, "ORGANIZATION");
+
     const req = await tx.transportationRequest.create({
       data: {
         organizationId: org.id,
         departmentId: dept.id,
         requestedById: requester.id,
+        category: resolution.category,
         purpose: "Field Research Trip",
         description: "Collecting samples",
         origin: "Main Campus",
@@ -271,37 +328,16 @@ test("2. Workflow initialization: Request submission with active workflow starts
       },
     });
 
-    const activeWorkflows = await tx.approvalWorkflow.findMany({
-      where: {
-        organizationId: org.id,
-        workflowType: "TRANSPORTATION_REQUEST",
-        status: "ACTIVE",
-        deletedAt: null,
-      },
-      include: {
-        currentVersion: {
-          include: {
-            stages: {
-              include: { approvers: true },
-              orderBy: { stageOrder: "asc" },
-            },
-          },
-        },
-      },
-    });
-
-    assert.equal(activeWorkflows.length, 1);
-    const wf = activeWorkflows[0];
-
     const result = await startWorkflowInstance({
       organizationId: org.id,
       workflowType: "TRANSPORTATION_REQUEST",
+      category: resolution.category,
       entityType: "TRANSPORTATION_REQUEST",
       entityId: req.id,
       requesterId: requester.id,
       departmentId: dept.id,
       tx,
-      resolvedWorkflow: wf,
+      resolvedWorkflow: resolution.workflow,
     });
 
     return { request: req, instance: result.instance };
@@ -312,7 +348,6 @@ test("2. Workflow initialization: Request submission with active workflow starts
   assert.equal(instance.entityId, request.id);
   assert.equal(instance.entityType, "TRANSPORTATION_REQUEST");
 
-  // Verify unique polymorphic relationship
   const foundInstance = await prisma.approvalWorkflowInstance.findUnique({
     where: {
       organizationId_entityType_entityId: {
@@ -335,7 +370,7 @@ test("2. Workflow initialization: Request submission with active workflow starts
   assert.ok(foundInstance.events.some((e) => e.eventType === "STAGE_ENTERED"));
 });
 
-test("3. Strict workflow validation: Request submission fails and rolls back atomically if workflow is configured but has no published stages (never silent fallback)", async () => {
+test("3. Strict workflow validation: Publishing empty draft or resolving unknown category fails and rolls back atomically", async () => {
   const org = await createTestOrg("Invalid Config Org");
   const dept = await createTestDept(org.id, "Chemistry");
   const requester = await createTestUser({
@@ -343,24 +378,37 @@ test("3. Strict workflow validation: Request submission fails and rolls back ato
     departmentId: dept.id,
     role: "DEPARTMENT_USER",
   });
+  const admin = await createTestUser({ organizationId: org.id });
 
-  // Create an active workflow without a published version (empty draft only)
-  await createWorkflowDraft({
+  // Create draft workflow without stages
+  const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Broken Transport Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
-  // Attempt submission: must fail and NOT silently fall back to legacy review
+  await assert.rejects(
+    async () => {
+      await publishWorkflowVersion({
+        organizationId: org.id,
+        versionId: version.id,
+        publishedById: admin.id,
+      });
+    },
+    WorkflowValidationError,
+  );
+
+  // Invalid category submission rolls back request atomically
   await assert.rejects(
     async () => {
       await prisma.$transaction(async (tx) => {
-        const req = await tx.transportationRequest.create({
+        await tx.transportationRequest.create({
           data: {
             organizationId: org.id,
             departmentId: dept.id,
             requestedById: requester.id,
-            purpose: "Broken Workflow Submission",
+            purpose: "Broken Category Submission",
             description: "Should fail and roll back",
             origin: "A",
             destination: "B",
@@ -372,38 +420,22 @@ test("3. Strict workflow validation: Request submission fails and rolls back ato
           },
         });
 
-        const activeWorkflows = await tx.approvalWorkflow.findMany({
-          where: {
-            organizationId: org.id,
-            workflowType: "TRANSPORTATION_REQUEST",
-            status: "ACTIVE",
-            deletedAt: null,
-          },
-          include: {
-            currentVersion: {
-              include: {
-                stages: { orderBy: { stageOrder: "asc" } },
-              },
-            },
-          },
+        await resolveWorkflowForTransportationRequestSubmission({
+          organizationId: org.id,
+          rawCategory: "NON_EXISTENT_CATEGORY",
+          userId: requester.id,
+          departmentId: dept.id,
+          tx,
         });
-
-        const wf = activeWorkflows[0];
-        if (!wf.currentVersionId || !wf.currentVersion) {
-          throw new Error(`Configured approval workflow "${wf.name}" has no published version.`);
-        }
-
-        return req;
       });
     },
-    /Configured approval workflow "Broken Transport Workflow" has no published version/,
+    WorkflowValidationError,
   );
 
-  // Verify transaction rolled back: no request was created
   const createdReq = await prisma.transportationRequest.findFirst({
     where: {
       organizationId: org.id,
-      purpose: "Broken Workflow Submission",
+      purpose: "Broken Category Submission",
     },
   });
 
@@ -432,13 +464,28 @@ test("4. Multi-stage ANY_ONE and ALL approval sequence with request status synch
   const deanApprover2 = await createTestUser({ organizationId: org.id });
   const admin = await createTestUser({ organizationId: org.id });
 
-  // Create 2-stage workflow:
-  // Stage 1: Department Approval (ANY_ONE policy)
-  // Stage 2: Dean Committee Approval (ALL policy - both deanApprover1 and deanApprover2 must approve)
+  const stage1Role = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Dept Head Stage Role",
+    userIds: [deptApprover1.id, deptApprover2.id],
+    departmentId: dept.id,
+  });
+  const deanRole1 = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Dean Chair Role",
+    userIds: [deanApprover1.id],
+  });
+  const deanRole2 = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Dean Finance Role",
+    userIds: [deanApprover2.id],
+  });
+
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Academic Field Trip Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   await addStageToDraft({
@@ -447,10 +494,7 @@ test("4. Multi-stage ANY_ONE and ALL approval sequence with request status synch
     name: "Department Head Approval",
     stageOrder: 1,
     approvalPolicy: "ANY_ONE",
-    approvers: [
-      { approverType: "USER", userId: deptApprover1.id },
-      { approverType: "USER", userId: deptApprover2.id },
-    ],
+    approvers: [{ approverType: "ROLE", roleId: stage1Role.id }],
   });
 
   await addStageToDraft({
@@ -460,8 +504,8 @@ test("4. Multi-stage ANY_ONE and ALL approval sequence with request status synch
     stageOrder: 2,
     approvalPolicy: "ALL",
     approvers: [
-      { approverType: "USER", userId: deanApprover1.id },
-      { approverType: "USER", userId: deanApprover2.id },
+      { approverType: "ROLE", roleId: deanRole1.id },
+      { approverType: "ROLE", roleId: deanRole2.id },
     ],
   });
 
@@ -612,10 +656,18 @@ test("5. Request changes and resubmission: Approver requests changes, requester 
   });
   const admin = await createTestUser({ organizationId: org.id });
 
+  const approverRole = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Changes Reviewer Role",
+    userIds: [approver.id],
+    departmentId: dept.id,
+  });
+
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Changes Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   await addStageToDraft({
@@ -623,7 +675,7 @@ test("5. Request changes and resubmission: Approver requests changes, requester 
     versionId: version.id,
     name: "Department Review",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: [{ approverType: "ROLE", roleId: approverRole.id }],
   });
 
   await publishWorkflowVersion({
@@ -756,10 +808,18 @@ test("6. Rejection: Approver rejection terminates workflow as REJECTED and updat
   });
   const admin = await createTestUser({ organizationId: org.id });
 
+  const approverRole = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Budget Review Role",
+    userIds: [approver.id],
+    departmentId: dept.id,
+  });
+
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Reject Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   await addStageToDraft({
@@ -767,7 +827,7 @@ test("6. Rejection: Approver rejection terminates workflow as REJECTED and updat
     versionId: version.id,
     name: "Budget Review",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: [{ approverType: "ROLE", roleId: approverRole.id }],
   });
 
   await publishWorkflowVersion({
@@ -854,10 +914,23 @@ test("7. Optional stage skip: Authorized approver skips optional stage and workf
   const auditApprover = await createTestUser({ organizationId: org.id });
   const admin = await createTestUser({ organizationId: org.id });
 
+  const role1 = await createStageApproverRole({
+    organizationId: org.id,
+    name: "History Head Role",
+    userIds: [approver1.id],
+    departmentId: dept.id,
+  });
+  const role2 = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Security Audit Role",
+    userIds: [auditApprover.id],
+  });
+
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Optional Audit Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   // Mandatory Stage 1
@@ -867,7 +940,7 @@ test("7. Optional stage skip: Authorized approver skips optional stage and workf
     name: "Department Head Approval",
     stageOrder: 1,
     isOptional: false,
-    approvers: [{ approverType: "USER", userId: approver1.id }],
+    approvers: [{ approverType: "ROLE", roleId: role1.id }],
   });
 
   // Optional Stage 2
@@ -877,7 +950,7 @@ test("7. Optional stage skip: Authorized approver skips optional stage and workf
     name: "Security Audit Pre-Check",
     stageOrder: 2,
     isOptional: true,
-    approvers: [{ approverType: "USER", userId: auditApprover.id }],
+    approvers: [{ approverType: "ROLE", roleId: role2.id }],
   });
 
   await publishWorkflowVersion({
@@ -968,10 +1041,18 @@ test("8. Workflow cancellation separation: In-flight cancellation cancels workfl
   });
   const admin = await createTestUser({ organizationId: org.id });
 
+  const approverRole = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Agri Head Role",
+    userIds: [approver.id],
+    departmentId: dept.id,
+  });
+
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Agri Transport Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   await addStageToDraft({
@@ -979,7 +1060,7 @@ test("8. Workflow cancellation separation: In-flight cancellation cancels workfl
     versionId: version.id,
     name: "Agri Dept Approval",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: [{ approverType: "ROLE", roleId: approverRole.id }],
   });
 
   await publishWorkflowVersion({
@@ -1175,8 +1256,9 @@ test("9. Approver authorization & isolation: Self-approval rejected, unauthorize
 
   const { version } = await createWorkflowDraft({
     organizationId: orgA.id,
-    name: "Scoped Role Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   const stage = await addStageToDraft({
@@ -1285,10 +1367,18 @@ test("10. Guard against legacy bypass: Legacy review actions on workflow-managed
   });
   const admin = await createTestUser({ organizationId: org.id });
 
+  const approverRole = await createStageApproverRole({
+    organizationId: org.id,
+    name: "Nursing Head Role",
+    userIds: [approver.id],
+    departmentId: dept.id,
+  });
+
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Nursing Transport Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
+    restrictToInitiatingRoles: false,
   });
 
   await addStageToDraft({
@@ -1296,7 +1386,7 @@ test("10. Guard against legacy bypass: Legacy review actions on workflow-managed
     versionId: version.id,
     name: "Nursing Head Approval",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: [{ approverType: "ROLE", roleId: approverRole.id }],
   });
 
   await publishWorkflowVersion({

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { StageApprovalPolicy, StageApproverType, WorkflowStatus } from "@prisma/client";
+import { StageApprovalPolicy } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   ForbiddenError,
@@ -11,22 +11,37 @@ import {
   UnauthorizedError,
 } from "@/lib/rbac";
 import {
+  activateWorkflow,
   addStageToDraft,
   createDraftFromVersion,
   createWorkflowDraft,
+  deactivateWorkflow,
+  duplicateWorkflowToCategory,
+  hardDeleteStageFromTrash,
+  hardDeleteWorkflowFromTrash,
+  isValidTransportationRequestCategory,
+  parseTransportationRequestCategory,
   publishWorkflowVersion,
-  removeDraftStage,
   reorderDraftStages,
+  restoreStageFromTrash,
+  restoreWorkflowFromTrash,
+  setDraftInitiatingRoles,
+  softDeleteDraftStage,
+  softDeleteWorkflow,
   updateDraftStage,
-  validateWorkflowDraft,
+  updateWorkflowDescription,
+  WorkflowConflictError,
+  WorkflowDependencyBlockedError,
   WorkflowError,
   WorkflowImmutableError,
   WorkflowNotFoundError,
+  WorkflowProtectedError,
   WorkflowValidationError,
 } from "@/lib/workflow";
 import type { StageApproverInput } from "@/lib/workflow";
 
 const WORKFLOWS_PATH = "/organization/workflows";
+const TRASH_PATH = "/organization/workflows/trash";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -56,150 +71,21 @@ function redirectWithSuccess(basePath: string, success: string): never {
 }
 
 function revalidateWorkflowViews(workflowId?: string) {
-  revalidatePath(WORKFLOWS_PATH);
-  if (workflowId) {
-    revalidatePath(`${WORKFLOWS_PATH}/${workflowId}`);
-  }
-  revalidatePath("/organization");
-}
-
-/**
- * Parses approvers from FormData.
- * Supports JSON string payload or repeated form inputs.
- */
-function parseApprovers(formData: FormData): StageApproverInput[] {
-  const approversJson = readText(formData, "approversJson");
-  if (approversJson) {
-    try {
-      const parsed = JSON.parse(approversJson);
-      if (Array.isArray(parsed)) {
-        return parsed
-          .filter((item) => item && (item.approverType === "USER" || item.approverType === "ROLE"))
-          .map((item) => ({
-            approverType: item.approverType as StageApproverType,
-            userId: item.userId?.trim() || undefined,
-            roleId: item.roleId?.trim() || undefined,
-          }));
-      }
-    } catch {
-      throw new WorkflowValidationError("Invalid approver data format.");
-    }
-  }
-
-  // Fallback: parse arrays from FormData
-  const types = formData.getAll("approverType");
-  const userIds = formData.getAll("userId");
-  const roleIds = formData.getAll("roleId");
-
-  const approvers: StageApproverInput[] = [];
-  for (let i = 0; i < types.length; i++) {
-    const type = types[i];
-    const userVal = userIds[i];
-    const roleVal = roleIds[i];
-    if (type === "USER") {
-      const uId = typeof userVal === "string" ? userVal.trim() : "";
-      if (uId && UUID_PATTERN.test(uId)) {
-        approvers.push({ approverType: "USER", userId: uId });
-      }
-    } else if (type === "ROLE") {
-      const rId = typeof roleVal === "string" ? roleVal.trim() : "";
-      if (rId && UUID_PATTERN.test(rId)) {
-        approvers.push({ approverType: "ROLE", roleId: rId });
-      }
-    }
-  }
-
-  return approvers;
-}
-
-/**
- * 1. Creates a new workflow draft with initial version (v1, DRAFT).
- */
-export async function createWorkflowAction(formData: FormData) {
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
   try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
+    revalidatePath(WORKFLOWS_PATH);
+    revalidatePath(TRASH_PATH);
+    if (workflowId) {
+      revalidatePath(`${WORKFLOWS_PATH}/${workflowId}`);
     }
+    revalidatePath("/organization");
+    revalidatePath("/department/requests/new");
+    revalidatePath("/approvals");
+  } catch {
+    // Ignore outside request context
   }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(WORKFLOWS_PATH, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(WORKFLOWS_PATH, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
-  const userId = authContext.userId;
-
-  const name = readText(formData, "name");
-  const workflowType = readText(formData, "workflowType") || "TRANSPORTATION_REQUEST";
-  const description = readText(formData, "description");
-
-  if (!name) {
-    redirectWithError(`${WORKFLOWS_PATH}/new`, "name-required");
-  }
-
-  if (name.length > 150) {
-    redirectWithError(`${WORKFLOWS_PATH}/new`, "name-too-long");
-  }
-
-  if (workflowType.length > 100) {
-    redirectWithError(`${WORKFLOWS_PATH}/new`, "type-too-long");
-  }
-
-  if (description.length > 1000) {
-    redirectWithError(`${WORKFLOWS_PATH}/new`, "description-too-long");
-  }
-
-  let createdWorkflowId: string | null = null;
-  let creationError: string | null = null;
-
-  try {
-    const result = await createWorkflowDraft({
-      organizationId,
-      name,
-      description: description || null,
-      workflowType,
-      createdById: userId,
-    });
-    createdWorkflowId = result.workflow.id;
-    revalidateWorkflowViews(createdWorkflowId);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowValidationError) {
-      creationError = err.message;
-    } else {
-      creationError = "creation-failed";
-    }
-  }
-
-  if (creationError || !createdWorkflowId) {
-    redirectWithError(`${WORKFLOWS_PATH}/new`, creationError || "creation-failed");
-  }
-
-  redirectWithSuccess(`${WORKFLOWS_PATH}/${createdWorkflowId}`, "created");
 }
 
-/**
- * 2. Updates workflow metadata (name, description, active status).
- */
-export async function updateWorkflowMetadataAction(formData: FormData) {
-  const workflowId = readText(formData, "workflowId");
-  const fallbackPath = workflowId ? `${WORKFLOWS_PATH}/${workflowId}` : WORKFLOWS_PATH;
-
+async function requireWorkflowManager(fallbackPath: string) {
   let authContext;
   let authErrorType: "unauthorized" | "forbidden" | null = null;
   try {
@@ -225,68 +111,232 @@ export async function updateWorkflowMetadataAction(formData: FormData) {
     redirectWithError(fallbackPath, "organization-inactive");
   }
 
-  const organizationId = authContext.organizationId;
+  return {
+    organizationId: authContext.organizationId,
+    userId: authContext.userId,
+  };
+}
+
+function formatWorkflowActionError(err: unknown, fallback: string): string {
+  if (
+    err instanceof WorkflowProtectedError ||
+    err instanceof WorkflowDependencyBlockedError ||
+    err instanceof WorkflowConflictError ||
+    err instanceof WorkflowValidationError ||
+    err instanceof WorkflowNotFoundError ||
+    err instanceof WorkflowImmutableError ||
+    err instanceof WorkflowError
+  ) {
+    return err.message;
+  }
+  return fallback;
+}
+
+/**
+ * Role-based-only approver parser (Issue #58 Section 9).
+ * Rejects direct USER approvers and enforces 1..3 unique roles.
+ */
+function parseRoleOnlyApprovers(formData: FormData): StageApproverInput[] {
+  const approversJson = readText(formData, "approversJson");
+  const roleIds: string[] = [];
+
+  if (approversJson) {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(approversJson);
+    } catch {
+      throw new WorkflowValidationError("Invalid approver data format.");
+    }
+    if (!Array.isArray(parsed)) {
+      throw new WorkflowValidationError("Invalid approver selection.");
+    }
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const rec = item as { approverType?: string; roleId?: string };
+      if (rec.approverType === "USER") {
+        throw new WorkflowValidationError(
+          "Direct user assignment is not allowed. Assign 1 to 3 roles instead.",
+        );
+      }
+      if (rec.approverType === "ROLE" && typeof rec.roleId === "string") {
+        const rid = rec.roleId.trim();
+        if (UUID_PATTERN.test(rid)) roleIds.push(rid);
+      }
+    }
+  } else {
+    const rawRoleIds = formData.getAll("roleId");
+    for (const item of rawRoleIds) {
+      if (typeof item === "string" && UUID_PATTERN.test(item.trim())) {
+        roleIds.push(item.trim());
+      }
+    }
+  }
+
+  const uniqueRoleIds = Array.from(new Set(roleIds));
+  if (uniqueRoleIds.length === 0) {
+    throw new WorkflowValidationError("Select at least 1 active role for this stage.");
+  }
+  if (uniqueRoleIds.length > 3) {
+    throw new WorkflowValidationError(
+      "A single approval stage may assign at most 3 roles.",
+    );
+  }
+
+  return uniqueRoleIds.map((roleId) => ({
+    approverType: "ROLE" as const,
+    roleId,
+  }));
+}
+
+/**
+ * 1. Creates a new category workflow draft (or clones from System Default).
+ */
+export async function createWorkflowAction(formData: FormData) {
+  const { organizationId, userId } = await requireWorkflowManager(WORKFLOWS_PATH);
+
+  const rawCategory = readText(formData, "category");
+  const category = parseTransportationRequestCategory(rawCategory);
+  if (!category || !isValidTransportationRequestCategory(category)) {
+    redirectWithError(
+      `${WORKFLOWS_PATH}/new`,
+      "Please select a valid transportation request category.",
+    );
+  }
+  const description = readText(formData, "description");
+  const sourceSystemDefaultId = readText(formData, "sourceSystemDefaultId");
+  const useTemplate = readText(formData, "useTemplate") === "true";
+
+  if (description.length > 1000) {
+    redirectWithError(
+      `${WORKFLOWS_PATH}/new`,
+      "Description must be 1,000 characters or fewer.",
+    );
+  }
+
+  let createdWorkflowId: string | null = null;
+  let creationError: string | null = null;
+
+  try {
+    if (useTemplate && sourceSystemDefaultId && UUID_PATTERN.test(sourceSystemDefaultId)) {
+      const duplicated = await duplicateWorkflowToCategory({
+        organizationId,
+        sourceWorkflowId: sourceSystemDefaultId,
+        targetCategory: category,
+        actorId: userId,
+        description: description || null,
+      });
+      createdWorkflowId = duplicated.workflow.id;
+    } else {
+      const result = await createWorkflowDraft({
+        organizationId,
+        category,
+        description: description || null,
+        createdById: userId,
+      });
+      createdWorkflowId = result.workflow.id;
+    }
+    revalidateWorkflowViews(createdWorkflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    creationError = formatWorkflowActionError(
+      err,
+      "Could not create approval workflow. Please try again.",
+    );
+  }
+
+  if (creationError || !createdWorkflowId) {
+    redirectWithError(
+      `${WORKFLOWS_PATH}/new?category=${encodeURIComponent(category)}`,
+      creationError || "creation-failed",
+    );
+  }
+
+  redirectWithSuccess(
+    `${WORKFLOWS_PATH}/${createdWorkflowId}`,
+    useTemplate ? "duplicated" : "created",
+  );
+}
+
+/**
+ * 2. Duplicates an existing workflow (typically Protected System Default) into an org category draft.
+ */
+export async function duplicateWorkflowAction(formData: FormData) {
+  const sourceWorkflowId = readText(formData, "sourceWorkflowId");
+  const returnTo = readText(formData, "returnTo") || WORKFLOWS_PATH;
+  const { organizationId, userId } = await requireWorkflowManager(returnTo);
+
+  if (!sourceWorkflowId || !UUID_PATTERN.test(sourceWorkflowId)) {
+    redirectWithError(returnTo, "Source workflow not found.");
+  }
+
+  const rawCategory = readText(formData, "targetCategory");
+  const targetCategory = parseTransportationRequestCategory(rawCategory);
+  if (!targetCategory) {
+    redirectWithError(returnTo, "Please choose a valid target category.");
+  }
+  const description = readText(formData, "description");
+
+  let newWorkflowId: string | null = null;
+  let dupError: string | null = null;
+
+  try {
+    const res = await duplicateWorkflowToCategory({
+      organizationId,
+      sourceWorkflowId,
+      targetCategory,
+      actorId: userId,
+      description: description || null,
+    });
+    newWorkflowId = res.workflow.id;
+    revalidateWorkflowViews(newWorkflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    dupError = formatWorkflowActionError(
+      err,
+      "Could not duplicate workflow into target category.",
+    );
+  }
+
+  if (dupError || !newWorkflowId) {
+    redirectWithError(returnTo, dupError || "duplication-failed");
+  }
+
+  redirectWithSuccess(`${WORKFLOWS_PATH}/${newWorkflowId}`, "duplicated");
+}
+
+/**
+ * 3. Updates workflow description only (category names are system-generated & immutable).
+ */
+export async function updateWorkflowDescriptionAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const fallbackPath = workflowId
+    ? `${WORKFLOWS_PATH}/${workflowId}`
+    : WORKFLOWS_PATH;
+  const { organizationId } = await requireWorkflowManager(fallbackPath);
 
   if (!workflowId || !UUID_PATTERN.test(workflowId)) {
     redirectWithError(WORKFLOWS_PATH, "workflow-not-found");
   }
 
-  const name = readText(formData, "name");
   const description = readText(formData, "description");
-  const rawStatus = readText(formData, "status");
-
-  if (!name) {
-    redirectWithError(fallbackPath, "name-required");
-  }
-
-  if (name.length > 150) {
-    redirectWithError(fallbackPath, "name-too-long");
-  }
-
   if (description.length > 1000) {
-    redirectWithError(fallbackPath, "description-too-long");
-  }
-
-  const status: WorkflowStatus = rawStatus === "INACTIVE" ? "INACTIVE" : "ACTIVE";
-
-  let existing;
-  let findError = false;
-  try {
-    existing = await prisma.approvalWorkflow.findFirst({
-      where: { id: workflowId, organizationId, deletedAt: null },
-    });
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    findError = true;
-  }
-
-  if (findError) {
-    redirectWithError(fallbackPath, "update-failed");
-  }
-
-  if (!existing) {
-    redirectWithError(WORKFLOWS_PATH, "workflow-not-found");
+    redirectWithError(
+      fallbackPath,
+      "Description must be 1,000 characters or fewer.",
+    );
   }
 
   let updateError: string | null = null;
   try {
-    await prisma.approvalWorkflow.update({
-      where: { id: workflowId },
-      data: {
-        name,
-        description: description || null,
-        status,
-      },
+    await updateWorkflowDescription({
+      organizationId,
+      workflowId,
+      description: description || null,
     });
-
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowError) {
-      updateError = err.message;
-    } else {
-      updateError = "update-failed";
-    }
+    updateError = formatWorkflowActionError(err, "update-failed");
   }
 
   if (updateError) {
@@ -296,147 +346,121 @@ export async function updateWorkflowMetadataAction(formData: FormData) {
   redirectWithSuccess(fallbackPath, "metadata-updated");
 }
 
+export async function updateWorkflowMetadataAction(formData: FormData) {
+  return updateWorkflowDescriptionAction(formData);
+}
+
 /**
- * 3. Adds an approval stage to a draft workflow version.
+ * 4. Sets initiating roles on a DRAFT workflow version.
  */
-export async function addStageAction(formData: FormData) {
+export async function setInitiatingRolesAction(formData: FormData) {
   const workflowId = readText(formData, "workflowId");
   const versionId = readText(formData, "versionId");
   const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
-
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
-  try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
-    }
-  }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(targetBasePath, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(targetBasePath, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
+  const { organizationId } = await requireWorkflowManager(targetBasePath);
 
   if (!versionId || !UUID_PATTERN.test(versionId)) {
     redirectWithError(targetBasePath, "version-not-found");
   }
 
+  const restrictToInitiatingRoles =
+    readText(formData, "restrictToInitiatingRoles") === "true";
+  const rawRoleIds = formData.getAll("initiatingRoleId");
+  const roleIds = Array.from(
+    new Set(
+      rawRoleIds.filter(
+        (id): id is string => typeof id === "string" && UUID_PATTERN.test(id.trim()),
+      ),
+    ),
+  );
+
+  let saveError: string | null = null;
+  try {
+    await setDraftInitiatingRoles({
+      organizationId,
+      versionId,
+      restrictToInitiatingRoles,
+      roleIds,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    saveError = formatWorkflowActionError(
+      err,
+      "Could not save initiating role settings.",
+    );
+  }
+
+  if (saveError) {
+    redirectWithError(targetBasePath, saveError);
+  }
+
+  redirectWithSuccess(targetBasePath, "initiating-roles-updated");
+}
+
+/**
+ * 5. Adds a role-based approval stage to a draft workflow version.
+ */
+export async function addStageAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const versionId = readText(formData, "versionId");
+  const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
+  const { organizationId } = await requireWorkflowManager(targetBasePath);
+
+  if (!workflowId || !UUID_PATTERN.test(workflowId)) {
+    redirectWithError(WORKFLOWS_PATH, "workflow-not-found");
+  }
+  if (!versionId || !UUID_PATTERN.test(versionId)) {
+    redirectWithError(`${WORKFLOWS_PATH}/${workflowId}`, "version-not-found");
+  }
+
   const name = readText(formData, "name");
   const description = readText(formData, "description");
-  const rawPolicy = readText(formData, "approvalPolicy");
-  const approvalPolicy: StageApprovalPolicy = rawPolicy === "ALL" ? "ALL" : "ANY_ONE";
-  const isOptional = formData.get("isOptional") === "true" || formData.get("isOptional") === "on";
-  const requiredPermissionCode = readText(formData, "requiredPermissionCode") || null;
+  const isOptional = readText(formData, "isOptional") === "true";
+  const approvalPolicy: StageApprovalPolicy =
+    readText(formData, "approvalPolicy") === "ALL" ? "ALL" : "ANY_ONE";
 
   if (!name) {
     redirectWithError(targetBasePath, "stage-name-required");
   }
-
   if (name.length > 150) {
     redirectWithError(targetBasePath, "stage-name-too-long");
   }
 
-  let approvers: StageApproverInput[];
-  let approverParseError: string | null = null;
+  let addError: string | null = null;
   try {
-    approvers = parseApprovers(formData);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    approverParseError = err instanceof Error ? err.message : "Invalid approver configuration.";
-    approvers = [];
-  }
-
-  if (approverParseError) {
-    redirectWithError(targetBasePath, approverParseError);
-  }
-
-  if (approvers.length === 0) {
-    redirectWithError(targetBasePath, "approvers-required");
-  }
-
-  let addStageError: string | null = null;
-  try {
+    const approvers = parseRoleOnlyApprovers(formData);
     await addStageToDraft({
       organizationId,
       versionId,
       name,
       description: description || null,
-      approvalPolicy,
       isOptional,
-      requiredPermissionCode,
+      approvalPolicy,
       approvers,
     });
-
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowImmutableError) {
-      addStageError = "version-immutable";
-    } else if (err instanceof WorkflowValidationError) {
-      addStageError = err.message;
-    } else if (err instanceof WorkflowNotFoundError) {
-      addStageError = err.message;
-    } else {
-      addStageError = "stage-add-failed";
-    }
+    addError = formatWorkflowActionError(err, "stage-add-failed");
   }
 
-  if (addStageError) {
-    redirectWithError(targetBasePath, addStageError);
+  if (addError) {
+    redirectWithError(targetBasePath, addError);
   }
 
   redirectWithSuccess(targetBasePath, "stage-added");
 }
 
 /**
- * 4. Updates an existing approval stage in a draft workflow version.
+ * 6. Updates an existing stage in a draft workflow version.
  */
 export async function updateStageAction(formData: FormData) {
   const workflowId = readText(formData, "workflowId");
   const versionId = readText(formData, "versionId");
   const stageId = readText(formData, "stageId");
   const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
-
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
-  try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
-    }
-  }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(targetBasePath, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(targetBasePath, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
+  const { organizationId } = await requireWorkflowManager(targetBasePath);
 
   if (!stageId || !UUID_PATTERN.test(stageId)) {
     redirectWithError(targetBasePath, "stage-not-found");
@@ -444,234 +468,130 @@ export async function updateStageAction(formData: FormData) {
 
   const name = readText(formData, "name");
   const description = readText(formData, "description");
-  const rawPolicy = readText(formData, "approvalPolicy");
-  const approvalPolicy: StageApprovalPolicy = rawPolicy === "ALL" ? "ALL" : "ANY_ONE";
-  const isOptional = formData.get("isOptional") === "true" || formData.get("isOptional") === "on";
-  const requiredPermissionCode = readText(formData, "requiredPermissionCode") || null;
+  const isOptional = readText(formData, "isOptional") === "true";
+  const approvalPolicy: StageApprovalPolicy =
+    readText(formData, "approvalPolicy") === "ALL" ? "ALL" : "ANY_ONE";
 
   if (!name) {
     redirectWithError(targetBasePath, "stage-name-required");
   }
-
   if (name.length > 150) {
     redirectWithError(targetBasePath, "stage-name-too-long");
   }
 
-  let approvers: StageApproverInput[];
-  let approverParseError: string | null = null;
+  let updateError: string | null = null;
   try {
-    approvers = parseApprovers(formData);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    approverParseError = err instanceof Error ? err.message : "Invalid approver configuration.";
-    approvers = [];
-  }
-
-  if (approverParseError) {
-    redirectWithError(targetBasePath, approverParseError);
-  }
-
-  if (approvers.length === 0) {
-    redirectWithError(targetBasePath, "approvers-required");
-  }
-
-  let updateStageError: string | null = null;
-  try {
+    const approvers = parseRoleOnlyApprovers(formData);
     await updateDraftStage({
       organizationId,
       stageId,
       name,
       description: description || null,
-      approvalPolicy,
       isOptional,
-      requiredPermissionCode,
+      approvalPolicy,
       approvers,
     });
-
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowImmutableError) {
-      updateStageError = "version-immutable";
-    } else if (err instanceof WorkflowValidationError) {
-      updateStageError = err.message;
-    } else if (err instanceof WorkflowNotFoundError) {
-      updateStageError = err.message;
-    } else {
-      updateStageError = "stage-update-failed";
-    }
+    updateError = formatWorkflowActionError(err, "stage-update-failed");
   }
 
-  if (updateStageError) {
-    redirectWithError(targetBasePath, updateStageError);
+  if (updateError) {
+    redirectWithError(targetBasePath, updateError);
   }
 
   redirectWithSuccess(targetBasePath, "stage-updated");
 }
 
 /**
- * 5. Removes a stage from a draft workflow version and re-sequences remaining stages consecutively.
+ * 7. Moves a draft stage to Trash (soft-delete) and re-sequences remaining active draft stages.
  */
 export async function removeStageAction(formData: FormData) {
   const workflowId = readText(formData, "workflowId");
   const versionId = readText(formData, "versionId");
   const stageId = readText(formData, "stageId");
   const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
-
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
-  try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
-    }
-  }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(targetBasePath, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(targetBasePath, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
+  const { organizationId, userId } = await requireWorkflowManager(targetBasePath);
 
   if (!stageId || !UUID_PATTERN.test(stageId)) {
     redirectWithError(targetBasePath, "stage-not-found");
   }
 
-  let removeStageError: string | null = null;
+  let removeError: string | null = null;
   try {
-    await removeDraftStage({ organizationId, stageId });
+    await softDeleteDraftStage({
+      organizationId,
+      stageId,
+      actorId: userId,
+      reason: "Moved stage to Trash from workflow editor.",
+    });
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowImmutableError) {
-      removeStageError = "version-immutable";
-    } else if (err instanceof WorkflowNotFoundError) {
-      removeStageError = err.message;
-    } else {
-      removeStageError = "stage-remove-failed";
-    }
+    removeError = formatWorkflowActionError(err, "stage-remove-failed");
   }
 
-  if (removeStageError) {
-    redirectWithError(targetBasePath, removeStageError);
+  if (removeError) {
+    redirectWithError(targetBasePath, removeError);
   }
 
-  redirectWithSuccess(targetBasePath, "stage-removed");
+  redirectWithSuccess(targetBasePath, "stage-trashed");
 }
 
 /**
- * 6. Swaps a stage up or down within consecutive 1..N order.
+ * 8. Swaps a stage up or down within consecutive 1..N order.
  */
 export async function moveStageAction(formData: FormData) {
   const workflowId = readText(formData, "workflowId");
   const versionId = readText(formData, "versionId");
   const stageId = readText(formData, "stageId");
-  const direction = readText(formData, "direction"); // "up" | "down"
+  const direction = readText(formData, "direction");
   const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
+  const { organizationId } = await requireWorkflowManager(targetBasePath);
 
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
-  try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
-    }
+  if (!stageId || !UUID_PATTERN.test(stageId) || !versionId || !UUID_PATTERN.test(versionId)) {
+    redirectWithError(targetBasePath, "stage-not-found");
   }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(targetBasePath, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(targetBasePath, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
-
-  if (!versionId || !UUID_PATTERN.test(versionId) || !stageId || !UUID_PATTERN.test(stageId)) {
-    redirectWithError(targetBasePath, "invalid-stage");
-  }
-
-  let version;
-  let findError = false;
-  try {
-    version = await prisma.approvalWorkflowVersion.findFirst({
-      where: { id: versionId, organizationId },
-      include: { stages: { orderBy: { stageOrder: "asc" } } },
-    });
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    findError = true;
-  }
-
-  if (findError) {
+  if (direction !== "up" && direction !== "down") {
     redirectWithError(targetBasePath, "reorder-failed");
   }
 
-  if (!version) {
-    redirectWithError(targetBasePath, "version-not-found");
-  }
-
-  if (version.status !== "DRAFT") {
-    redirectWithError(targetBasePath, "version-immutable");
-  }
-
-  const stages = [...version.stages];
-  const currentIndex = stages.findIndex((s) => s.id === stageId);
-  if (currentIndex === -1) {
-    redirectWithError(targetBasePath, "stage-not-found");
-  }
-
-  const swapIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
-  if (swapIndex < 0 || swapIndex >= stages.length) {
-    // Out of bounds, nothing to move
-    redirect(targetBasePath);
-  }
-
-  // Swap elements
-  const temp = stages[currentIndex];
-  stages[currentIndex] = stages[swapIndex];
-  stages[swapIndex] = temp;
-
-  // Build consecutive 1..N orders
-  const stageOrders = stages.map((s, index) => ({
-    stageId: s.id,
-    stageOrder: index + 1,
-  }));
-
   let reorderError: string | null = null;
   try {
-    await reorderDraftStages({ organizationId, versionId, stageOrders });
+    const stages = await prisma.approvalWorkflowStage.findMany({
+      where: { versionId, organizationId, deletedAt: null },
+      orderBy: { stageOrder: "asc" },
+      select: { id: true, stageOrder: true },
+    });
+
+    const currentIndex = stages.findIndex((s) => s.id === stageId);
+    if (currentIndex === -1) {
+      redirectWithError(targetBasePath, "stage-not-found");
+    }
+
+    const swapIndex = direction === "up" ? currentIndex - 1 : currentIndex + 1;
+    if (swapIndex < 0 || swapIndex >= stages.length) {
+      redirectWithError(targetBasePath, "reorder-failed");
+    }
+
+    const reordered = [...stages];
+    const [moved] = reordered.splice(currentIndex, 1);
+    reordered.splice(swapIndex, 0, moved);
+
+    await reorderDraftStages({
+      organizationId,
+      versionId,
+      stageOrders: reordered.map((s, idx) => ({
+        stageId: s.id,
+        stageOrder: idx + 1,
+      })),
+    });
+
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowImmutableError) {
-      reorderError = "version-immutable";
-    } else if (err instanceof WorkflowValidationError) {
-      reorderError = err.message;
-    } else {
-      reorderError = "reorder-failed";
-    }
+    reorderError = formatWorkflowActionError(err, "reorder-failed");
   }
 
   if (reorderError) {
@@ -682,45 +602,20 @@ export async function moveStageAction(formData: FormData) {
 }
 
 /**
- * 7. Publishes a draft workflow version.
- * Archives existing published version, validates draft, and marks version PUBLISHED.
+ * 9. Publishes a validated draft workflow version.
  */
 export async function publishWorkflowAction(formData: FormData) {
   const workflowId = readText(formData, "workflowId");
   const versionId = readText(formData, "versionId");
   const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
-
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
-  try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
-    }
-  }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(targetBasePath, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(targetBasePath, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
-  const userId = authContext.userId;
+  const { organizationId, userId } = await requireWorkflowManager(targetBasePath);
 
   if (!versionId || !UUID_PATTERN.test(versionId)) {
-    redirectWithError(targetBasePath, "version-not-found");
+    redirectWithError(`${WORKFLOWS_PATH}/${workflowId}`, "version-not-found");
   }
+
+  const activateParam = readText(formData, "activate");
+  const activate = activateParam === "" ? true : activateParam === "true";
 
   let publishError: string | null = null;
   try {
@@ -728,100 +623,318 @@ export async function publishWorkflowAction(formData: FormData) {
       organizationId,
       versionId,
       publishedById: userId,
+      activate,
     });
-
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowImmutableError) {
-      publishError = "already-published";
-    } else if (err instanceof WorkflowValidationError) {
-      publishError = `publish-failed: ${err.message}`;
-    } else if (err instanceof WorkflowNotFoundError) {
-      publishError = err.message;
-    } else {
-      publishError = "publish-failed";
-    }
+    publishError = formatWorkflowActionError(err, "publish-failed");
   }
 
   if (publishError) {
     redirectWithError(targetBasePath, publishError);
   }
 
-  redirectWithSuccess(`${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`, "published");
+  redirectWithSuccess(targetBasePath, "published");
 }
 
 /**
- * 8. Creates a new draft version from an existing version (or current published version).
- * Deep-copies stages and approvers.
+ * 10. Creates a new DRAFT version cloned from an existing PUBLISHED or ARCHIVED version.
  */
 export async function createDraftFromVersionAction(formData: FormData) {
   const workflowId = readText(formData, "workflowId");
-  const fromVersionId = readText(formData, "fromVersionId") || undefined;
+  const fromVersionId = readText(formData, "fromVersionId");
   const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}`;
-
-  let authContext;
-  let authErrorType: "unauthorized" | "forbidden" | null = null;
-  try {
-    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
-  } catch (err) {
-    if (isRedirectError(err)) throw err;
-    if (err instanceof UnauthorizedError) {
-      authErrorType = "unauthorized";
-    } else if (err instanceof ForbiddenError) {
-      authErrorType = "forbidden";
-    } else {
-      throw err;
-    }
-  }
-
-  if (authErrorType === "unauthorized") {
-    redirect("/login");
-  }
-  if (authErrorType === "forbidden") {
-    redirectWithError(targetBasePath, "unauthorized");
-  }
-  if (!authContext?.organizationId) {
-    redirectWithError(targetBasePath, "organization-inactive");
-  }
-
-  const organizationId = authContext.organizationId;
-  const userId = authContext.userId;
+  const { organizationId, userId } = await requireWorkflowManager(targetBasePath);
 
   if (!workflowId || !UUID_PATTERN.test(workflowId)) {
     redirectWithError(WORKFLOWS_PATH, "workflow-not-found");
   }
 
   let newDraftVersionId: string | null = null;
-  let creationError: string | null = null;
+  let draftError: string | null = null;
 
   try {
-    const newVersion = await createDraftFromVersion({
+    const newDraft = await createDraftFromVersion({
       organizationId,
       workflowId,
-      fromVersionId,
+      fromVersionId:
+        fromVersionId && UUID_PATTERN.test(fromVersionId)
+          ? fromVersionId
+          : undefined,
       createdById: userId,
     });
-
-    newDraftVersionId = newVersion.id;
+    newDraftVersionId = newDraft.id;
     revalidateWorkflowViews(workflowId);
   } catch (err) {
     if (isRedirectError(err)) throw err;
-    if (err instanceof WorkflowValidationError) {
-      creationError = err.message;
-    } else if (err instanceof WorkflowNotFoundError) {
-      creationError = err.message;
-    } else {
-      creationError = "draft-creation-failed";
-    }
+    draftError = formatWorkflowActionError(err, "draft-creation-failed");
   }
 
-  if (creationError || !newDraftVersionId) {
-    redirectWithError(targetBasePath, creationError || "draft-creation-failed");
+  if (draftError || !newDraftVersionId) {
+    redirectWithError(targetBasePath, draftError || "draft-creation-failed");
   }
 
   redirectWithSuccess(
     `${WORKFLOWS_PATH}/${workflowId}?v=${newDraftVersionId}`,
     "draft-created",
   );
+}
+
+/**
+ * 11. Activates a published workflow.
+ */
+export async function activateWorkflowAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const returnTo = readText(formData, "returnTo") || `${WORKFLOWS_PATH}/${workflowId}`;
+  const { organizationId, userId } = await requireWorkflowManager(returnTo);
+
+  if (!workflowId || !UUID_PATTERN.test(workflowId)) {
+    redirectWithError(returnTo, "workflow-not-found");
+  }
+
+  let actError: string | null = null;
+  try {
+    await activateWorkflow({
+      organizationId,
+      workflowId,
+      actorId: userId,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    actError = formatWorkflowActionError(err, "Could not activate workflow.");
+  }
+
+  if (actError) {
+    redirectWithError(returnTo, actError);
+  }
+
+  redirectWithSuccess(returnTo, "activated");
+}
+
+/**
+ * 12. Deactivates an active workflow (enforces mandatory NORMAL guard).
+ */
+export async function deactivateWorkflowAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const returnTo = readText(formData, "returnTo") || `${WORKFLOWS_PATH}/${workflowId}`;
+  const { organizationId, userId } = await requireWorkflowManager(returnTo);
+
+  if (!workflowId || !UUID_PATTERN.test(workflowId)) {
+    redirectWithError(returnTo, "workflow-not-found");
+  }
+
+  let deactError: string | null = null;
+  try {
+    await deactivateWorkflow({
+      organizationId,
+      workflowId,
+      actorId: userId,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    deactError = formatWorkflowActionError(err, "Could not deactivate workflow.");
+  }
+
+  if (deactError) {
+    redirectWithError(returnTo, deactError);
+  }
+
+  redirectWithSuccess(returnTo, "deactivated");
+}
+
+/**
+ * 13. Moves an organization workflow to Trash (soft-delete).
+ */
+export async function softDeleteWorkflowAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const reason = readText(formData, "reason");
+  const returnTo = readText(formData, "returnTo") || WORKFLOWS_PATH;
+  const { organizationId, userId } = await requireWorkflowManager(returnTo);
+
+  if (!workflowId || !UUID_PATTERN.test(workflowId)) {
+    redirectWithError(returnTo, "workflow-not-found");
+  }
+
+  let trashError: string | null = null;
+  try {
+    await softDeleteWorkflow({
+      organizationId,
+      workflowId,
+      actorId: userId,
+      reason: reason || null,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    trashError = formatWorkflowActionError(
+      err,
+      "Could not move workflow to Trash.",
+    );
+  }
+
+  if (trashError) {
+    redirectWithError(returnTo, trashError);
+  }
+
+  redirectWithSuccess(WORKFLOWS_PATH, "workflow-trashed");
+}
+
+/**
+ * 14. Restores a workflow from Trash (returns as INACTIVE or DRAFT).
+ */
+export async function restoreWorkflowAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const { organizationId, userId } = await requireWorkflowManager(TRASH_PATH);
+
+  if (!workflowId || !UUID_PATTERN.test(workflowId)) {
+    redirectWithError(TRASH_PATH, "workflow-not-found");
+  }
+
+  let restoreError: string | null = null;
+  try {
+    await restoreWorkflowFromTrash({
+      organizationId,
+      workflowId,
+      actorId: userId,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    restoreError = formatWorkflowActionError(
+      err,
+      "Could not restore workflow from Trash.",
+    );
+  }
+
+  if (restoreError) {
+    redirectWithError(TRASH_PATH, restoreError);
+  }
+
+  redirectWithSuccess(`${WORKFLOWS_PATH}/${workflowId}`, "workflow-restored");
+}
+
+/**
+ * 15. Permanently deletes a workflow from Trash (only with explicit "DELETE" confirmation and zero dependencies).
+ */
+export async function hardDeleteWorkflowAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const confirmText = readText(formData, "confirmText");
+  const { organizationId, userId } = await requireWorkflowManager(TRASH_PATH);
+
+  if (!workflowId || !UUID_PATTERN.test(workflowId)) {
+    redirectWithError(TRASH_PATH, "workflow-not-found");
+  }
+
+  if (confirmText !== "DELETE") {
+    redirectWithError(
+      TRASH_PATH,
+      'Type "DELETE" exactly to confirm permanent deletion.',
+    );
+  }
+
+  let delError: string | null = null;
+  try {
+    await hardDeleteWorkflowFromTrash({
+      organizationId,
+      workflowId,
+      actorId: userId,
+      confirmed: true,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    delError = formatWorkflowActionError(
+      err,
+      "Permanent deletion failed.",
+    );
+  }
+
+  if (delError) {
+    redirectWithError(TRASH_PATH, delError);
+  }
+
+  redirectWithSuccess(TRASH_PATH, "workflow-hard-deleted");
+}
+
+/**
+ * 16. Restores a soft-deleted draft stage from Trash.
+ */
+export async function restoreStageAction(formData: FormData) {
+  const stageId = readText(formData, "stageId");
+  const { organizationId, userId } = await requireWorkflowManager(TRASH_PATH);
+
+  if (!stageId || !UUID_PATTERN.test(stageId)) {
+    redirectWithError(TRASH_PATH, "stage-not-found");
+  }
+
+  let restoredWorkflowId: string | undefined;
+  let restoreError: string | null = null;
+  try {
+    const restored = await restoreStageFromTrash({
+      organizationId,
+      stageId,
+      actorId: userId,
+    });
+    restoredWorkflowId = restored.versionId;
+    revalidateWorkflowViews();
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    restoreError = formatWorkflowActionError(
+      err,
+      "Could not restore stage from Trash.",
+    );
+  }
+
+  if (restoreError) {
+    redirectWithError(TRASH_PATH, restoreError);
+  }
+
+  void restoredWorkflowId;
+  redirectWithSuccess(TRASH_PATH, "stage-restored");
+}
+
+/**
+ * 17. Permanently deletes a soft-deleted draft stage from Trash.
+ */
+export async function hardDeleteStageAction(formData: FormData) {
+  const stageId = readText(formData, "stageId");
+  const confirmText = readText(formData, "confirmText");
+  const { organizationId, userId } = await requireWorkflowManager(TRASH_PATH);
+
+  if (!stageId || !UUID_PATTERN.test(stageId)) {
+    redirectWithError(TRASH_PATH, "stage-not-found");
+  }
+
+  if (confirmText !== "DELETE") {
+    redirectWithError(
+      TRASH_PATH,
+      'Type "DELETE" exactly to confirm permanent stage deletion.',
+    );
+  }
+
+  let delError: string | null = null;
+  try {
+    await hardDeleteStageFromTrash({
+      organizationId,
+      stageId,
+      actorId: userId,
+      confirmed: true,
+    });
+    revalidateWorkflowViews();
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    delError = formatWorkflowActionError(
+      err,
+      "Permanent stage deletion failed.",
+    );
+  }
+
+  if (delError) {
+    redirectWithError(TRASH_PATH, delError);
+  }
+
+  redirectWithSuccess(TRASH_PATH, "stage-hard-deleted");
 }

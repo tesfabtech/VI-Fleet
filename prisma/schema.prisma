@@ -212,7 +212,21 @@ enum DepartmentUserApplicationStatus {
   REJECTED
 }
 
+enum TransportationRequestCategory {
+  NORMAL
+  EMERGENCY
+  EXECUTIVE
+  FIELD_OPERATION
+  LOGISTICS
+}
+
+enum WorkflowOwnershipType {
+  SYSTEM_DEFAULT
+  ORGANIZATION
+}
+
 enum WorkflowStatus {
+  DRAFT
   ACTIVE
   INACTIVE
 }
@@ -272,9 +286,25 @@ enum WorkflowEventType {
   STAGE_SKIPPED
   CHANGES_REQUESTED
   REQUEST_RESUBMITTED
+  CYCLE_STARTED
   INSTANCE_APPROVED
   INSTANCE_REJECTED
   INSTANCE_CANCELLED
+}
+
+enum WorkflowConfigAuditAction {
+  WORKFLOW_CREATED
+  WORKFLOW_DUPLICATED
+  VERSION_CREATED
+  VERSION_PUBLISHED
+  WORKFLOW_ACTIVATED
+  WORKFLOW_DEACTIVATED
+  WORKFLOW_SOFT_DELETED
+  WORKFLOW_RESTORED
+  WORKFLOW_HARD_DELETED
+  STAGE_SOFT_DELETED
+  STAGE_RESTORED
+  STAGE_HARD_DELETED
 }
 
 enum ArchiveEntityType {
@@ -346,12 +376,15 @@ model Organization {
 
   approvalWorkflows             ApprovalWorkflow[]
   approvalWorkflowVersions      ApprovalWorkflowVersion[]
+  approvalWorkflowInitiatingRoles ApprovalWorkflowInitiatingRole[]
   approvalWorkflowStages        ApprovalWorkflowStage[]
   approvalStageApprovers        ApprovalStageApprover[]
   approvalWorkflowInstances     ApprovalWorkflowInstance[]
+  approvalWorkflowCycles        ApprovalWorkflowCycle[]
   approvalStageInstances        ApprovalStageInstance[]
   approvalDecisions             ApprovalDecision[]
   approvalWorkflowEvents        ApprovalWorkflowEvent[]
+  workflowConfigAuditEvents     WorkflowConfigAuditEvent[]
   archiveAuditEvents            ArchiveAuditEvent[]
 
   application OrganizationApplication?
@@ -595,13 +628,18 @@ model User {
   reviewedTripCompletions   TripCompletionReport[]   @relation("TripCompletionReviewedBy")
   uploadedTripEvidence      TripEvidence[]           @relation("TripEvidenceUploadedBy")
 
-  createdApprovalWorkflows   ApprovalWorkflow[]        @relation("CreatedApprovalWorkflows")
-  publishedWorkflowVersions  ApprovalWorkflowVersion[] @relation("PublishedWorkflowVersions")
-  stageApproverAssignments   ApprovalStageApprover[]   @relation("StageApproverUser")
-  requestedWorkflowInstances ApprovalWorkflowInstance[] @relation("InstanceRequester")
-  cancelledWorkflowInstances ApprovalWorkflowInstance[] @relation("InstanceCancelledBy")
-  approvalDecisions          ApprovalDecision[]        @relation("ApprovalDecisions")
-  approvalWorkflowEvents     ApprovalWorkflowEvent[]   @relation("WorkflowEventActor")
+  createdApprovalWorkflows      ApprovalWorkflow[]         @relation("CreatedApprovalWorkflows")
+  deletedApprovalWorkflows      ApprovalWorkflow[]         @relation("ApprovalWorkflowDeletedBy")
+  publishedWorkflowVersions     ApprovalWorkflowVersion[]  @relation("PublishedWorkflowVersions")
+  deletedApprovalWorkflowStages ApprovalWorkflowStage[]    @relation("ApprovalWorkflowStageDeletedBy")
+  stageApproverAssignments      ApprovalStageApprover[]    @relation("StageApproverUser")
+  requestedWorkflowInstances    ApprovalWorkflowInstance[] @relation("InstanceRequester")
+  cancelledWorkflowInstances    ApprovalWorkflowInstance[] @relation("InstanceCancelledBy")
+  startedWorkflowCycles         ApprovalWorkflowCycle[]    @relation("WorkflowCycleStartedBy")
+  approvalDecisions             ApprovalDecision[]         @relation("ApprovalDecisions")
+  approvalWorkflowEvents        ApprovalWorkflowEvent[]    @relation("WorkflowEventActor")
+  workflowConfigAuditEvents     WorkflowConfigAuditEvent[] @relation("WorkflowConfigAuditActor")
+  receivedAlerts                Alert[]                    @relation("AlertRecipient")
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -657,6 +695,9 @@ model OrganizationRole {
   rolePermissions RolePermission[]
   userAssignments UserRoleAssignment[]
   stageApproverAssignments ApprovalStageApprover[] @relation("StageApproverRole")
+  workflowInitiatingRoles  ApprovalWorkflowInitiatingRole[] @relation("WorkflowInitiatingRole")
+  initiatedWorkflowInstances ApprovalWorkflowInstance[] @relation("WorkflowInstanceInitiatingRole")
+  matchedApprovalDecisions ApprovalDecision[] @relation("ApprovalDecisionMatchedRole")
 
   @@unique([organizationId, id])
   @@index([organizationId, slug])
@@ -829,8 +870,9 @@ model TransportationRequest {
   requestedById String  @map("requested_by_id") @db.Uuid
   reviewedById  String? @map("reviewed_by_id") @db.Uuid
 
-  purpose     String @db.VarChar(200)
+  purpose     String                        @db.VarChar(200)
   description String
+  category    TransportationRequestCategory @default(NORMAL)
 
   origin      String @db.VarChar(255)
   destination String @db.VarChar(255)
@@ -865,6 +907,7 @@ model TransportationRequest {
 
   @@unique([organizationId, id])
   @@index([organizationId, status])
+  @@index([organizationId, category])
   @@index([organizationId, requestedStart])
   @@index([departmentId])
   @@index([requestedById])
@@ -1190,21 +1233,27 @@ model Alert {
   id             String @id @default(uuid()) @db.Uuid
   organizationId String @map("organization_id") @db.Uuid
 
-  vehicleId  String? @map("vehicle_id") @db.Uuid
-  driverId   String? @map("driver_id") @db.Uuid
-  tripId     String? @map("trip_id") @db.Uuid
-  geofenceId String? @map("geofence_id") @db.Uuid
+  vehicleId       String? @map("vehicle_id") @db.Uuid
+  driverId        String? @map("driver_id") @db.Uuid
+  tripId          String? @map("trip_id") @db.Uuid
+  geofenceId      String? @map("geofence_id") @db.Uuid
+  recipientUserId String? @map("recipient_user_id") @db.Uuid
 
   alertType String        @map("alert_type") @db.VarChar(100)
   severity  AlertSeverity @default(INFO)
 
-  title   String @db.VarChar(200)
-  message String
+  title          String  @db.VarChar(200)
+  message        String
+  entityType     String? @map("entity_type") @db.VarChar(100)
+  entityId       String? @map("entity_id") @db.VarChar(100)
+  actionUrl      String? @map("action_url") @db.VarChar(500)
+  idempotencyKey String? @map("idempotency_key") @db.VarChar(255)
 
   status AlertStatus @default(OPEN)
 
   occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
 
+  readAt         DateTime? @map("read_at") @db.Timestamptz(6)
   acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(6)
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
 
@@ -1222,8 +1271,12 @@ model Alert {
 
   geofence Geofence? @relation(fields: [organizationId, geofenceId], references: [organizationId, id], onDelete: Restrict)
 
+  recipientUser User? @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, status])
   @@index([organizationId, severity])
+  @@index([organizationId, recipientUserId, readAt, occurredAt(sort: Desc)])
   @@index([organizationId, occurredAt(sort: Desc)])
   @@index([organizationId, vehicleId, occurredAt(sort: Desc)])
   @@map("alerts")
@@ -1452,27 +1505,39 @@ model TripCompletionReportRevision {
 // ============================================================
 
 model ApprovalWorkflow {
-  id               String         @id @default(uuid()) @db.Uuid
-  organizationId   String         @map("organization_id") @db.Uuid
-  name             String         @db.VarChar(150)
-  description      String?
-  workflowType     String         @map("workflow_type") @db.VarChar(100)
-  status           WorkflowStatus @default(ACTIVE)
-  currentVersionId String?        @map("current_version_id") @db.Uuid
-  createdById      String?        @map("created_by_id") @db.Uuid
-  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt        DateTime?      @map("deleted_at") @db.Timestamptz(6)
+  id                         String                         @id @default(uuid()) @db.Uuid
+  organizationId             String                         @map("organization_id") @db.Uuid
+  name                       String                         @db.VarChar(150)
+  description                String?
+  workflowType               String                         @map("workflow_type") @db.VarChar(100)
+  ownershipType              WorkflowOwnershipType          @default(ORGANIZATION) @map("ownership_type")
+  isSystemDefault            Boolean                        @default(false) @map("is_system_default")
+  category                   TransportationRequestCategory?
+  status                     WorkflowStatus                 @default(DRAFT)
+  currentVersionId           String?                        @map("current_version_id") @db.Uuid
+  duplicatedFromWorkflowId   String?                        @map("duplicated_from_workflow_id") @db.Uuid
+  createdById                String?                        @map("created_by_id") @db.Uuid
+  deletedById                String?                        @map("deleted_by_id") @db.Uuid
+  createdAt                  DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt                  DateTime?                      @map("deleted_at") @db.Timestamptz(6)
 
-  organization   Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  createdBy      User?                    @relation("CreatedApprovalWorkflows", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
-  versions       ApprovalWorkflowVersion[] @relation("WorkflowVersions")
-  currentVersion ApprovalWorkflowVersion? @relation("CurrentWorkflowVersion", fields: [id, currentVersionId], references: [workflowId, id], onDelete: Restrict)
-  instances      ApprovalWorkflowInstance[]
+  organization           Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy              User?                      @relation("CreatedApprovalWorkflows", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
+  deletedBy              User?                      @relation("ApprovalWorkflowDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
+  duplicatedFromWorkflow ApprovalWorkflow?          @relation("WorkflowDuplications", fields: [duplicatedFromWorkflowId], references: [id], onDelete: SetNull)
+  duplicatedWorkflows    ApprovalWorkflow[]         @relation("WorkflowDuplications")
+  versions               ApprovalWorkflowVersion[]  @relation("WorkflowVersions")
+  currentVersion         ApprovalWorkflowVersion?   @relation("CurrentWorkflowVersion", fields: [id, currentVersionId], references: [workflowId, id], onDelete: Restrict)
+  instances              ApprovalWorkflowInstance[]
+  configAuditEvents      WorkflowConfigAuditEvent[]
 
   @@unique([organizationId, id])
   @@index([organizationId, workflowType])
+  @@index([organizationId, category])
+  @@index([organizationId, ownershipType])
   @@index([organizationId, status])
+  @@index([organizationId, deletedAt])
   @@index([currentVersionId])
   @@map("approval_workflows")
 }
@@ -1482,23 +1547,27 @@ model ApprovalWorkflow {
 // ============================================================
 
 model ApprovalWorkflowVersion {
-  id             String                @id @default(uuid()) @db.Uuid
-  organizationId String                @map("organization_id") @db.Uuid
-  workflowId     String                @map("workflow_id") @db.Uuid
-  versionNumber  Int                   @map("version_number")
-  status         WorkflowVersionStatus @default(DRAFT)
-  publishedAt    DateTime?             @map("published_at") @db.Timestamptz(6)
-  publishedById  String?               @map("published_by_id") @db.Uuid
-  archivedAt     DateTime?             @map("archived_at") @db.Timestamptz(6)
-  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                          String                @id @default(uuid()) @db.Uuid
+  organizationId              String                @map("organization_id") @db.Uuid
+  workflowId                  String                @map("workflow_id") @db.Uuid
+  versionNumber               Int                   @map("version_number")
+  status                      WorkflowVersionStatus @default(DRAFT)
+  restrictToInitiatingRoles   Boolean               @default(false) @map("restrict_to_initiating_roles")
+  publishedAt                 DateTime?             @map("published_at") @db.Timestamptz(6)
+  publishedById               String?               @map("published_by_id") @db.Uuid
+  archivedAt                  DateTime?             @map("archived_at") @db.Timestamptz(6)
+  createdAt                   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization       Organization               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  workflow           ApprovalWorkflow           @relation("WorkflowVersions", fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Cascade)
-  publishedBy        User?                      @relation("PublishedWorkflowVersions", fields: [organizationId, publishedById], references: [organizationId, id], onDelete: Restrict)
+  organization       Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflow           ApprovalWorkflow                 @relation("WorkflowVersions", fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Cascade)
+  publishedBy        User?                            @relation("PublishedWorkflowVersions", fields: [organizationId, publishedById], references: [organizationId, id], onDelete: Restrict)
+  initiatingRoles    ApprovalWorkflowInitiatingRole[]
   stages             ApprovalWorkflowStage[]
   instances          ApprovalWorkflowInstance[]
-  currentInWorkflows ApprovalWorkflow[]         @relation("CurrentWorkflowVersion")
+  cycles             ApprovalWorkflowCycle[]
+  currentInWorkflows ApprovalWorkflow[]               @relation("CurrentWorkflowVersion")
+  configAuditEvents  WorkflowConfigAuditEvent[]
 
   @@unique([organizationId, id])
   @@unique([workflowId, id])
@@ -1506,6 +1575,27 @@ model ApprovalWorkflowVersion {
   @@index([organizationId, status])
   @@index([workflowId, status])
   @@map("approval_workflow_versions")
+}
+
+// ============================================================
+// APPROVAL_WORKFLOW_INITIATING_ROLE
+// ============================================================
+
+model ApprovalWorkflowInitiatingRole {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  versionId      String   @map("version_id") @db.Uuid
+  roleId         String   @map("role_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  version      ApprovalWorkflowVersion @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Cascade)
+  role         OrganizationRole        @relation("WorkflowInitiatingRole", fields: [organizationId, roleId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([versionId, roleId])
+  @@index([organizationId, roleId])
+  @@map("approval_workflow_initiating_roles")
 }
 
 // ============================================================
@@ -1522,18 +1612,22 @@ model ApprovalWorkflowStage {
   isOptional             Boolean             @default(false) @map("is_optional")
   approvalPolicy         StageApprovalPolicy @default(ANY_ONE) @map("approval_policy")
   requiredPermissionCode String?             @map("required_permission_code") @db.VarChar(100)
+  deletedById            String?             @map("deleted_by_id") @db.Uuid
   createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime?           @map("deleted_at") @db.Timestamptz(6)
 
   organization   Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   version        ApprovalWorkflowVersion @relation(fields: [organizationId, versionId], references: [organizationId, id], onDelete: Cascade)
+  deletedBy      User?                   @relation("ApprovalWorkflowStageDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
   approvers      ApprovalStageApprover[]
   stageInstances ApprovalStageInstance[]
 
   @@unique([organizationId, id])
-  @@unique([versionId, stageOrder])
   @@index([organizationId])
   @@index([versionId])
+  @@index([versionId, deletedAt])
+  @@index([organizationId, deletedAt])
   @@map("approval_workflow_stages")
 }
 
@@ -1567,30 +1661,35 @@ model ApprovalStageApprover {
 // ============================================================
 
 model ApprovalWorkflowInstance {
-  id                 String                 @id @default(uuid()) @db.Uuid
-  organizationId     String                 @map("organization_id") @db.Uuid
-  workflowId         String                 @map("workflow_id") @db.Uuid
-  workflowVersionId  String                 @map("workflow_version_id") @db.Uuid
-  entityType         String                 @map("entity_type") @db.VarChar(100)
-  entityId           String                 @map("entity_id") @db.VarChar(100)
-  departmentId       String?                @map("department_id") @db.Uuid
-  requesterId        String                 @map("requester_id") @db.Uuid
-  currentStageId     String?                @map("current_stage_id") @db.Uuid
-  status             WorkflowInstanceStatus @default(PENDING)
-  startedAt          DateTime               @default(now()) @map("started_at") @db.Timestamptz(6)
-  completedAt        DateTime?              @map("completed_at") @db.Timestamptz(6)
-  cancellationReason String?                @map("cancellation_reason")
-  cancelledById      String?                @map("cancelled_by_id") @db.Uuid
-  cancelledAt        DateTime?              @map("cancelled_at") @db.Timestamptz(6)
-  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                 String                         @id @default(uuid()) @db.Uuid
+  organizationId     String                         @map("organization_id") @db.Uuid
+  workflowId         String                         @map("workflow_id") @db.Uuid
+  workflowVersionId  String                         @map("workflow_version_id") @db.Uuid
+  entityType         String                         @map("entity_type") @db.VarChar(100)
+  entityId           String                         @map("entity_id") @db.VarChar(100)
+  category           TransportationRequestCategory?
+  initiatingRoleId   String?                        @map("initiating_role_id") @db.Uuid
+  departmentId       String?                        @map("department_id") @db.Uuid
+  requesterId        String                         @map("requester_id") @db.Uuid
+  currentStageId     String?                        @map("current_stage_id") @db.Uuid
+  currentCycleNumber Int                            @default(1) @map("current_cycle_number")
+  status             WorkflowInstanceStatus         @default(PENDING)
+  startedAt          DateTime                       @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt        DateTime?                      @map("completed_at") @db.Timestamptz(6)
+  cancellationReason String?                        @map("cancellation_reason")
+  cancelledById      String?                        @map("cancelled_by_id") @db.Uuid
+  cancelledAt        DateTime?                      @map("cancelled_at") @db.Timestamptz(6)
+  createdAt          DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization    Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   workflow        ApprovalWorkflow        @relation(fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Restrict)
   workflowVersion ApprovalWorkflowVersion @relation(fields: [workflowId, workflowVersionId], references: [workflowId, id], onDelete: Restrict)
+  initiatingRole  OrganizationRole?       @relation("WorkflowInstanceInitiatingRole", fields: [organizationId, initiatingRoleId], references: [organizationId, id], onDelete: Restrict)
   department      Department?             @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
   requester       User                    @relation("InstanceRequester", fields: [organizationId, requesterId], references: [organizationId, id], onDelete: Restrict)
   cancelledBy     User?                   @relation("InstanceCancelledBy", fields: [organizationId, cancelledById], references: [organizationId, id], onDelete: Restrict)
+  cycles          ApprovalWorkflowCycle[]
   stageInstances  ApprovalStageInstance[]
   decisions       ApprovalDecision[]
   events          ApprovalWorkflowEvent[]
@@ -1598,9 +1697,41 @@ model ApprovalWorkflowInstance {
   @@unique([organizationId, id])
   @@unique([organizationId, entityType, entityId])
   @@index([organizationId, status])
+  @@index([organizationId, category])
   @@index([organizationId, requesterId])
   @@index([workflowVersionId])
   @@map("approval_workflow_instances")
+}
+
+// ============================================================
+// APPROVAL_WORKFLOW_CYCLE
+// ============================================================
+
+model ApprovalWorkflowCycle {
+  id                  String                 @id @default(uuid()) @db.Uuid
+  organizationId      String                 @map("organization_id") @db.Uuid
+  instanceId          String                 @map("instance_id") @db.Uuid
+  workflowVersionId   String                 @map("workflow_version_id") @db.Uuid
+  cycleNumber         Int                    @map("cycle_number")
+  status              WorkflowInstanceStatus @default(IN_PROGRESS)
+  startedById         String                 @map("started_by_id") @db.Uuid
+  startedAt           DateTime               @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt         DateTime?              @map("completed_at") @db.Timestamptz(6)
+  resubmissionComment String?                @map("resubmission_comment")
+  requestSnapshot     Json?                  @map("request_snapshot")
+  createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instance        ApprovalWorkflowInstance @relation(fields: [organizationId, instanceId], references: [organizationId, id], onDelete: Cascade)
+  workflowVersion ApprovalWorkflowVersion  @relation(fields: [organizationId, workflowVersionId], references: [organizationId, id], onDelete: Restrict)
+  startedBy       User                     @relation("WorkflowCycleStartedBy", fields: [organizationId, startedById], references: [organizationId, id], onDelete: Restrict)
+  stageInstances  ApprovalStageInstance[]
+
+  @@unique([organizationId, id])
+  @@unique([instanceId, cycleNumber])
+  @@index([organizationId, instanceId])
+  @@map("approval_workflow_cycles")
 }
 
 // ============================================================
@@ -1611,6 +1742,8 @@ model ApprovalStageInstance {
   id              String              @id @default(uuid()) @db.Uuid
   organizationId  String              @map("organization_id") @db.Uuid
   instanceId      String              @map("instance_id") @db.Uuid
+  cycleId         String?             @map("cycle_id") @db.Uuid
+  cycleNumber     Int                 @default(1) @map("cycle_number")
   stageId         String              @map("stage_id") @db.Uuid
   stageOrder      Int                 @map("stage_order")
   iteration       Int                 @default(1)
@@ -1623,13 +1756,15 @@ model ApprovalStageInstance {
 
   organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   instance     ApprovalWorkflowInstance @relation(fields: [organizationId, instanceId], references: [organizationId, id], onDelete: Cascade)
+  cycle        ApprovalWorkflowCycle?   @relation(fields: [organizationId, cycleId], references: [organizationId, id], onDelete: Cascade)
   stage        ApprovalWorkflowStage    @relation(fields: [organizationId, stageId], references: [organizationId, id], onDelete: Restrict)
   decisions    ApprovalDecision[]
   events       ApprovalWorkflowEvent[]
 
   @@unique([organizationId, id])
-  @@unique([instanceId, stageId, iteration])
+  @@unique([instanceId, cycleNumber, stageId, iteration])
   @@index([instanceId, status])
+  @@index([cycleId])
   @@index([organizationId, status])
   @@map("approval_stage_instances")
 }
@@ -1643,7 +1778,9 @@ model ApprovalDecision {
   organizationId  String               @map("organization_id") @db.Uuid
   instanceId      String               @map("instance_id") @db.Uuid
   stageInstanceId String               @map("stage_instance_id") @db.Uuid
+  cycleNumber     Int                  @default(1) @map("cycle_number")
   approverId      String               @map("approver_id") @db.Uuid
+  matchedRoleId   String?              @map("matched_role_id") @db.Uuid
   decisionType    ApprovalDecisionType @map("decision_type")
   comment         String?
   decidedAt       DateTime             @default(now()) @map("decided_at") @db.Timestamptz(6)
@@ -1653,12 +1790,42 @@ model ApprovalDecision {
   instance      ApprovalWorkflowInstance @relation(fields: [organizationId, instanceId], references: [organizationId, id], onDelete: Cascade)
   stageInstance ApprovalStageInstance    @relation(fields: [organizationId, stageInstanceId], references: [organizationId, id], onDelete: Cascade)
   approver      User                     @relation("ApprovalDecisions", fields: [organizationId, approverId], references: [organizationId, id], onDelete: Restrict)
+  matchedRole   OrganizationRole?        @relation("ApprovalDecisionMatchedRole", fields: [organizationId, matchedRoleId], references: [organizationId, id], onDelete: Restrict)
 
   @@unique([organizationId, id])
   @@unique([stageInstanceId, approverId])
   @@index([organizationId, approverId])
   @@index([instanceId])
   @@map("approval_decisions")
+}
+
+// ============================================================
+// WORKFLOW CONFIG AUDIT EVENT
+// ============================================================
+
+model WorkflowConfigAuditEvent {
+  id             String                    @id @default(uuid()) @db.Uuid
+  organizationId String                    @map("organization_id") @db.Uuid
+  workflowId     String?                   @map("workflow_id") @db.Uuid
+  versionId      String?                   @map("version_id") @db.Uuid
+  stageId        String?                   @map("stage_id") @db.Uuid
+  action         WorkflowConfigAuditAction
+  actorId        String?                   @map("actor_id") @db.Uuid
+  actorLabel     String                    @map("actor_label") @db.VarChar(150)
+  entityLabel    String                    @map("entity_label") @db.VarChar(200)
+  reason         String?                   @db.Text
+  metadata       Json?                     @db.JsonB
+  createdAt      DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflow     ApprovalWorkflow?        @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  version      ApprovalWorkflowVersion? @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  actor        User?                    @relation("WorkflowConfigAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([organizationId, workflowId])
+  @@index([actorId])
+  @@map("workflow_config_audit_events")
 }
 
 // ============================================================

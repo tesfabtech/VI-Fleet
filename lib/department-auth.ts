@@ -189,10 +189,20 @@ export async function requireDepartmentActionContext(
   return { ok: true as const, ctx: res.ctx };
 }
 
+export const canDirectUpdateTransportationRequest = (
+  status: TransportationRequestStatus,
+  deletedAt?: Date | null,
+  hasWorkflowInstance = false,
+) => !deletedAt && status === "PENDING" && !hasWorkflowInstance;
+
 export const canEditTransportationRequest = (
   status: TransportationRequestStatus,
   deletedAt?: Date | null,
-) => !deletedAt && (status === "PENDING" || status === "CHANGES_REQUESTED");
+  hasWorkflowInstance = false,
+) =>
+  !deletedAt &&
+  (status === "CHANGES_REQUESTED" ||
+    (status === "PENDING" && !hasWorkflowInstance));
 
 export const canCancelTransportationRequest = (
   status: TransportationRequestStatus,
@@ -227,7 +237,8 @@ export const canHardDeleteTransportationRequest = (
 export const canReviewTransportationRequest = (
   status: TransportationRequestStatus,
   deletedAt?: Date | null,
-) => !deletedAt && (status === "PENDING" || status === "CHANGES_REQUESTED");
+  hasWorkflowInstance = false,
+) => !deletedAt && !hasWorkflowInstance && status === "PENDING";
 
 export type TripTypeOption = "ROUND_TRIP" | "ONE_WAY";
 export type PriorityOption = "STANDARD" | "URGENT";

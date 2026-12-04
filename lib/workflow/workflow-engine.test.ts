@@ -142,6 +142,56 @@ async function createTestUser(params: {
   return user;
 }
 
+async function createTestApproverRole(
+  organizationId: string,
+  userIds: string[],
+  label = "Stage Role",
+) {
+  const slug = `wf-role-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  const role = await prisma.organizationRole.create({
+    data: {
+      organizationId,
+      name: `${label} ${slug.slice(-6)}`,
+      slug,
+      roleType: "CUSTOM",
+      scopeAllowed: "ORGANIZATION_OR_DEPARTMENT",
+      status: "ACTIVE",
+    },
+  });
+  for (const uid of userIds) {
+    await prisma.userRoleAssignment.create({
+      data: {
+        organizationId,
+        userId: uid,
+        roleId: role.id,
+        status: "ACTIVE",
+      },
+    });
+  }
+  return role;
+}
+
+async function roleApproversForUsers(
+  organizationId: string,
+  userIds: string[],
+  policy: "ANY_ONE" | "ALL" = "ANY_ONE",
+) {
+  if (policy === "ANY_ONE") {
+    const r = await createTestApproverRole(organizationId, userIds, "AnyRole");
+    return [{ approverType: "ROLE" as const, roleId: r.id }];
+  }
+  const items: Array<{ approverType: "ROLE"; roleId: string }> = [];
+  for (let i = 0; i < userIds.length; i++) {
+    const r = await createTestApproverRole(
+      organizationId,
+      [userIds[i]],
+      `AllRole${i + 1}`,
+    );
+    items.push({ approverType: "ROLE" as const, roleId: r.id });
+  }
+  return items;
+}
+
 // ============================================================
 // CONFIGURABLE APPROVAL WORKFLOW ENGINE TESTS
 // ============================================================
@@ -161,14 +211,15 @@ test("1. Organization tenant isolation: workflows and instances isolated across 
     createdById: adminA.id,
   });
 
-  // Adding Org B user to Org A workflow stage must be rejected
+  // Adding Org B role to Org A workflow stage must be rejected
+  const orgBRole = await createTestApproverRole(orgB.id, [adminB.id], "OrgB");
   await assert.rejects(
     async () => {
       await addStageToDraft({
         organizationId: orgA.id,
         versionId: vA.id,
         name: "Stage 1",
-        approvers: [{ approverType: "USER", userId: adminB.id }],
+        approvers: [{ approverType: "ROLE", roleId: orgBRole.id }],
       });
     },
     WorkflowValidationError,
@@ -179,7 +230,7 @@ test("1. Organization tenant isolation: workflows and instances isolated across 
     organizationId: orgA.id,
     versionId: vA.id,
     name: "Stage 1",
-    approvers: [{ approverType: "USER", userId: adminA.id }],
+    approvers: await roleApproversForUsers(orgA.id, [adminA.id]),
   });
 
   await publishWorkflowVersion({
@@ -215,7 +266,7 @@ test("2. Workflow creation and configuration: draft lifecycle and stage addition
     createdById: admin.id,
   });
 
-  assert.equal(workflow.status, "ACTIVE");
+  assert.equal(workflow.status, "DRAFT");
   assert.equal(version.status, "DRAFT");
   assert.equal(version.versionNumber, 1);
 
@@ -225,7 +276,7 @@ test("2. Workflow creation and configuration: draft lifecycle and stage addition
     name: "Initial Review",
     stageOrder: 1,
     approvalPolicy: "ANY_ONE",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: await roleApproversForUsers(org.id, [admin.id]),
   });
 
   assert.equal(stage1.name, "Initial Review");
@@ -243,12 +294,13 @@ test("3. Stage ordering and reordering: consecutive sequencing and removal", asy
     workflowType: "ORDERING_TEST",
   });
 
+  const role123 = await roleApproversForUsers(org.id, [admin.id]);
   const stage1 = await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
     name: "Stage One",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: role123,
   });
 
   const stage2 = await addStageToDraft({
@@ -256,7 +308,7 @@ test("3. Stage ordering and reordering: consecutive sequencing and removal", asy
     versionId: version.id,
     name: "Stage Two",
     stageOrder: 2,
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: role123,
   });
 
   const stage3 = await addStageToDraft({
@@ -264,7 +316,7 @@ test("3. Stage ordering and reordering: consecutive sequencing and removal", asy
     versionId: version.id,
     name: "Stage Three",
     stageOrder: 3,
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: role123,
   });
 
   // Reorder stages: swap stage 1 and stage 3 -> [3, 2, 1]
@@ -331,6 +383,7 @@ test("4. Invalid workflow configurations: validation rules", async () => {
   );
 
   // Stage with platform-only permission must be rejected
+  const validRole = await createTestApproverRole(org.id, [admin.id], "AdminRole");
   await assert.rejects(
     async () => {
       await addStageToDraft({
@@ -338,19 +391,19 @@ test("4. Invalid workflow configurations: validation rules", async () => {
         versionId: version.id,
         name: "Stage Platform",
         requiredPermissionCode: "platform:organizations:manage",
-        approvers: [{ approverType: "USER", userId: admin.id }],
+        approvers: [{ approverType: "ROLE", roleId: validRole.id }],
       });
     },
     WorkflowValidationError,
   );
 
-  // Stage with System Administrator approver must be rejected
+  // Stage with direct USER approver (or System Administrator) must be rejected
   await assert.rejects(
     async () => {
       await addStageToDraft({
         organizationId: org.id,
         versionId: version.id,
-        name: "Stage SysAdmin",
+        name: "Stage Direct User",
         approvers: [{ approverType: "USER", userId: sysAdmin.id }],
       });
     },
@@ -376,10 +429,7 @@ test("5. ANY_ONE approval behavior: first valid approval advances stage", async 
     versionId: version.id,
     name: "Dual Approver Stage",
     approvalPolicy: "ANY_ONE",
-    approvers: [
-      { approverType: "USER", userId: approver1.id },
-      { approverType: "USER", userId: approver2.id },
-    ],
+    approvers: await roleApproversForUsers(org.id, [approver1.id, approver2.id], "ANY_ONE"),
   });
 
   await publishWorkflowVersion({
@@ -434,15 +484,17 @@ test("6. ALL approval behavior: all required approvers must approve before stage
     workflowType: "ALL_WF",
   });
 
+  const allApprovers = await roleApproversForUsers(
+    org.id,
+    [approver1.id, approver2.id],
+    "ALL",
+  );
   await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
     name: "Consensus Stage",
     approvalPolicy: "ALL",
-    approvers: [
-      { approverType: "USER", userId: approver1.id },
-      { approverType: "USER", userId: approver2.id },
-    ],
+    approvers: allApprovers,
   });
 
   await publishWorkflowVersion({
@@ -468,7 +520,7 @@ test("6. ALL approval behavior: all required approvers must approve before stage
   });
 
   assert.equal(res1.outcome, "DECISION_RECORDED");
-  assert.deepEqual(res1.pendingApproverIds, [approver2.id]);
+  assert.deepEqual(res1.pendingRoleIds, [allApprovers[1].roleId]);
 
   const state1 = await getWorkflowInstanceState({
     organizationId: org.id,
@@ -505,7 +557,7 @@ test("7. Rejection termination: rejection terminates workflow immediately", asyn
     organizationId: org.id,
     versionId: version.id,
     name: "Gate 1",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -566,7 +618,7 @@ test("8. Request-changes behavior: pausing, requester resubmission, and iteratio
     organizationId: org.id,
     versionId: version.id,
     name: "Review Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -652,7 +704,7 @@ test("9. Optional stage handling: explicit skipping vs mandatory stage enforceme
     name: "Mandatory Stage 1",
     stageOrder: 1,
     isOptional: false,
-    approvers: [{ approverType: "USER", userId: approver1.id }],
+    approvers: await roleApproversForUsers(org.id, [approver1.id]),
   });
 
   // Stage 2: Optional
@@ -662,7 +714,7 @@ test("9. Optional stage handling: explicit skipping vs mandatory stage enforceme
     name: "Optional Audit Stage",
     stageOrder: 2,
     isOptional: true,
-    approvers: [{ approverType: "USER", userId: approver2.id }],
+    approvers: await roleApproversForUsers(org.id, [approver2.id]),
   });
 
   await publishWorkflowVersion({
@@ -713,27 +765,39 @@ test("9. Optional stage handling: explicit skipping vs mandatory stage enforceme
   assert.equal(skipRes.instance.status, "APPROVED");
 });
 
-test("10. Approver eligibility by user: direct user assignment validation", async () => {
+test("10. Direct user approver prohibition & role-only eligibility validation", async () => {
   const org = await createTestOrg("User Eligibility Org");
-  const admin = await createTestUser({ organizationId: org.id });
   const configuredApprover = await createTestUser({ organizationId: org.id });
   const unconfiguredUser = await createTestUser({ organizationId: org.id });
   const requester = await createTestUser({ organizationId: org.id });
 
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "User Eligibility Test",
+    name: "Role-Only Eligibility Test",
     workflowType: "USER_ELIG_WF",
   });
 
+  // Direct USER assignment rejected in Issue #58
+  await assert.rejects(
+    async () => {
+      await addStageToDraft({
+        organizationId: org.id,
+        versionId: version.id,
+        name: "Direct User Stage",
+        approvers: [{ approverType: "USER", userId: configuredApprover.id }],
+      });
+    },
+    WorkflowValidationError,
+  );
+
+  // Role-based assignment succeeds
   const stage = await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
-    name: "Configured User Stage",
-    approvers: [{ approverType: "USER", userId: configuredApprover.id }],
+    name: "Role Stage",
+    approvers: await roleApproversForUsers(org.id, [configuredApprover.id]),
   });
 
-  // Configured approver is eligible
   const check1 = await evaluateApproverEligibility({
     organizationId: org.id,
     stageId: stage.id,
@@ -741,9 +805,8 @@ test("10. Approver eligibility by user: direct user assignment validation", asyn
     requesterId: requester.id,
   });
   assert.equal(check1.eligible, true);
-  assert.equal(check1.matchedBy, "USER");
+  assert.equal(check1.matchedBy, "ROLE");
 
-  // Unconfigured user is not eligible
   const check2 = await evaluateApproverEligibility({
     organizationId: org.id,
     stageId: stage.id,
@@ -860,7 +923,7 @@ test("13. Self-approval prevention: requester cannot approve their own request",
     organizationId: org.id,
     versionId: version.id,
     name: "Manager Stage",
-    approvers: [{ approverType: "USER", userId: managerRequester.id }],
+    approvers: await roleApproversForUsers(org.id, [managerRequester.id]),
   });
 
   await publishWorkflowVersion({
@@ -909,10 +972,7 @@ test("14. Duplicate decision prevention: duplicate decision on same stage iterat
     versionId: version.id,
     name: "Dual Stage",
     approvalPolicy: "ALL",
-    approvers: [
-      { approverType: "USER", userId: approver1.id },
-      { approverType: "USER", userId: approver2.id },
-    ],
+    approvers: await roleApproversForUsers(org.id, [approver1.id, approver2.id], "ALL"),
   });
 
   await publishWorkflowVersion({
@@ -969,10 +1029,7 @@ test("15. Concurrent approval decisions: safe handling without corrupting stage 
     versionId: version.id,
     name: "First Approver Wins",
     approvalPolicy: "ANY_ONE",
-    approvers: [
-      { approverType: "USER", userId: approver1.id },
-      { approverType: "USER", userId: approver2.id },
-    ],
+    approvers: await roleApproversForUsers(org.id, [approver1.id, approver2.id], "ANY_ONE"),
   });
 
   await publishWorkflowVersion({
@@ -1029,11 +1086,12 @@ test("16. Published workflow immutability: published version cannot be modified"
     workflowType: "IMMUTABLE_WF",
   });
 
+  const immRole = await roleApproversForUsers(org.id, [admin.id]);
   const stage = await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
     name: "Original Stage",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: immRole,
   });
 
   await publishWorkflowVersion({
@@ -1049,7 +1107,7 @@ test("16. Published workflow immutability: published version cannot be modified"
         organizationId: org.id,
         versionId: version.id,
         name: "Sneaky New Stage",
-        approvers: [{ approverType: "USER", userId: admin.id }],
+        approvers: immRole,
       });
     },
     WorkflowImmutableError,
@@ -1089,11 +1147,12 @@ test("17. Version creation and publication: drafting from existing version archi
     workflowType: "VER_WF",
   });
 
+  const verRole = await roleApproversForUsers(org.id, [admin.id]);
   await addStageToDraft({
     organizationId: org.id,
     versionId: v1.id,
     name: "V1 Stage",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: verRole,
   });
 
   await publishWorkflowVersion({
@@ -1117,7 +1176,7 @@ test("17. Version creation and publication: drafting from existing version archi
     organizationId: org.id,
     versionId: v2.id,
     name: "V2 Additional Stage",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: verRole,
   });
 
   // Publish V2
@@ -1156,7 +1215,7 @@ test("18. Existing instances retaining original version: instances pinned to the
     organizationId: org.id,
     versionId: v1.id,
     name: "V1 Single Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -1186,7 +1245,7 @@ test("18. Existing instances retaining original version: instances pinned to the
     organizationId: org.id,
     versionId: v2.id,
     name: "V2 Stage 2",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: await roleApproversForUsers(org.id, [admin.id]),
   });
 
   await publishWorkflowVersion({
@@ -1237,7 +1296,7 @@ test("19. Out-of-order stage transition prevention: decisions confined to active
     versionId: version.id,
     name: "Stage 1",
     stageOrder: 1,
-    approvers: [{ approverType: "USER", userId: approver1.id }],
+    approvers: await roleApproversForUsers(org.id, [approver1.id]),
   });
 
   await addStageToDraft({
@@ -1245,7 +1304,7 @@ test("19. Out-of-order stage transition prevention: decisions confined to active
     versionId: version.id,
     name: "Stage 2",
     stageOrder: 2,
-    approvers: [{ approverType: "USER", userId: approver2.id }],
+    approvers: await roleApproversForUsers(org.id, [approver2.id]),
   });
 
   await publishWorkflowVersion({
@@ -1293,7 +1352,7 @@ test("20. Unauthorized decision rejection: unauthorized user cannot approve", as
     organizationId: org.id,
     versionId: version.id,
     name: "Restricted Stage",
-    approvers: [{ approverType: "USER", userId: legitimateApprover.id }],
+    approvers: await roleApproversForUsers(org.id, [legitimateApprover.id]),
   });
 
   await publishWorkflowVersion({
@@ -1340,7 +1399,7 @@ test("21. Workflow cancellation: in-flight cancellation and terminal state prote
     organizationId: org.id,
     versionId: version.id,
     name: "Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -1411,7 +1470,7 @@ test("22. Audit history completeness: complete audit trail across lifecycle", as
     organizationId: org.id,
     versionId: version.id,
     name: "Audit Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -1493,7 +1552,7 @@ test("23. Resubmission concurrency: concurrent state change before resubmission 
     organizationId: org.id,
     versionId: version.id,
     name: "Review Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -1625,10 +1684,11 @@ test("24. Database invariant: workflow cannot reference another workflow's versi
         },
       });
     },
-    (err: any) => {
+    (err: unknown) => {
+      const e = err as { message?: string; code?: string };
       return (
-        err.message?.includes("approval_workflows_id_current_version_id_fkey") ||
-        err.code === "P2003"
+        Boolean(e.message?.includes("approval_workflows_id_current_version_id_fkey")) ||
+        e.code === "P2003"
       );
     },
   );
@@ -1665,10 +1725,11 @@ test("25. Database invariant: workflow instance cannot reference a version belon
         },
       });
     },
-    (err: any) => {
+    (err: unknown) => {
+      const e = err as { message?: string; code?: string };
       return (
-        err.message?.includes("approval_workflow_instances_workflow_id_workflow_version_i_fkey") ||
-        err.code === "P2003"
+        Boolean(e.message?.includes("approval_workflow_instances_workflow_id_workflow_version_i_fkey")) ||
+        e.code === "P2003"
       );
     },
   );
@@ -1686,11 +1747,12 @@ test("26. Database invariant: stage instance cannot reference a stage from anoth
     workflowType: "STAGE_INV_WF",
   });
 
+  const invRole = await roleApproversForUsers(org.id, [approver.id]);
   await addStageToDraft({
     organizationId: org.id,
     versionId: v1.id,
     name: "V1 Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: invRole,
   });
 
   await publishWorkflowVersion({
@@ -1709,7 +1771,7 @@ test("26. Database invariant: stage instance cannot reference a stage from anoth
     organizationId: org.id,
     versionId: v2.id,
     name: "V2 Stage",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: invRole,
   });
 
   // Start instance on V1
@@ -1735,13 +1797,14 @@ test("26. Database invariant: stage instance cannot reference a stage from anoth
         },
       });
     },
-    (err: any) => {
+    (err: unknown) => {
+      const e = err as { message?: string; code?: string };
       return (
-        err.message?.includes("Stage version mismatch") ||
-        err.message?.includes("trg_approval_stage_instances_validate_version") ||
-        err.code === "P2010" ||
-        err.code === "P2002" ||
-        err.code === "P2003"
+        Boolean(e.message?.includes("Stage version mismatch")) ||
+        Boolean(e.message?.includes("trg_approval_stage_instances_validate_version")) ||
+        e.code === "P2010" ||
+        e.code === "P2002" ||
+        e.code === "P2003"
       );
     },
   );
@@ -1763,7 +1826,7 @@ test("27. Database invariant: instance pinned version cannot be changed once sta
     organizationId: org.id,
     versionId: v1.id,
     name: "Stage 1",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
@@ -1804,11 +1867,12 @@ test("27. Database invariant: instance pinned version cannot be changed once sta
         },
       });
     },
-    (err: any) => {
+    (err: unknown) => {
+      const e = err as { message?: string; code?: string };
       return (
-        err.message?.includes("Cannot modify pinned workflow version") ||
-        err.message?.includes("trg_workflow_instances_protect_pinned_version") ||
-        err.code === "P2010"
+        Boolean(e.message?.includes("Cannot modify pinned workflow version")) ||
+        Boolean(e.message?.includes("trg_workflow_instances_protect_pinned_version")) ||
+        e.code === "P2010"
       );
     },
   );
@@ -1826,11 +1890,12 @@ test("28. PostgreSQL concurrency regression: stage insertion first blocks and re
     createdById: admin.id,
   });
 
+  const concRole1 = await roleApproversForUsers(org.id, [admin.id]);
   const s1 = await addStageToDraft({
     organizationId: org.id,
     versionId: v1.id,
     name: "Stage 1",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: concRole1,
   });
 
   await publishWorkflowVersion({
@@ -1848,7 +1913,7 @@ test("28. PostgreSQL concurrency regression: stage insertion first blocks and re
     organizationId: org.id,
     versionId: v2.id,
     name: "Stage 2",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: concRole1,
   });
 
   await publishWorkflowVersion({
@@ -1886,7 +1951,7 @@ test("28. PostgreSQL concurrency regression: stage insertion first blocks and re
     allowT1CommitSignal = resolve;
   });
 
-  let t2Error: any = null;
+  let t2Error: unknown = null;
 
   const t1Promise = prisma.$transaction(async (tx1) => {
     await tx1.approvalStageInstance.create({
@@ -1926,7 +1991,7 @@ test("28. PostgreSQL concurrency regression: stage insertion first blocks and re
   // Assert T2 failed with trigger rejection
   assert.ok(t2Error, "T2 must be rejected by trigger");
   assert.match(
-    t2Error.message,
+    (t2Error as { message?: string }).message ?? String(t2Error),
     /Cannot modify pinned workflow version|trg_workflow_instances_protect_pinned_version|23514/
   );
 
@@ -1956,11 +2021,12 @@ test("29. PostgreSQL concurrency regression: version update first blocks and rej
     createdById: admin.id,
   });
 
+  const concRole1 = await roleApproversForUsers(org.id, [admin.id]);
   const s1 = await addStageToDraft({
     organizationId: org.id,
     versionId: v1.id,
     name: "Stage 1",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: concRole1,
   });
 
   await publishWorkflowVersion({
@@ -1978,7 +2044,7 @@ test("29. PostgreSQL concurrency regression: version update first blocks and rej
     organizationId: org.id,
     versionId: v2.id,
     name: "Stage 2",
-    approvers: [{ approverType: "USER", userId: admin.id }],
+    approvers: concRole1,
   });
 
   await publishWorkflowVersion({
@@ -2015,7 +2081,7 @@ test("29. PostgreSQL concurrency regression: version update first blocks and rej
     allowT2CommitSignal = resolve;
   });
 
-  let t1Error: any = null;
+  let t1Error: unknown = null;
 
   // Run T2 (version update)
   const t2Promise = prisma.$transaction(async (tx2) => {
@@ -2057,7 +2123,7 @@ test("29. PostgreSQL concurrency regression: version update first blocks and rej
   // Assert T1 failed with mismatch rejection
   assert.ok(t1Error, "T1 stage insert must be rejected due to version mismatch");
   assert.match(
-    t1Error.message,
+    (t1Error as { message?: string }).message ?? String(t1Error),
     /Stage version mismatch|trg_validate_stage_instance_version|23514/
   );
 
@@ -2087,15 +2153,17 @@ test("30. Concurrency: ALL approval policy with simultaneous remaining approvers
     workflowType: "CONCUR_ALL_WF_1",
   });
 
+  const allStageApprovers = await roleApproversForUsers(
+    org.id,
+    [approver1.id, approver2.id],
+    "ALL",
+  );
   await addStageToDraft({
     organizationId: org.id,
     versionId: v1.id,
     name: "Both Must Approve Stage",
     approvalPolicy: "ALL",
-    approvers: [
-      { approverType: "USER", userId: approver1.id },
-      { approverType: "USER", userId: approver2.id },
-    ],
+    approvers: allStageApprovers,
   });
 
   await publishWorkflowVersion({
@@ -2163,10 +2231,7 @@ test("30. Concurrency: ALL approval policy with simultaneous remaining approvers
     versionId: v2.id,
     name: "Stage 1 Both Required",
     approvalPolicy: "ALL",
-    approvers: [
-      { approverType: "USER", userId: approver1.id },
-      { approverType: "USER", userId: approver2.id },
-    ],
+    approvers: allStageApprovers,
   });
 
   await addStageToDraft({
@@ -2174,7 +2239,7 @@ test("30. Concurrency: ALL approval policy with simultaneous remaining approvers
     versionId: v2.id,
     name: "Stage 2 Final Approval",
     approvalPolicy: "ANY_ONE",
-    approvers: [{ approverType: "USER", userId: approver3.id }],
+    approvers: await roleApproversForUsers(org.id, [approver3.id]),
   });
 
   await publishWorkflowVersion({
@@ -2237,7 +2302,7 @@ test("31. Concurrency: Simultaneous decision and cancellation safely serializes 
     versionId: version.id,
     name: "Single Review Stage",
     approvalPolicy: "ANY_ONE",
-    approvers: [{ approverType: "USER", userId: approver.id }],
+    approvers: await roleApproversForUsers(org.id, [approver.id]),
   });
 
   await publishWorkflowVersion({
