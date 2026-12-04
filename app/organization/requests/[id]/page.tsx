@@ -26,6 +26,10 @@ type PageProps = {
   params: Promise<{ id: string }>;
 };
 
+function getCurrentTimestampMs() {
+  return Date.now();
+}
+
 export default async function OrganizationRequestDetailPage({
   params,
 }: PageProps) {
@@ -103,53 +107,70 @@ export default async function OrganizationRequestDetailPage({
   }
 
   // Advisory Window-Based Fleet Feasibility Check in [requestedStart, requestedEnd]
-  const [windowFreeVehicles, totalActiveVehicles, overlappingApprovedRequests] =
-    await Promise.all([
-      prisma.vehicle.findMany({
-        where: {
-          organizationId,
-          status: "ACTIVE",
-          deletedAt: null,
-          trips: {
-            none: {
-              deletedAt: null,
-              status: { in: ["SCHEDULED", "IN_PROGRESS"] },
-              scheduledStart: { lt: request.requestedEnd },
-              scheduledEnd: { gt: request.requestedStart },
-            },
+  const [
+    windowFreeVehicles,
+    totalActiveVehicles,
+    overlappingApprovedRequests,
+    workflowInstance,
+  ] = await Promise.all([
+    prisma.vehicle.findMany({
+      where: {
+        organizationId,
+        status: "ACTIVE",
+        deletedAt: null,
+        trips: {
+          none: {
+            deletedAt: null,
+            status: { in: ["SCHEDULED", "IN_PROGRESS"] },
+            scheduledStart: { lt: request.requestedEnd },
+            scheduledEnd: { gt: request.requestedStart },
           },
         },
-        select: {
-          id: true,
-          registrationNumber: true,
-          make: true,
-          model: true,
-          vehicleType: true,
-          seatingCapacity: true,
-        },
-      }),
-      prisma.vehicle.count({
-        where: { organizationId, status: "ACTIVE", deletedAt: null },
-      }),
-      prisma.transportationRequest.findMany({
-        where: {
-          organizationId,
-          id: { not: request.id },
-          status: "APPROVED",
-          deletedAt: null,
-          requestedStart: { lt: request.requestedEnd },
-          requestedEnd: { gt: request.requestedStart },
-        },
-        select: {
-          id: true,
-          purpose: true,
-          destination: true,
-          passengerCount: true,
-          department: { select: { name: true } },
-        },
-        take: 5,
-      }),
-    ]);
+      },
+      select: {
+        id: true,
+        registrationNumber: true,
+        make: true,
+        model: true,
+        vehicleType: true,
+        seatingCapacity: true,
+      },
+    }),
+    prisma.vehicle.count({
+      where: { organizationId, status: "ACTIVE", deletedAt: null },
+    }),
+    prisma.transportationRequest.findMany({
+      where: {
+        organizationId,
+        id: { not: request.id },
+        status: "APPROVED",
+        deletedAt: null,
+        requestedStart: { lt: request.requestedEnd },
+        requestedEnd: { gt: request.requestedStart },
+      },
+      select: {
+        id: true,
+        purpose: true,
+        destination: true,
+        passengerCount: true,
+        department: { select: { name: true } },
+      },
+      take: 5,
+    }),
+    prisma.approvalWorkflowInstance.findFirst({
+      where: {
+        organizationId,
+        entityType: "TRANSPORTATION_REQUEST",
+        entityId: request.id,
+      },
+      select: {
+        id: true,
+        status: true,
+        category: true,
+        currentCycleNumber: true,
+      },
+    }),
+  ]);
 
   const maxWindowSeats = windowFreeVehicles.reduce(
     (max, v) => Math.max(max, v.seatingCapacity ?? 0),
@@ -166,12 +187,16 @@ export default async function OrganizationRequestDetailPage({
     departmentId: request.departmentId,
   };
   const canReview =
-    canReviewTransportationRequest(request.status, request.deletedAt) &&
+    canReviewTransportationRequest(
+      request.status,
+      request.deletedAt,
+      Boolean(workflowInstance),
+    ) &&
     (authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE, resourceScope) ||
       authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT, resourceScope));
   const isExpired =
     request.status === "PENDING" &&
-    request.requestedStart.getTime() < Date.now();
+    request.requestedStart.getTime() < getCurrentTimestampMs();
   const canAdminCancel =
     authContext.hasPermission(PERMISSIONS.REQUESTS_CANCEL, resourceScope) &&
     request.status === "APPROVED" &&
@@ -193,13 +218,13 @@ export default async function OrganizationRequestDetailPage({
 
   const reviewerName = request.reviewedBy
     ? [
-        request.reviewedBy.firstName,
-        request.reviewedBy.middleName,
-        request.reviewedBy.lastName,
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .trim() || request.reviewedBy.email
+      request.reviewedBy.firstName,
+      request.reviewedBy.middleName,
+      request.reviewedBy.lastName,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .trim() || request.reviewedBy.email
     : null;
 
   return (
@@ -325,14 +350,44 @@ export default async function OrganizationRequestDetailPage({
               {overlappingApprovedRequests.length === 0
                 ? "Zero competing approved requests"
                 : overlappingApprovedRequests
-                    .map((r) => `${r.department.name} (${r.passengerCount} pax)`)
-                    .join(", ")}
+                  .map((r) => `${r.department.name} (${r.passengerCount} pax)`)
+                  .join(", ")}
             </p>
           </div>
         </div>
       </section>
 
-      {/* Approve / Reject Decision Panel (Only when PENDING) */}
+      {/* Workflow-managed notice when governed by an ApprovalWorkflowInstance */}
+      {workflowInstance && (
+        <section className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-indigo-950">
+                Governed by Multi-Stage Approval Workflow
+              </h2>
+              <p className="mt-1 text-xs text-indigo-900">
+                Category:{" "}
+                <span className="font-semibold">
+                  {workflowInstance.category ?? request.category}
+                </span>{" "}
+                • Workflow status:{" "}
+                <span className="font-semibold">{workflowInstance.status}</span>{" "}
+                • Cycle #{workflowInstance.currentCycleNumber}. Legacy direct
+                approve/reject controls are disabled to preserve workflow stage
+                integrity.
+              </p>
+            </div>
+            <Link
+              href={`/approvals/${workflowInstance.id}`}
+              className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+            >
+              Open in Approvals Portal →
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {/* Approve / Reject Decision Panel (Only for legacy requests without a workflow instance) */}
       {canReview && (
         <ReviewDecisionCard
           requestId={request.id}

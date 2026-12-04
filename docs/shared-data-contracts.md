@@ -71,6 +71,7 @@ The following models already exist in the Prisma schema.
 | Users and authentication | `User`, `EmailVerificationToken`, `PasswordResetToken` |
 | Vehicles and drivers | `Vehicle`, `Driver` |
 | Transportation | `TransportationRequest`, `Trip` |
+| Approval Workflows | `ApprovalWorkflow`, `ApprovalWorkflowVersion`, `ApprovalWorkflowInitiatingRole`, `ApprovalWorkflowStage`, `ApprovalStageApprover`, `ApprovalWorkflowInstance`, `ApprovalWorkflowCycle`, `ApprovalStageInstance`, `ApprovalDecision`, `ApprovalWorkflowEvent`, `WorkflowConfigAuditEvent` (see [approval-workflows.md](./approval-workflows.md)) |
 | GPS and tracking | `GPSDevice`, `GPSLocation` |
 | Geofencing | `Geofence`, `GeofenceEvent` |
 | Maintenance | `MaintenanceRecord`, `MaintenanceSchedule` |

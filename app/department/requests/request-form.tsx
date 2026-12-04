@@ -38,12 +38,28 @@ export type RequestFormInitialValues = {
   notes: string;
 };
 
+export type CategoryResolutionClient = {
+  mode: "SYSTEM_DEFAULT_ONLY" | "NORMAL_ONLY" | "CATEGORY_SELECTOR";
+  showCategorySelector: boolean;
+  defaultCategory: string;
+  canSubmitAny: boolean;
+  availableCategories: Array<{
+    category: string;
+    label: string;
+    workflowName: string;
+  }>;
+};
+
 type RequestFormProps = {
   mode: "create" | "edit" | "resubmit";
   initialValues: RequestFormInitialValues;
   maxVehicleCapacity: number;
   departmentName: string;
   organizationName: string;
+  selectedDepartmentId?: string;
+  departmentOptions?: Array<{ id: string; name: string }>;
+  categoryResolution?: CategoryResolutionClient;
+  lockedCategoryLabel?: string;
   changesReason?: string | null;
 };
 
@@ -56,6 +72,10 @@ export default function RequestForm({
   maxVehicleCapacity,
   departmentName,
   organizationName,
+  selectedDepartmentId,
+  departmentOptions,
+  categoryResolution,
+  lockedCategoryLabel,
   changesReason,
 }: RequestFormProps) {
   const router = useRouter();
@@ -71,6 +91,8 @@ export default function RequestForm({
   );
   const [passengers, setPassengers] = useState(init.passengerCount || 1);
   const [priority, setPriority] = useState<PriorityOption>(init.priority || "STANDARD");
+  const blockedByInitiatingRole =
+    mode === "create" && categoryResolution !== undefined && !categoryResolution.canSubmitAny;
 
   useEffect(() => {
     if (!state.ok) return;
@@ -97,6 +119,76 @@ export default function RequestForm({
         </span>
         <span>Timezone: Africa/Addis_Ababa (UTC+3)</span>
       </div>
+
+      {blockedByInitiatingRole && (
+        <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-900">
+          <p className="font-bold">Role Not Authorized to Initiate Request</p>
+          <p className="mt-1 text-xs text-rose-800">
+            Your current role assignment in {departmentName} is not configured as an eligible initiating role for any active approval workflow. Contact your organization administrator.
+          </p>
+        </div>
+      )}
+
+      {mode === "create" && departmentOptions && departmentOptions.length > 1 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <label className="block text-xs font-semibold text-slate-700">
+            Submitting Department *
+          </label>
+          <select
+            name="departmentId"
+            value={selectedDepartmentId ?? departmentOptions[0]?.id}
+            onChange={(e) =>
+              router.replace(`/department/requests/new?departmentId=${e.target.value}`)
+            }
+            className={inputCls}
+          >
+            {departmentOptions.map((dept) => (
+              <option key={dept.id} value={dept.id}>
+                {dept.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      {mode === "create" && departmentOptions && departmentOptions.length <= 1 && selectedDepartmentId && (
+        <input type="hidden" name="departmentId" value={selectedDepartmentId} />
+      )}
+
+      {mode === "create" && categoryResolution?.showCategorySelector && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-xs space-y-2">
+          <label className="block text-xs font-bold text-indigo-950 uppercase tracking-wide">
+            Request Category *
+          </label>
+          <select
+            name="category"
+            defaultValue={categoryResolution.defaultCategory}
+            className={inputCls}
+          >
+            {categoryResolution.availableCategories.map((cat) => (
+              <option key={cat.category} value={cat.category}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
+          <p className="text-xs text-indigo-800">
+            Choose the transportation workflow category for this request. Normal is selected by default.
+          </p>
+        </div>
+      )}
+
+      {mode === "create" && categoryResolution && !categoryResolution.showCategorySelector && (
+        <input type="hidden" name="category" value={categoryResolution.defaultCategory} />
+      )}
+
+      {mode !== "create" && lockedCategoryLabel && (
+        <div className="flex items-center justify-between rounded-xl border border-indigo-200 bg-indigo-50/60 px-4 py-2.5 text-xs text-indigo-950">
+          <span>
+            Request Category: <strong>{lockedCategoryLabel}</strong>
+          </span>
+          <span className="text-indigo-700">Category is locked once submitted</span>
+        </div>
+      )}
 
       {state.error && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
@@ -278,7 +370,7 @@ export default function RequestForm({
       <div className="flex justify-end">
         <button
           type="submit"
-          disabled={isPending}
+          disabled={isPending || blockedByInitiatingRole}
           className="rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60"
         >
           {isPending
@@ -304,7 +396,7 @@ export function CancelRequestCard({
   hasScheduledTrip,
 }: {
   requestId: string;
-  currentStatus: "PENDING" | "APPROVED";
+  currentStatus: "PENDING" | "CHANGES_REQUESTED" | "APPROVED";
   hasScheduledTrip: boolean;
 }) {
   const router = useRouter();

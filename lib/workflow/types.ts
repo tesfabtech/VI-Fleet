@@ -4,13 +4,19 @@ import type {
   StageApprovalPolicy,
   StageApproverType,
   StageInstanceStatus,
+  TransportationRequestCategory,
+  WorkflowConfigAuditAction,
   WorkflowEventType,
   WorkflowInstanceStatus,
+  WorkflowOwnershipType,
   WorkflowStatus,
   WorkflowVersionStatus,
 } from "@prisma/client";
 
 export type {
+  TransportationRequestCategory,
+  WorkflowOwnershipType,
+  WorkflowConfigAuditAction,
   WorkflowStatus,
   WorkflowVersionStatus,
   StageApprovalPolicy,
@@ -29,10 +35,28 @@ export interface StageApproverInput {
 
 export interface CreateWorkflowDraftInput {
   organizationId: string;
-  name: string;
+  category?: TransportationRequestCategory | null;
+  name?: string;
   description?: string | null;
-  workflowType: string;
+  workflowType?: string;
   createdById?: string | null;
+  restrictToInitiatingRoles?: boolean;
+  initiatingRoleIds?: string[];
+}
+
+export interface DuplicateWorkflowInput {
+  organizationId: string;
+  sourceWorkflowId: string;
+  targetCategory: TransportationRequestCategory;
+  actorId: string;
+  description?: string | null;
+}
+
+export interface SetInitiatingRolesInput {
+  organizationId: string;
+  versionId: string;
+  restrictToInitiatingRoles: boolean;
+  roleIds: string[];
 }
 
 export interface AddStageInput {
@@ -77,13 +101,36 @@ export interface CreateDraftFromVersionInput {
   createdById?: string;
 }
 
+export interface WorkflowLifecycleInput {
+  organizationId: string;
+  workflowId: string;
+  actorId: string;
+  reason?: string | null;
+}
+
+export interface StageTrashInput {
+  organizationId: string;
+  stageId: string;
+  actorId: string;
+  reason?: string | null;
+}
+
 export type ApprovalWorkflowWithVersion = Prisma.ApprovalWorkflowGetPayload<{
   include: {
     currentVersion: {
       include: {
+        initiatingRoles: {
+          include: {
+            role: true;
+          };
+        };
         stages: {
           include: {
-            approvers: true;
+            approvers: {
+              include: {
+                role: true;
+              };
+            };
           };
           orderBy: { stageOrder: "asc" };
         };
@@ -95,10 +142,13 @@ export type ApprovalWorkflowWithVersion = Prisma.ApprovalWorkflowGetPayload<{
 export interface StartWorkflowInstanceInput {
   organizationId: string;
   workflowType: string;
+  category?: TransportationRequestCategory | null;
+  initiatingRoleId?: string | null;
   entityType: string;
   entityId: string;
   requesterId: string;
   departmentId?: string | null;
+  requestSnapshot?: Prisma.InputJsonValue;
   tx?: Prisma.TransactionClient;
   resolvedWorkflow?: ApprovalWorkflowWithVersion;
 }
@@ -125,6 +175,7 @@ export interface ResubmitWorkflowInput {
   instanceId: string;
   requesterId: string;
   comment?: string | null;
+  requestSnapshot?: Prisma.InputJsonValue;
   tx?: Prisma.TransactionClient;
 }
 
@@ -141,6 +192,7 @@ export interface ApproverEligibilityResult {
   reason?: string;
   matchedBy?: "USER" | "ROLE";
   matchedRoleId?: string;
+  matchedRoleIds?: string[];
 }
 
 export interface EvaluateEligibilityParams {
@@ -155,4 +207,26 @@ export interface EvaluateEligibilityParams {
 export interface WorkflowValidationResult {
   valid: boolean;
   errors: string[];
+}
+
+export interface InitiatorEligibilityResult {
+  eligible: boolean;
+  reason?: string;
+  matchedRoleId?: string | null;
+  matchedRoleIds?: string[];
+}
+
+export interface ResolvedCategoryAvailability {
+  category: TransportationRequestCategory;
+  label: string;
+  workflowId: string;
+  workflowName: string;
+  versionId: string;
+  versionNumber: number;
+  ownershipType: WorkflowOwnershipType;
+  isFallbackToNormal: boolean;
+  isFallbackToSystemDefault: boolean;
+  eligible: boolean;
+  matchedRoleId: string | null;
+  reason?: string;
 }

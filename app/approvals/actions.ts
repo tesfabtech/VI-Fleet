@@ -4,7 +4,14 @@ import { revalidatePath } from "next/cache";
 import type { ApprovalDecisionType } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { recordApprovalDecision, skipOptionalStage } from "@/lib/workflow";
+import {
+  notifyApprovalCompletedAndTransportHandover,
+  notifyChangesRequested,
+  notifyStageEntered,
+  notifyWorkflowRejected,
+  recordApprovalDecision,
+  skipOptionalStage,
+} from "@/lib/workflow";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
 
 export type ApproverActionState = {
@@ -87,16 +94,45 @@ export async function processWorkflowDecisionAction(
         where: { id: instanceId },
       });
 
-      // 3. Synchronize TransportationRequest status atomically if applicable
+      // 3. Synchronize TransportationRequest status & idempotent targeted notifications atomically
+      let entityRequestId: string | null = null;
       if (instance.entityType === "TRANSPORTATION_REQUEST") {
         const req = await tx.transportationRequest.findUniqueOrThrow({
           where: { id: instance.entityId },
           include: { department: { select: { name: true } } },
         });
+        entityRequestId = req.id;
 
         const now = new Date();
+        const cycleNumber = decisionResult.stageInstance.cycleNumber;
+        const stageName = decisionResult.stage.name;
 
-        if (decisionResult.outcome === "WORKFLOW_APPROVED") {
+        if (
+          decisionResult.outcome === "STAGE_ADVANCED" &&
+          decisionResult.nextStageInstance
+        ) {
+          const nextStage = await tx.approvalWorkflowStage.findUnique({
+            where: { id: decisionResult.nextStageInstance.stageId },
+            select: { id: true, name: true, stageOrder: true },
+          });
+          if (nextStage) {
+            await notifyStageEntered({
+              tx,
+              organizationId,
+              instanceId,
+              stageInstanceId: decisionResult.nextStageInstance.id,
+              stageId: nextStage.id,
+              stageName: nextStage.name,
+              stageOrder: nextStage.stageOrder,
+              cycleNumber: decisionResult.nextStageInstance.cycleNumber,
+              requesterId: req.requestedById,
+              departmentId: req.departmentId,
+              requestPurpose: req.purpose,
+              requestEntityId: req.id,
+              isResubmission: false,
+            });
+          }
+        } else if (decisionResult.outcome === "WORKFLOW_APPROVED") {
           await tx.transportationRequest.update({
             where: { id: req.id },
             data: {
@@ -110,22 +146,22 @@ export async function processWorkflowDecisionAction(
           const currentMeta = decodeSpecialRequirements(
             req.specialRequirements,
           );
-          await tx.alert.create({
-            data: {
-              organizationId,
-              alertType: "REQUEST_APPROVED_FOR_DISPATCH",
-              severity: currentMeta.priority === "URGENT" ? "WARNING" : "INFO",
-              title: `${
-                currentMeta.priority === "URGENT" ? "[URGENT] " : ""
-              }Approved for Dispatch: ${req.purpose}`.slice(0, 200),
-              message: `${actorName} completed final workflow approval for ${
-                req.department.name
-              } request (${req.origin} → ${req.destination}, ${
-                req.passengerCount
-              } pax).${comment ? ` Approver note: ${comment}` : ""}`,
-              status: "OPEN",
-              occurredAt: now,
-            },
+          await notifyApprovalCompletedAndTransportHandover({
+            tx,
+            organizationId,
+            instanceId,
+            cycleNumber,
+            actorName,
+            requesterId: req.requestedById,
+            departmentId: req.departmentId,
+            departmentName: req.department.name,
+            requestPurpose: req.purpose,
+            origin: req.origin,
+            destination: req.destination,
+            passengerCount: req.passengerCount,
+            isUrgent: currentMeta.priority === "URGENT",
+            requestEntityId: req.id,
+            comment: comment || null,
           });
         } else if (decisionResult.outcome === "REJECTED") {
           await tx.transportationRequest.update({
@@ -138,16 +174,19 @@ export async function processWorkflowDecisionAction(
             },
           });
 
-          await tx.alert.create({
-            data: {
-              organizationId,
-              alertType: "TRANSPORTATION_REQUEST_SUBMITTED",
-              severity: "WARNING",
-              title: `Request Rejected: ${req.purpose}`.slice(0, 200),
-              message: `${actorName} rejected ${req.department.name} request (${req.origin} → ${req.destination}). Reason: ${comment}`,
-              status: "OPEN",
-              occurredAt: now,
-            },
+          await notifyWorkflowRejected({
+            tx,
+            organizationId,
+            instanceId,
+            stageInstanceId: decisionResult.stageInstance.id,
+            stageName,
+            cycleNumber,
+            actorId: user.id,
+            actorName,
+            requesterId: req.requestedById,
+            requestPurpose: req.purpose,
+            requestEntityId: req.id,
+            reason: comment,
           });
         } else if (decisionResult.outcome === "CHANGES_REQUESTED") {
           await tx.transportationRequest.update({
@@ -157,21 +196,24 @@ export async function processWorkflowDecisionAction(
             },
           });
 
-          await tx.alert.create({
-            data: {
-              organizationId,
-              alertType: "TRANSPORTATION_REQUEST_SUBMITTED",
-              severity: "WARNING",
-              title: `Changes Requested: ${req.purpose}`.slice(0, 200),
-              message: `${actorName} requested changes on ${req.department.name} request (${req.origin} → ${req.destination}). Notes: ${comment}`,
-              status: "OPEN",
-              occurredAt: now,
-            },
+          await notifyChangesRequested({
+            tx,
+            organizationId,
+            instanceId,
+            stageInstanceId: decisionResult.stageInstance.id,
+            stageName,
+            cycleNumber,
+            actorId: user.id,
+            actorName,
+            requesterId: req.requestedById,
+            requestPurpose: req.purpose,
+            requestEntityId: req.id,
+            comment,
           });
         }
       }
 
-      return decisionResult;
+      return { decisionResult, entityRequestId };
     });
 
     try {
@@ -179,10 +221,15 @@ export async function processWorkflowDecisionAction(
       revalidatePath(`/approvals/${instanceId}`);
       revalidatePath("/department");
       revalidatePath("/department/requests");
+      if (outcome.entityRequestId) {
+        revalidatePath(`/department/requests/${outcome.entityRequestId}`);
+        revalidatePath(`/organization/requests/${outcome.entityRequestId}`);
+      }
       revalidatePath("/organization");
       revalidatePath("/organization/requests");
       revalidatePath("/transport");
-    } catch {}
+      revalidatePath("/transport/trips");
+    } catch { }
 
     const messages: Record<string, string> = {
       WORKFLOW_APPROVED:
@@ -198,13 +245,17 @@ export async function processWorkflowDecisionAction(
 
     return {
       ok: true,
-      message: messages[outcome.outcome] ?? "Decision recorded successfully.",
+      message:
+        messages[outcome.decisionResult.outcome] ??
+        "Decision recorded successfully.",
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("processWorkflowDecisionAction failed:", err);
     return {
       error:
-        err?.message || "Failed to record approval decision. Please try again.",
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to record approval decision. Please try again.",
     };
   }
 }
@@ -268,15 +319,39 @@ export async function skipWorkflowStageAction(
         where: { id: instanceId },
       });
 
+      let entityRequestId: string | null = null;
       if (instance.entityType === "TRANSPORTATION_REQUEST") {
         const req = await tx.transportationRequest.findUniqueOrThrow({
           where: { id: instance.entityId },
           include: { department: { select: { name: true } } },
         });
+        entityRequestId = req.id;
 
         const now = new Date();
 
-        if (skipResult.outcome === "WORKFLOW_APPROVED") {
+        if (skipResult.outcome === "STAGE_ADVANCED" && skipResult.nextStageInstance) {
+          const nextStage = await tx.approvalWorkflowStage.findUnique({
+            where: { id: skipResult.nextStageInstance.stageId },
+            select: { id: true, name: true, stageOrder: true },
+          });
+          if (nextStage) {
+            await notifyStageEntered({
+              tx,
+              organizationId,
+              instanceId,
+              stageInstanceId: skipResult.nextStageInstance.id,
+              stageId: nextStage.id,
+              stageName: nextStage.name,
+              stageOrder: nextStage.stageOrder,
+              cycleNumber: skipResult.nextStageInstance.cycleNumber,
+              requesterId: req.requestedById,
+              departmentId: req.departmentId,
+              requestPurpose: req.purpose,
+              requestEntityId: req.id,
+              isResubmission: false,
+            });
+          }
+        } else if (skipResult.outcome === "WORKFLOW_APPROVED") {
           await tx.transportationRequest.update({
             where: { id: req.id },
             data: {
@@ -290,23 +365,27 @@ export async function skipWorkflowStageAction(
           const currentMeta = decodeSpecialRequirements(
             req.specialRequirements,
           );
-          await tx.alert.create({
-            data: {
-              organizationId,
-              alertType: "REQUEST_APPROVED_FOR_DISPATCH",
-              severity: currentMeta.priority === "URGENT" ? "WARNING" : "INFO",
-              title: `${
-                currentMeta.priority === "URGENT" ? "[URGENT] " : ""
-              }Approved for Dispatch: ${req.purpose}`.slice(0, 200),
-              message: `${actorName} skipped optional stage, completing approval for ${req.department.name} request (${req.origin} → ${req.destination}, ${req.passengerCount} pax).`,
-              status: "OPEN",
-              occurredAt: now,
-            },
+          await notifyApprovalCompletedAndTransportHandover({
+            tx,
+            organizationId,
+            instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            actorName,
+            requesterId: req.requestedById,
+            departmentId: req.departmentId,
+            departmentName: req.department.name,
+            requestPurpose: req.purpose,
+            origin: req.origin,
+            destination: req.destination,
+            passengerCount: req.passengerCount,
+            isUrgent: currentMeta.priority === "URGENT",
+            requestEntityId: req.id,
+            comment: `Optional stage skipped: ${reason}`,
           });
         }
       }
 
-      return skipResult;
+      return { skipResult, entityRequestId };
     });
 
     try {
@@ -314,22 +393,30 @@ export async function skipWorkflowStageAction(
       revalidatePath(`/approvals/${instanceId}`);
       revalidatePath("/department");
       revalidatePath("/department/requests");
+      if (outcome.entityRequestId) {
+        revalidatePath(`/department/requests/${outcome.entityRequestId}`);
+        revalidatePath(`/organization/requests/${outcome.entityRequestId}`);
+      }
       revalidatePath("/organization");
       revalidatePath("/organization/requests");
       revalidatePath("/transport");
-    } catch {}
+      revalidatePath("/transport/trips");
+    } catch { }
 
     return {
       ok: true,
       message:
-        outcome.outcome === "WORKFLOW_APPROVED"
+        outcome.skipResult.outcome === "WORKFLOW_APPROVED"
           ? "Optional stage skipped: Approval workflow completed and request approved!"
           : "Optional stage skipped: Workflow advanced to next stage.",
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error("skipWorkflowStageAction failed:", err);
     return {
-      error: err?.message || "Failed to skip optional stage. Please try again.",
+      error:
+        err instanceof Error && err.message
+          ? err.message
+          : "Failed to skip optional stage. Please try again.",
     };
   }
 }

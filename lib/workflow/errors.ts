@@ -82,3 +82,38 @@ export class UnauthorizedWorkflowActionError extends WorkflowError {
     this.name = "UnauthorizedWorkflowActionError";
   }
 }
+
+export class WorkflowProtectedError extends WorkflowError {
+  constructor(
+    message = "The protected VI-Fleet system default workflow cannot be modified, deactivated, or deleted.",
+  ) {
+    super(message, "WORKFLOW_PROTECTED", 403);
+    this.name = "WorkflowProtectedError";
+  }
+}
+
+export class WorkflowDependencyBlockedError extends WorkflowError {
+  readonly blockers: string[];
+
+  constructor(message: string, blockers: string[] = []) {
+    super(message, "WORKFLOW_DEPENDENCY_BLOCKED", 409);
+    this.name = "WorkflowDependencyBlockedError";
+    this.blockers = blockers;
+  }
+}
+
+export class WorkflowConflictError extends WorkflowError {
+  constructor(message: string) {
+    super(message, "WORKFLOW_CONFLICT", 409);
+    this.name = "WorkflowConflictError";
+  }
+}
+
+export class InitiatorNotEligibleError extends WorkflowError {
+  constructor(
+    message = "You are not authorized to initiate transportation requests under this category workflow.",
+  ) {
+    super(message, "INITIATOR_NOT_ELIGIBLE", 403);
+    this.name = "InitiatorNotEligibleError";
+  }
+}

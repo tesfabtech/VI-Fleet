@@ -144,7 +144,17 @@ async function cleanupTestOrg(organizationId: string) {
   await prisma.approvalDecision.deleteMany({ where: { organizationId } });
   await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId } });
   await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId } });
-  await prisma.approvalStageApprover.deleteMany({ where: { organizationId } });
+  await prisma.approvalStageApprover.deleteMany({
+    where: {
+      organizationId,
+      stage: {
+        version: {
+          status: "DRAFT",
+          workflow: { ownershipType: "ORGANIZATION" },
+        },
+      },
+    },
+  });
   await prisma.transportationRequest.deleteMany({ where: { organizationId } });
   await prisma.departmentUserApplication.deleteMany({ where: { organizationId } });
   await prisma.departmentRegistrationLink.deleteMany({ where: { organizationId } });
@@ -323,7 +333,7 @@ test("A1. User soft delete blocks authentication & RBAC, revokes invitations/tok
             email: targetEmail,
             roleId: customRoleA.id,
           },
-          { actorContext: adminCtx, sendEmail: async () => {} },
+          { actorContext: adminCtx, sendEmail: async () => { } },
         ),
     );
 
@@ -599,7 +609,7 @@ test("A3. User protection guards (System Admin, Self, Last Org Admin) and hard-d
       {
         actorContext: soloAdminCtx,
         appUrlBuilder: (p) => `https://example.test${p}`,
-        sendEmail: async () => {},
+        sendEmail: async () => { },
       },
     );
     assert.ok(reinvite.userId !== helperUser.id);

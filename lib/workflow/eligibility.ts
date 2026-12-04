@@ -1,26 +1,101 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   isPlatformOnlyPermission,
+  PERMISSIONS,
   resolveAuthorizationContextForUser,
 } from "@/lib/rbac";
 import type {
   ApproverEligibilityResult,
   EvaluateEligibilityParams,
+  InitiatorEligibilityResult,
 } from "./types";
 
 /**
- * Server-side evaluation of approver eligibility for an approval stage.
+ * Exact bipartite matching: determines whether each required role ID in `requiredRoleIds`
+ * can be represented by a distinct approver from `approverRoleSets` (one person = one approval).
+ */
+export function canCoverAllRolesWithDistinctApprovers(
+  requiredRoleIds: string[],
+  approverEligibleRoleSets: Array<{ userId: string; roleIds: string[] }>,
+): { complete: boolean; coveredRoleIds: string[]; uncoveredRoleIds: string[]; matchedAssignments: Map<string, string> } {
+  const uniqueRequired = Array.from(new Set(requiredRoleIds));
+  const matchedAssignments = new Map<string, string>(); // roleId -> userId
+  const usedUsers = new Set<string>();
+
+  function backtrack(roleIndex: number): boolean {
+    if (roleIndex >= uniqueRequired.length) {
+      return true;
+    }
+    const roleId = uniqueRequired[roleIndex];
+    for (const candidate of approverEligibleRoleSets) {
+      if (usedUsers.has(candidate.userId)) continue;
+      if (!candidate.roleIds.includes(roleId)) continue;
+
+      usedUsers.add(candidate.userId);
+      matchedAssignments.set(roleId, candidate.userId);
+      if (backtrack(roleIndex + 1)) {
+        return true;
+      }
+      matchedAssignments.delete(roleId);
+      usedUsers.delete(roleId);
+    }
+    return false;
+  }
+
+  const complete = uniqueRequired.length > 0 && backtrack(0);
+
+  if (complete) {
+    return {
+      complete: true,
+      coveredRoleIds: uniqueRequired,
+      uncoveredRoleIds: [],
+      matchedAssignments,
+    };
+  }
+
+  // Compute greedy maximal partial coverage for informative UI/status feedback
+  const greedyMatched = new Map<string, string>();
+  const greedyUsedUsers = new Set<string>();
+  const sortedRoles = [...uniqueRequired].sort((a, b) => {
+    const countA = approverEligibleRoleSets.filter((c) => c.roleIds.includes(a)).length;
+    const countB = approverEligibleRoleSets.filter((c) => c.roleIds.includes(b)).length;
+    return countA - countB;
+  });
+  for (const roleId of sortedRoles) {
+    const cand = approverEligibleRoleSets.find(
+      (c) => !greedyUsedUsers.has(c.userId) && c.roleIds.includes(roleId),
+    );
+    if (cand) {
+      greedyUsedUsers.add(cand.userId);
+      greedyMatched.set(roleId, cand.userId);
+    }
+  }
+
+  const coveredRoleIds = Array.from(greedyMatched.keys());
+  const uncoveredRoleIds = uniqueRequired.filter((r) => !greedyMatched.has(r));
+
+  return {
+    complete: false,
+    coveredRoleIds,
+    uncoveredRoleIds,
+    matchedAssignments: greedyMatched,
+  };
+}
+
+/**
+ * Server-side evaluation of role-based approver eligibility for an approval stage.
  *
  * Enforces:
- * 1. Self-approval prevention: Requesters cannot approve their own requests by default.
+ * 1. Self-approval prevention: Requesters cannot approve their own requests.
  * 2. Organization tenant boundary: Approvers must belong to the workflow organization.
  * 3. User status: Approvers must be ACTIVE and not soft-deleted.
  * 4. System Administrator separation: Platform admins cannot act as organization approvers.
  * 5. Stage required permission: Evaluated using centralized RBAC AuthorizationContext.
- * 6. Direct user approver: User must be configured on stage and hold an active role assignment.
- * 7. Role approver: User must have an active assignment for the configured role within scope.
+ * 6. Role-based only: Direct individual-user approvers are disabled; user must hold an ACTIVE
+ *    role assignment for one of the stage's configured active roles within scope.
  *    - Organization-scoped role assignments qualify organization-wide.
  *    - Department-scoped role assignments qualify ONLY if the instance matches that department.
  */
@@ -57,13 +132,19 @@ export async function evaluateApproverEligibility(
       status: true,
       organizationId: true,
       departmentId: true,
+      organization: {
+        select: {
+          status: true,
+          deletedAt: true,
+        },
+      },
     },
   });
 
-  if (!user) {
+  if (!user || !user.organization || user.organization.deletedAt !== null || user.organization.status !== "ACTIVE") {
     return {
       eligible: false,
-      reason: "User not found or does not belong to this organization.",
+      reason: "User not found or does not belong to an active organization.",
     };
   }
 
@@ -82,11 +163,12 @@ export async function evaluateApproverEligibility(
     };
   }
 
-  // 3. Fetch Stage and its configured approvers
+  // 3. Fetch active Stage and its configured ROLE approvers
   const stage = await tx.approvalWorkflowStage.findFirst({
     where: {
       id: stageId,
       organizationId,
+      deletedAt: null,
     },
     include: {
       approvers: {
@@ -96,13 +178,6 @@ export async function evaluateApproverEligibility(
               id: true,
               name: true,
               slug: true,
-              status: true,
-              deletedAt: true,
-            },
-          },
-          user: {
-            select: {
-              id: true,
               status: true,
               deletedAt: true,
             },
@@ -152,39 +227,7 @@ export async function evaluateApproverEligibility(
     }
   }
 
-  // 6. Check Direct User Match
-  const directUserApprover = stage.approvers.find(
-    (a) => a.approverType === "USER" && a.userId === userId,
-  );
-
-  if (directUserApprover) {
-    // Verify user has at least one active, valid role assignment in the organization
-    const activeAssignmentCount = await tx.userRoleAssignment.count({
-      where: {
-        organizationId,
-        userId,
-        status: "ACTIVE",
-        role: {
-          status: "ACTIVE",
-          deletedAt: null,
-        },
-      },
-    });
-
-    if (activeAssignmentCount === 0) {
-      return {
-        eligible: false,
-        reason: "Direct approver user has no active role assignments in this organization.",
-      };
-    }
-
-    return {
-      eligible: true,
-      matchedBy: "USER",
-    };
-  }
-
-  // 7. Check Role Match
+  // 6. Role-based only check (direct USER approvers are disabled under Issue #58)
   const roleApprovers = stage.approvers.filter(
     (a) =>
       a.approverType === "ROLE" &&
@@ -194,76 +237,89 @@ export async function evaluateApproverEligibility(
       a.role.deletedAt === null,
   );
 
-  if (roleApprovers.length > 0) {
-    const roleIds = roleApprovers.map((a) => a.roleId!);
+  if (roleApprovers.length === 0) {
+    return {
+      eligible: false,
+      reason: "No active approval roles are configured on this stage.",
+    };
+  }
 
-    // Query active user role assignments for the matching roles
-    const userAssignments = await tx.userRoleAssignment.findMany({
-      where: {
-        organizationId,
-        userId,
-        roleId: { in: roleIds },
+  const roleIds = roleApprovers.map((a) => a.roleId!);
+
+  const userAssignments = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      userId,
+      roleId: { in: roleIds },
+      status: "ACTIVE",
+      role: {
         status: "ACTIVE",
-        role: {
-          status: "ACTIVE",
-          deletedAt: null,
+        deletedAt: null,
+      },
+    },
+    include: {
+      department: {
+        select: {
+          id: true,
+          status: true,
+          deletedAt: true,
         },
       },
-      include: {
-        department: {
-          select: {
-            id: true,
-            status: true,
-            deletedAt: true,
-          },
-        },
-      },
-    });
+    },
+  });
 
-    for (const assignment of userAssignments) {
-      // Organization-scoped assignment: covers all departments
-      if (assignment.departmentId === null) {
-        return {
-          eligible: true,
-          matchedBy: "ROLE",
-          matchedRoleId: assignment.roleId,
-        };
+  const matchedRoleIds: string[] = [];
+
+  for (const assignment of userAssignments) {
+    if (assignment.departmentId === null) {
+      if (!matchedRoleIds.includes(assignment.roleId)) {
+        matchedRoleIds.push(assignment.roleId);
       }
+      continue;
+    }
 
-      // Department-scoped assignment: requires department to be active and match instance department
-      if (
-        assignment.department &&
-        assignment.department.status === "ACTIVE" &&
-        assignment.department.deletedAt === null &&
-        departmentId &&
-        assignment.departmentId === departmentId
-      ) {
-        return {
-          eligible: true,
-          matchedBy: "ROLE",
-          matchedRoleId: assignment.roleId,
-        };
+    if (
+      assignment.department &&
+      assignment.department.status === "ACTIVE" &&
+      assignment.department.deletedAt === null &&
+      departmentId &&
+      assignment.departmentId === departmentId
+    ) {
+      if (!matchedRoleIds.includes(assignment.roleId)) {
+        matchedRoleIds.push(assignment.roleId);
       }
     }
   }
 
+  if (matchedRoleIds.length > 0) {
+    return {
+      eligible: true,
+      matchedBy: "ROLE",
+      matchedRoleId: matchedRoleIds[0],
+      matchedRoleIds,
+    };
+  }
+
   return {
     eligible: false,
-    reason: "User is not an authorized approver for this stage in the required scope.",
+    reason: "User does not hold an active assigned approval role for this stage and scope.",
   };
 }
 
 /**
- * Resolves the complete set of distinct eligible approver user IDs for a stage instance.
- * Used by the ALL approval policy to determine which users must submit an APPROVE decision.
+ * Resolves the complete set of distinct eligible approver user IDs for a stage instance
+ * along with the assigned stage roles each user qualifies under.
  */
-export async function getEligibleApproverIdsForStage(params: {
+export async function getEligibleApproversWithRolesForStage(params: {
   organizationId: string;
   stageId: string;
   requesterId?: string;
   departmentId?: string | null;
-  tx?: EvaluateEligibilityParams["tx"];
-}): Promise<string[]> {
+  tx?: Prisma.TransactionClient;
+}): Promise<{
+  stageRoleIds: string[];
+  approvers: Array<{ userId: string; roleIds: string[] }>;
+}> {
   const {
     organizationId,
     stageId,
@@ -276,85 +332,91 @@ export async function getEligibleApproverIdsForStage(params: {
     where: {
       id: stageId,
       organizationId,
+      deletedAt: null,
     },
     include: {
-      approvers: true,
+      approvers: {
+        include: {
+          role: {
+            select: {
+              id: true,
+              status: true,
+              deletedAt: true,
+            },
+          },
+        },
+      },
     },
   });
 
   if (!stage) {
-    return [];
+    return { stageRoleIds: [], approvers: [] };
   }
+
+  const stageRoleIds = Array.from(
+    new Set(
+      stage.approvers
+        .filter(
+          (a) =>
+            a.approverType === "ROLE" &&
+            a.roleId !== null &&
+            a.role &&
+            a.role.status === "ACTIVE" &&
+            a.role.deletedAt === null,
+        )
+        .map((a) => a.roleId!),
+    ),
+  );
+
+  if (stageRoleIds.length === 0) {
+    return { stageRoleIds: [], approvers: [] };
+  }
+
+  const roleAssignments = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      roleId: { in: stageRoleIds },
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: {
+      userId: true,
+      roleId: true,
+      departmentId: true,
+      department: {
+        select: {
+          status: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
 
   const candidateUserIds = new Set<string>();
-
-  // 1. Collect direct user approvers
-  for (const approver of stage.approvers) {
-    if (approver.approverType === "USER" && approver.userId) {
-      if (!requesterId || approver.userId !== requesterId) {
-        candidateUserIds.add(approver.userId);
-      }
+  for (const asgn of roleAssignments) {
+    if (requesterId && asgn.userId === requesterId) continue;
+    if (asgn.departmentId === null) {
+      candidateUserIds.add(asgn.userId);
+    } else if (
+      departmentId &&
+      asgn.departmentId === departmentId &&
+      asgn.department &&
+      asgn.department.status === "ACTIVE" &&
+      asgn.department.deletedAt === null
+    ) {
+      candidateUserIds.add(asgn.userId);
     }
   }
 
-  // 2. Collect users holding configured roles within scope
-  const roleApproverIds = stage.approvers
-    .filter((a) => a.approverType === "ROLE" && a.roleId !== null)
-    .map((a) => a.roleId!);
-
-  if (roleApproverIds.length > 0) {
-    const roleAssignments = await tx.userRoleAssignment.findMany({
-      where: {
-        organizationId,
-        roleId: { in: roleApproverIds },
-        status: "ACTIVE",
-        role: {
-          status: "ACTIVE",
-          deletedAt: null,
-        },
-        user: {
-          status: "ACTIVE",
-          deletedAt: null,
-          role: { not: "SYSTEM_ADMINISTRATOR" },
-        },
-      },
-      select: {
-        userId: true,
-        departmentId: true,
-        department: {
-          select: {
-            status: true,
-            deletedAt: true,
-          },
-        },
-      },
-    });
-
-    for (const asgn of roleAssignments) {
-      if (requesterId && asgn.userId === requesterId) {
-        continue;
-      }
-
-      // Organization-wide assignment
-      if (asgn.departmentId === null) {
-        candidateUserIds.add(asgn.userId);
-      } else if (
-        departmentId &&
-        asgn.departmentId === departmentId &&
-        asgn.department &&
-        asgn.department.status === "ACTIVE" &&
-        asgn.department.deletedAt === null
-      ) {
-        // Department-scoped assignment matching the instance department
-        candidateUserIds.add(asgn.userId);
-      }
-    }
-  }
-
-  // 3. Verify each candidate through the comprehensive eligibility evaluator
-  // (which also evaluates stage.requiredPermissionCode against RBAC)
-  const verifiedUserIds: string[] = [];
-
+  const verified: Array<{ userId: string; roleIds: string[] }> = [];
   for (const candidateId of candidateUserIds) {
     const check = await evaluateApproverEligibility({
       organizationId,
@@ -364,11 +426,356 @@ export async function getEligibleApproverIdsForStage(params: {
       departmentId,
       tx,
     });
-
-    if (check.eligible) {
-      verifiedUserIds.push(candidateId);
+    if (check.eligible && check.matchedRoleIds && check.matchedRoleIds.length > 0) {
+      verified.push({
+        userId: candidateId,
+        roleIds: check.matchedRoleIds,
+      });
     }
   }
 
-  return verifiedUserIds;
+  return { stageRoleIds, approvers: verified };
+}
+
+/**
+ * Resolves the complete set of distinct eligible approver user IDs for a stage.
+ */
+export async function getEligibleApproverIdsForStage(params: {
+  organizationId: string;
+  stageId: string;
+  requesterId?: string;
+  departmentId?: string | null;
+  tx?: EvaluateEligibilityParams["tx"];
+}): Promise<string[]> {
+  const { approvers } = await getEligibleApproversWithRolesForStage(params);
+  return approvers.map((a) => a.userId);
+}
+
+/**
+ * Evaluates whether a user is authorized to initiate a request under a workflow version.
+ */
+export async function evaluateInitiatorEligibility(params: {
+  organizationId: string;
+  userId: string;
+  departmentId: string;
+  restrictToInitiatingRoles: boolean;
+  initiatingRoleIds: string[];
+  tx?: Prisma.TransactionClient;
+}): Promise<InitiatorEligibilityResult> {
+  const {
+    organizationId,
+    userId,
+    departmentId,
+    restrictToInitiatingRoles,
+    initiatingRoleIds,
+    tx = prisma,
+  } = params;
+
+  const authContext = await resolveAuthorizationContextForUser(userId, tx);
+  if (!authContext || authContext.isSystemAdministrator || authContext.organizationId !== organizationId) {
+    return {
+      eligible: false,
+      reason: "User is not an active member of this organization.",
+    };
+  }
+
+  const department = await tx.department.findFirst({
+    where: {
+      id: departmentId,
+      organizationId,
+      status: "ACTIVE",
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+
+  if (!department) {
+    return {
+      eligible: false,
+      reason: "Target department is inactive or does not belong to this organization.",
+    };
+  }
+
+  const hasCreatePerm = authContext.hasPermission(PERMISSIONS.REQUESTS_CREATE, {
+    organizationId,
+    departmentId,
+  });
+
+  if (!hasCreatePerm) {
+    return {
+      eligible: false,
+      reason: "User lacks permission to submit transportation requests for this department.",
+    };
+  }
+
+  if (!restrictToInitiatingRoles) {
+    const createAssignment = authContext.assignments.find(
+      (a) =>
+        a.permissions.has(PERMISSIONS.REQUESTS_CREATE) &&
+        (a.scope.type === "ORGANIZATION" ||
+          (a.scope.type === "DEPARTMENT" && a.scope.departmentId === departmentId)),
+    );
+    return {
+      eligible: true,
+      matchedRoleId: createAssignment?.roleId ?? null,
+      matchedRoleIds: createAssignment ? [createAssignment.roleId] : [],
+    };
+  }
+
+  if (initiatingRoleIds.length === 0) {
+    return {
+      eligible: false,
+      reason: "Workflow has no configured initiating roles.",
+    };
+  }
+
+  const allowedRoleSet = new Set(initiatingRoleIds);
+  const matchedAssignments = authContext.assignments.filter((a) => {
+    if (!allowedRoleSet.has(a.roleId)) return false;
+    if (a.scope.type === "ORGANIZATION") return true;
+    return a.scope.type === "DEPARTMENT" && a.scope.departmentId === departmentId;
+  });
+
+  if (matchedAssignments.length === 0) {
+    return {
+      eligible: false,
+      reason: "Your assigned roles are not authorized to initiate requests in this workflow category for this department.",
+    };
+  }
+
+  return {
+    eligible: true,
+    matchedRoleId: matchedAssignments[0].roleId,
+    matchedRoleIds: Array.from(new Set(matchedAssignments.map((a) => a.roleId))),
+  };
+}
+
+/**
+ * Publish-time check: verifies every configured stage role has at least 1 active eligible user
+ * in the organization, and for ALL stages with k roles, at least k distinct eligible users
+ * can cover the roles.
+ */
+export async function validateStageRoleUsersForPublish(params: {
+  organizationId: string;
+  stageName: string;
+  roleIds: string[];
+  approvalPolicy: "ANY_ONE" | "ALL";
+  requiredPermissionCode: string | null;
+  tx: Prisma.TransactionClient;
+}): Promise<string[]> {
+  const {
+    organizationId,
+    stageName,
+    roleIds,
+    approvalPolicy,
+    requiredPermissionCode,
+    tx,
+  } = params;
+
+  const errors: string[] = [];
+  const uniqueRoleIds = Array.from(new Set(roleIds));
+
+  const roles = await tx.organizationRole.findMany({
+    where: {
+      organizationId,
+      id: { in: uniqueRoleIds },
+    },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+      deletedAt: true,
+      scopeAllowed: true,
+    },
+  });
+  const roleMap = new Map(roles.map((r) => [r.id, r]));
+
+  const assignments = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      roleId: { in: uniqueRoleIds },
+      status: "ACTIVE",
+      role: { status: "ACTIVE", deletedAt: null },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: {
+      userId: true,
+      roleId: true,
+      departmentId: true,
+      department: {
+        select: { status: true, deletedAt: true },
+      },
+    },
+  });
+
+  // Cache user permission checks if requiredPermissionCode is configured
+  const userPermMap = new Map<string, Map<string, boolean>>(); // userId -> (scopeKey -> ok)
+
+  async function userHasRequiredPermission(
+    userId: string,
+    departmentId: string | null,
+  ): Promise<boolean> {
+    if (!requiredPermissionCode) return true;
+    let scopeMap = userPermMap.get(userId);
+    if (!scopeMap) {
+      scopeMap = new Map();
+      userPermMap.set(userId, scopeMap);
+    }
+    const key = departmentId ?? "__ORG__";
+    if (scopeMap.has(key)) return scopeMap.get(key)!;
+
+    const ctx = await resolveAuthorizationContextForUser(userId, tx);
+    const allowed = Boolean(
+      ctx &&
+        ctx.hasPermission(requiredPermissionCode, {
+          organizationId,
+          departmentId,
+        }),
+    );
+    scopeMap.set(key, allowed);
+    return allowed;
+  }
+
+  const perRoleEligibleUsers = new Map<string, Set<string>>();
+  const userEligibleRoles = new Map<string, Set<string>>();
+
+  for (const roleId of uniqueRoleIds) {
+    perRoleEligibleUsers.set(roleId, new Set());
+  }
+
+  for (const asgn of assignments) {
+    if (asgn.departmentId !== null) {
+      if (!asgn.department || asgn.department.status !== "ACTIVE" || asgn.department.deletedAt !== null) {
+        continue;
+      }
+    }
+    const permOk = await userHasRequiredPermission(asgn.userId, asgn.departmentId);
+    if (!permOk) continue;
+
+    perRoleEligibleUsers.get(asgn.roleId)?.add(asgn.userId);
+    let rSet = userEligibleRoles.get(asgn.userId);
+    if (!rSet) {
+      rSet = new Set();
+      userEligibleRoles.set(asgn.userId, rSet);
+    }
+    rSet.add(asgn.roleId);
+  }
+
+  for (const roleId of uniqueRoleIds) {
+    const role = roleMap.get(roleId);
+    const roleLabel = role?.name ?? roleId;
+    if (!role || role.status !== "ACTIVE" || role.deletedAt !== null) {
+      errors.push(`Stage "${stageName}" references an inactive, deleted, or missing role (${roleLabel}).`);
+      continue;
+    }
+    const eligibleCount = perRoleEligibleUsers.get(roleId)?.size ?? 0;
+    if (eligibleCount === 0) {
+      errors.push(
+        `Stage "${stageName}" assigns role "${roleLabel}", which currently has no active eligible users${requiredPermissionCode ? ` holding "${requiredPermissionCode}"` : ""}.`,
+      );
+    }
+  }
+
+  if (errors.length === 0 && approvalPolicy === "ALL" && uniqueRoleIds.length > 1) {
+    const candidates = Array.from(userEligibleRoles.entries()).map(
+      ([userId, rSet]) => ({
+        userId,
+        roleIds: Array.from(rSet),
+      }),
+    );
+    const coverage = canCoverAllRolesWithDistinctApprovers(uniqueRoleIds, candidates);
+    if (!coverage.complete) {
+      errors.push(
+        `Stage "${stageName}" uses the ALL policy across ${uniqueRoleIds.length} roles, which requires ${uniqueRoleIds.length} distinct eligible users (one person holding multiple roles counts as one approval).`,
+      );
+    }
+  }
+
+  return errors;
+}
+
+/**
+ * Publish-time check: verifies every configured initiating role is active and has
+ * at least 1 active eligible user who can submit transportation requests.
+ */
+export async function validateInitiatingRoleUsersForPublish(params: {
+  organizationId: string;
+  roleIds: string[];
+  tx: Prisma.TransactionClient;
+}): Promise<string[]> {
+  const { organizationId, roleIds, tx } = params;
+  const errors: string[] = [];
+  const uniqueRoleIds = Array.from(new Set(roleIds));
+
+  const roles = await tx.organizationRole.findMany({
+    where: { organizationId, id: { in: uniqueRoleIds } },
+    select: { id: true, name: true, status: true, deletedAt: true },
+  });
+  const roleMap = new Map(roles.map((r) => [r.id, r]));
+
+  const assignments = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      roleId: { in: uniqueRoleIds },
+      status: "ACTIVE",
+      role: { status: "ACTIVE", deletedAt: null },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: {
+      userId: true,
+      roleId: true,
+      departmentId: true,
+      department: { select: { status: true, deletedAt: true } },
+    },
+  });
+
+  const eligibleUsersByRole = new Map<string, Set<string>>();
+  for (const roleId of uniqueRoleIds) eligibleUsersByRole.set(roleId, new Set());
+
+  for (const asgn of assignments) {
+    if (asgn.departmentId !== null) {
+      if (!asgn.department || asgn.department.status !== "ACTIVE" || asgn.department.deletedAt !== null) {
+        continue;
+      }
+    }
+    const ctx = await resolveAuthorizationContextForUser(asgn.userId, tx);
+    if (!ctx) continue;
+
+    // For org-wide assignments, check org-wide or any active department; for dept-scoped, check that department
+    const canSubmit =
+      asgn.departmentId !== null
+        ? ctx.hasPermission(PERMISSIONS.REQUESTS_CREATE, {
+            organizationId,
+            departmentId: asgn.departmentId,
+          })
+        : ctx.hasPermission(PERMISSIONS.REQUESTS_CREATE);
+
+    if (canSubmit) {
+      eligibleUsersByRole.get(asgn.roleId)?.add(asgn.userId);
+    }
+  }
+
+  for (const roleId of uniqueRoleIds) {
+    const role = roleMap.get(roleId);
+    const label = role?.name ?? roleId;
+    if (!role || role.status !== "ACTIVE" || role.deletedAt !== null) {
+      errors.push(`Initiating role "${label}" is inactive, deleted, or missing.`);
+      continue;
+    }
+    if ((eligibleUsersByRole.get(roleId)?.size ?? 0) === 0) {
+      errors.push(
+        `Initiating role "${label}" has no active eligible users with permission to submit transportation requests (${PERMISSIONS.REQUESTS_CREATE}).`,
+      );
+    }
+  }
+
+  return errors;
 }

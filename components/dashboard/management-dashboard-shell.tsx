@@ -21,6 +21,17 @@ type ManagementDashboardShellProps = {
 
 type ThemeMode = "light" | "dark" | "system";
 
+type NotificationItem = {
+  id: string;
+  alertType: string;
+  severity: string;
+  title: string;
+  message: string;
+  actionUrl: string | null;
+  readAt: string | null;
+  occurredAt: string;
+};
+
 function syncThemeOnDocument() {
   if (typeof window === "undefined") return;
   const savedTheme = localStorage.getItem("vi-fleet-theme") || "light";
@@ -51,6 +62,60 @@ export default function ManagementDashboardShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = useCallback(async () => {
+    try {
+      const res = await fetch("/api/v1/notifications", { cache: "no-store" });
+      if (!res.ok) return;
+      const payload = (await res.json()) as {
+        unreadCount?: number;
+        notifications?: NotificationItem[];
+      };
+      if (typeof payload.unreadCount === "number") {
+        setUnreadCount(payload.unreadCount);
+      }
+      if (Array.isArray(payload.notifications)) {
+        setNotifications(payload.notifications);
+      }
+    } catch {
+      // Non-fatal in shell
+    }
+  }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadNotifications();
+    });
+  }, [pathname, loadNotifications]);
+
+  const markNotificationRead = useCallback(async (notificationId?: string) => {
+    try {
+      const res = await fetch("/api/v1/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          notificationId ? { notificationId } : { markAll: true },
+        ),
+      });
+      if (!res.ok) return;
+      const nowIso = new Date().toISOString();
+      if (notificationId) {
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === notificationId ? { ...n, readAt: n.readAt ?? nowIso } : n)),
+        );
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } else {
+        setNotifications((prev) =>
+          prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })),
+        );
+        setUnreadCount(0);
+      }
+    } catch {
+      // Ignore transient network errors
+    }
+  }, []);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
   const notificationRef = useRef<HTMLDivElement>(null);
@@ -150,9 +215,11 @@ export default function ManagementDashboardShell({
 
   // Close mobile drawer and dropdowns on route changes
   useEffect(() => {
-    setMobileOpen(false);
-    setMenuOpen(false);
-    setNotificationOpen(false);
+    queueMicrotask(() => {
+      setMobileOpen(false);
+      setMenuOpen(false);
+      setNotificationOpen(false);
+    });
   }, [pathname]);
 
   function changeTheme(next: ThemeMode) {
@@ -234,7 +301,11 @@ export default function ManagementDashboardShell({
                 <button
                   type="button"
                   onClick={() => {
-                    setNotificationOpen((prev) => !prev);
+                    setNotificationOpen((prev) => {
+                      const next = !prev;
+                      if (next) void loadNotifications();
+                      return next;
+                    });
                     setMenuOpen(false);
                   }}
                   aria-expanded={notificationOpen}
@@ -255,43 +326,103 @@ export default function ManagementDashboardShell({
                     <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
                     <path d="M13.73 21a2 2 0 01-3.46 0" />
                   </svg>
+                  {unreadCount > 0 && (
+                    <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  )}
                 </button>
 
-                {/* Honest Notification Dropdown */}
+                {/* Real Notification Dropdown */}
                 {notificationOpen && (
                   <div
                     role="dialog"
                     aria-label="Notifications panel"
-                    className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl border border-slate-200 bg-white p-4 shadow-xl z-50 dark:border-slate-700 dark:bg-[#1f2937]"
+                    className="absolute right-0 mt-2 w-80 sm:w-96 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl border border-slate-200 bg-white p-4 shadow-xl z-50 dark:border-slate-700 dark:bg-[#1f2937]"
                   >
-                    <div className="border-b border-slate-100 pb-3 dark:border-slate-700">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-700">
                       <span className="text-sm font-bold text-slate-900 dark:text-white">
-                        Notifications
+                        Notifications {unreadCount > 0 ? `(${unreadCount} unread)` : ""}
                       </span>
-                    </div>
-                    <div className="py-7 text-center">
-                      <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                        <svg
-                          className="h-5 w-5"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.7"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          aria-hidden="true"
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => void markNotificationRead()}
+                          className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
                         >
-                          <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                          <path d="M13.73 21a2 2 0 01-3.46 0" />
-                        </svg>
-                      </div>
-                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                        No notifications available
-                      </p>
-                      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                        You are all caught up!
-                      </p>
+                          Mark all read
+                        </button>
+                      )}
                     </div>
+                    {notifications.length === 0 ? (
+                      <div className="py-7 text-center">
+                        <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                          No notifications available
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          You are all caught up!
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
+                        {notifications.map((n) => {
+                          const isUnread = !n.readAt;
+                          const content = (
+                            <div
+                              className={`rounded-xl border p-3 text-xs transition ${
+                                isUnread
+                                  ? "border-blue-200 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40"
+                                  : "border-slate-100 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-800/50"
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-bold text-slate-900 dark:text-slate-100">
+                                  {n.title}
+                                </span>
+                                {isUnread && (
+                                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-blue-600" />
+                                )}
+                              </div>
+                              <p className="mt-1 text-slate-600 dark:text-slate-300">
+                                {n.message}
+                              </p>
+                              <p className="mt-1 text-[10px] text-slate-400">
+                                {new Date(n.occurredAt).toLocaleString()}
+                              </p>
+                            </div>
+                          );
+
+                          if (n.actionUrl) {
+                            return (
+                              <Link
+                                key={n.id}
+                                href={n.actionUrl}
+                                onClick={() => {
+                                  if (isUnread) void markNotificationRead(n.id);
+                                  setNotificationOpen(false);
+                                }}
+                                className="block"
+                              >
+                                {content}
+                              </Link>
+                            );
+                          }
+
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                if (isUnread) void markNotificationRead(n.id);
+                              }}
+                              className="block w-full text-left"
+                            >
+                              {content}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

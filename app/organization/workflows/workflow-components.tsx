@@ -1,24 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   StageApprovalPolicy,
-  StageApproverType,
+  WorkflowOwnershipType,
   WorkflowStatus,
   WorkflowVersionStatus,
 } from "@prisma/client";
 import {
+  activateWorkflowAction,
   addStageAction,
   createDraftFromVersionAction,
+  deactivateWorkflowAction,
+  duplicateWorkflowAction,
+  hardDeleteStageAction,
+  hardDeleteWorkflowAction,
   moveStageAction,
   publishWorkflowAction,
   removeStageAction,
+  setInitiatingRolesAction,
+  softDeleteWorkflowAction,
   updateStageAction,
-  updateWorkflowMetadataAction,
+  updateWorkflowDescriptionAction,
 } from "./actions";
 
 // ============================================================
-// BADGE COMPONENTS
+// BADGES
 // ============================================================
 
 export function WorkflowStatusBadge({ status }: { status: WorkflowStatus }) {
@@ -30,11 +37,37 @@ export function WorkflowStatusBadge({ status }: { status: WorkflowStatus }) {
       </span>
     );
   }
-
+  if (status === "DRAFT") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-800">
+        <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
+        Draft
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
       <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
       Inactive
+    </span>
+  );
+}
+
+export function OwnershipBadge({
+  ownershipType,
+}: {
+  ownershipType: WorkflowOwnershipType;
+}) {
+  if (ownershipType === "SYSTEM_DEFAULT") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-900">
+        VI-Fleet System Default (Protected)
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+      Organization Custom
     </span>
   );
 }
@@ -70,37 +103,20 @@ export function ApprovalPolicyBadge({ policy }: { policy: StageApprovalPolicy })
   if (policy === "ALL") {
     return (
       <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-        <svg className="h-3 w-3 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-        </svg>
-        ALL (Unanimous)
+        ALL (All roles must approve)
       </span>
     );
   }
-
   return (
     <span className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-800">
-      <svg className="h-3 w-3 text-indigo-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-      </svg>
-      ANY_ONE (First decision)
+      ANY_ONE (Any role approves)
     </span>
   );
 }
 
 // ============================================================
-// TYPES FOR STAGE CONFIGURATION
+// SHARED TYPES
 // ============================================================
-
-export interface AvailableUser {
-  id: string;
-  firstName: string | null;
-  lastName: string | null;
-  middleName?: string | null;
-  email: string | null;
-  role: string;
-  departmentName?: string | null;
-}
 
 export interface AvailableRole {
   id: string;
@@ -109,164 +125,229 @@ export interface AvailableRole {
   roleType: string;
   scopeAllowed: string;
   description?: string | null;
-}
-
-export interface AvailablePermission {
-  id: string;
-  code: string;
-  name: string;
-  category: string;
-  description?: string | null;
+  activeUserCount?: number;
 }
 
 export interface StageApproverView {
-  id?: string;
-  approverType: StageApproverType;
-  userId?: string | null;
-  roleId?: string | null;
-  user?: {
+  id: string;
+  approverType: string;
+  roleId: string | null;
+  userId: string | null;
+  role: { id: string; name: string; slug: string; scopeAllowed: string } | null;
+  user: {
     id: string;
     firstName: string | null;
     lastName: string | null;
     email: string | null;
   } | null;
-  role?: {
-    id: string;
-    name: string;
-    slug: string;
-  } | null;
+}
+
+export interface StageView {
+  id: string;
+  name: string;
+  description: string | null;
+  stageOrder: number;
+  isOptional: boolean;
+  approvalPolicy: StageApprovalPolicy;
+  requiredPermissionCode: string | null;
+  approvers: StageApproverView[];
+}
+
+export interface CategoryOption {
+  category: string;
+  label: string;
 }
 
 // ============================================================
-// ADD STAGE MODAL
+// ROLE-ONLY STAGE APPROVER PICKER
+// ============================================================
+
+function RoleStagePicker({
+  availableRoles,
+  selectedRoleIds,
+  onChange,
+}: {
+  availableRoles: AvailableRole[];
+  selectedRoleIds: string[];
+  onChange: (nextIds: string[]) => void;
+}) {
+  const [roleToAdd, setRoleToAdd] = useState("");
+  const remaining = availableRoles.filter((r) => !selectedRoleIds.includes(r.id));
+
+  function handleAdd() {
+    if (!roleToAdd || selectedRoleIds.length >= 3) return;
+    if (!selectedRoleIds.includes(roleToAdd)) {
+      onChange([...selectedRoleIds, roleToAdd]);
+    }
+    setRoleToAdd("");
+  }
+
+  return (
+    <div className="space-y-2.5 border-t border-slate-100 pt-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <label className="block text-sm font-semibold text-slate-900">
+            Stage Approver Roles <span className="text-red-600">*</span>
+          </label>
+          <p className="text-xs text-slate-500">
+            Select 1 to 3 active roles. Department-scoped roles evaluate strictly against the request&apos;s department.
+          </p>
+        </div>
+        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+          {selectedRoleIds.length} / 3 roles
+        </span>
+      </div>
+
+      {selectedRoleIds.length > 0 && (
+        <div className="space-y-1.5">
+          {selectedRoleIds.map((rid) => {
+            const roleObj = availableRoles.find((r) => r.id === rid);
+            return (
+              <div
+                key={rid}
+                className="flex items-center justify-between rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-xs"
+              >
+                <div>
+                  <span className="font-semibold text-indigo-950">
+                    {roleObj?.name ?? rid}
+                  </span>
+                  {roleObj && (
+                    <span className="ml-2 text-indigo-700">
+                      ({roleObj.roleType} • Scope: {roleObj.scopeAllowed}
+                      {typeof roleObj.activeUserCount === "number"
+                        ? ` • ${roleObj.activeUserCount} active user(s)`
+                        : ""}
+                      )
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange(selectedRoleIds.filter((id) => id !== rid))
+                  }
+                  className="font-medium text-red-600 hover:text-red-800"
+                >
+                  Remove
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {selectedRoleIds.length < 3 && (
+        <div className="flex items-center gap-2">
+          <select
+            value={roleToAdd}
+            onChange={(e) => setRoleToAdd(e.target.value)}
+            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+          >
+            <option value="">Select an active role to add...</option>
+            {remaining.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} ({r.roleType} • {r.scopeAllowed}
+                {typeof r.activeUserCount === "number"
+                  ? ` • ${r.activeUserCount} user(s)`
+                  : ""}
+                )
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            onClick={handleAdd}
+            disabled={!roleToAdd}
+            className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-40"
+          >
+            Add Role
+          </button>
+        </div>
+      )}
+
+      {selectedRoleIds.length === 0 && (
+        <p className="text-xs font-medium text-amber-700">
+          At least 1 role must be assigned before saving.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+// 1. ADD / EDIT STAGE MODALS (ROLE-ONLY, 1..3 ROLES)
 // ============================================================
 
 export function AddStageModal({
   workflowId,
   versionId,
-  users,
-  roles,
-  permissions,
+  availableRoles,
+  nextOrder,
 }: {
   workflowId: string;
   versionId: string;
-  users: AvailableUser[];
-  roles: AvailableRole[];
-  permissions: AvailablePermission[];
+  availableRoles: AvailableRole[];
+  nextOrder: number;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [approvalPolicy, setApprovalPolicy] =
+    useState<StageApprovalPolicy>("ANY_ONE");
+  const [isOptional, setIsOptional] = useState(false);
+  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  function openModal() {
+    setApprovalPolicy("ANY_ONE");
+    setIsOptional(false);
+    setSelectedRoleIds([]);
+    setOpen(true);
+  }
 
-  const [approverRows, setApproverRows] = useState<
-    Array<{ type: StageApproverType; targetId: string }>
-  >([
-    {
-      type: roles.length > 0 ? "ROLE" : "USER",
-      targetId: roles.length > 0 ? roles[0].id : users[0]?.id || "",
-    },
-  ]);
-
-  const addApproverRow = () => {
-    setApproverRows((prev) => [
-      ...prev,
-      {
-        type: roles.length > 0 ? "ROLE" : "USER",
-        targetId: roles.length > 0 ? roles[0].id : users[0]?.id || "",
-      },
-    ]);
-  };
-
-  const removeApproverRow = (index: number) => {
-    setApproverRows((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const updateApproverType = (index: number, newType: StageApproverType) => {
-    setApproverRows((prev) =>
-      prev.map((row, i) =>
-        i === index
-          ? {
-              type: newType,
-              targetId: newType === "ROLE" ? roles[0]?.id || "" : users[0]?.id || "",
-            }
-          : row,
-      ),
-    );
-  };
-
-  const updateApproverTarget = (index: number, targetId: string) => {
-    setApproverRows((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, targetId } : row)),
-    );
-  };
-
-  const approversJson = JSON.stringify(
-    approverRows
-      .filter((r) => r.targetId)
-      .map((r) => ({
-        approverType: r.type,
-        userId: r.type === "USER" ? r.targetId : undefined,
-        roleId: r.type === "ROLE" ? r.targetId : undefined,
-      })),
+  const approversPayload = JSON.stringify(
+    selectedRoleIds.map((roleId) => ({ approverType: "ROLE", roleId })),
   );
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
-        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        onClick={openModal}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
       >
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-        </svg>
-        Add Approval Stage
+        + Add Approval Stage
       </button>
 
-      {isOpen && (
+      {open && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby="add-stage-modal-title"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
         >
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl space-y-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 id="add-stage-modal-title" className="text-lg font-bold text-slate-900">Add Approval Stage</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Configure stage requirements, approval policy, and assigned approvers.
+                <h2 className="text-lg font-bold text-slate-900">
+                  Add Stage #{nextOrder}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Assign 1 to 3 active roles and choose ANY_ONE or ALL completion policy.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                aria-label="Close dialog"
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1"
+                onClick={() => setOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
-                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                ✕
               </button>
             </div>
 
-            <form action={addStageAction} className="space-y-5">
+            <form action={addStageAction} className="space-y-4">
               <input type="hidden" name="workflowId" value={workflowId} />
               <input type="hidden" name="versionId" value={versionId} />
-              <input type="hidden" name="approversJson" value={approversJson} />
+              <input type="hidden" name="approversJson" value={approversPayload} />
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
                   Stage Name <span className="text-red-600">*</span>
                 </label>
                 <input
@@ -274,169 +355,78 @@ export function AddStageModal({
                   type="text"
                   required
                   maxLength={150}
-                  placeholder="e.g. Department Head Approval"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  placeholder="e.g. Department Manager Approval"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Description <span className="text-slate-400 font-normal">(Optional)</span>
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
+                  Description (Optional)
                 </label>
                 <textarea
                   name="description"
                   rows={2}
                   maxLength={500}
-                  placeholder="Describe the objective or criteria for this approval stage..."
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                  placeholder="Guidance for approvers at this stage..."
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Approval Mode
+                  <label className="mb-1 block text-sm font-semibold text-slate-900">
+                    Completion Policy
                   </label>
                   <select
                     name="approvalPolicy"
-                    defaultValue="ANY_ONE"
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
+                    value={approvalPolicy}
+                    onChange={(e) =>
+                      setApprovalPolicy(e.target.value as StageApprovalPolicy)
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                   >
-                    <option value="ANY_ONE">ANY_ONE (First decision advances stage)</option>
-                    <option value="ALL">ALL (All eligible approvers must approve)</option>
+                    <option value="ANY_ONE">ANY_ONE (Any role approves)</option>
+                    <option value="ALL">ALL (Every assigned role)</option>
                   </select>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Use ANY_ONE for pool/delegation or ALL for multi-party concurrence.
-                  </p>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Required RBAC Permission <span className="text-slate-400 font-normal">(Optional)</span>
+                  <label className="mb-1 block text-sm font-semibold text-slate-900">
+                    Requirement
                   </label>
-                  <select
-                    name="requiredPermissionCode"
-                    defaultValue=""
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600"
-                  >
-                    <option value="">None (No extra permission check)</option>
-                    {permissions.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.name} ({p.code})
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Approvers must hold this permission in the request's scope.
-                  </p>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800">
+                    <input
+                      type="checkbox"
+                      name="isOptional"
+                      value="true"
+                      checked={isOptional}
+                      onChange={(e) => setIsOptional(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                    />
+                    <span>Optional stage (skippable)</span>
+                  </label>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  id="isOptional"
-                  name="isOptional"
-                  type="checkbox"
-                  value="true"
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <label htmlFor="isOptional" className="text-sm font-medium text-slate-700">
-                  Optional stage (can be skipped during instance execution)
-                </label>
-              </div>
-
-              {/* Approvers Configuration */}
-              <div className="border-t border-slate-100 pt-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-                      Configured Approvers <span className="text-red-600">*</span>
-                    </h4>
-                    <p className="text-[11px] text-slate-500">
-                      Select organization roles or specific members who can approve this stage.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addApproverRow}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
-                  >
-                    + Add Another Approver
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {approverRows.map((row, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5"
-                    >
-                      <select
-                        value={row.type}
-                        onChange={(e) =>
-                          updateApproverType(index, e.target.value as StageApproverType)
-                        }
-                        className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
-                      >
-                        <option value="ROLE">Role</option>
-                        <option value="USER">Specific User</option>
-                      </select>
-
-                      {row.type === "ROLE" ? (
-                        <select
-                          value={row.targetId}
-                          onChange={(e) => updateApproverTarget(index, e.target.value)}
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
-                        >
-                          {roles.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name} ({r.scopeAllowed === "DEPARTMENT_ONLY" ? "Dept-scoped" : "Org-wide"})
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <select
-                          value={row.targetId}
-                          onChange={(e) => updateApproverTarget(index, e.target.value)}
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
-                        >
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.firstName} {u.lastName} ({u.email})
-                            </option>
-                          ))}
-                        </select>
-                      )}
-
-                      {approverRows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeApproverRow(index)}
-                          className="text-slate-400 hover:text-red-600 p-1"
-                          title="Remove approver"
-                        >
-                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <RoleStagePicker
+                availableRoles={availableRoles}
+                selectedRoleIds={selectedRoleIds}
+                onChange={setSelectedRoleIds}
+              />
 
               <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
+                  onClick={() => setOpen(false)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={approverRows.length === 0}
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+                  disabled={selectedRoleIds.length === 0 || selectedRoleIds.length > 3}
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
                   Save Stage
                 </button>
@@ -449,152 +439,90 @@ export function AddStageModal({
   );
 }
 
-// ============================================================
-// EDIT STAGE MODAL
-// ============================================================
-
 export function EditStageModal({
   workflowId,
   versionId,
   stage,
-  users,
-  roles,
-  permissions,
+  availableRoles,
 }: {
   workflowId: string;
   versionId: string;
-  stage: {
-    id: string;
-    name: string;
-    description?: string | null;
-    approvalPolicy: StageApprovalPolicy;
-    isOptional: boolean;
-    requiredPermissionCode?: string | null;
-    approvers: StageApproverView[];
-  };
-  users: AvailableUser[];
-  roles: AvailableRole[];
-  permissions: AvailablePermission[];
+  stage: StageView;
+  availableRoles: AvailableRole[];
 }) {
-  const [isOpen, setIsOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState(stage.name);
+  const [description, setDescription] = useState(stage.description ?? "");
+  const [approvalPolicy, setApprovalPolicy] = useState<StageApprovalPolicy>(
+    stage.approvalPolicy,
+  );
+  const [isOptional, setIsOptional] = useState(stage.isOptional);
+  const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>(() =>
+    stage.approvers
+      .filter((a) => a.approverType === "ROLE" && Boolean(a.roleId))
+      .map((a) => a.roleId!),
+  );
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
-
-  const [approverRows, setApproverRows] = useState<
-    Array<{ type: StageApproverType; targetId: string }>
-  >(() => {
-    if (stage.approvers.length > 0) {
-      return stage.approvers.map((a) => ({
-        type: a.approverType,
-        targetId: (a.approverType === "USER" ? a.userId : a.roleId) || "",
-      }));
-    }
-    return [
-      {
-        type: roles.length > 0 ? "ROLE" : "USER",
-        targetId: roles.length > 0 ? roles[0].id : users[0]?.id || "",
-      },
-    ];
-  });
-
-  const addApproverRow = () => {
-    setApproverRows((prev) => [
-      ...prev,
-      {
-        type: roles.length > 0 ? "ROLE" : "USER",
-        targetId: roles.length > 0 ? roles[0].id : users[0]?.id || "",
-      },
-    ]);
-  };
-
-  const removeApproverRow = (index: number) => {
-    setApproverRows((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const updateApproverType = (index: number, newType: StageApproverType) => {
-    setApproverRows((prev) =>
-      prev.map((row, i) =>
-        i === index
-          ? {
-              type: newType,
-              targetId: newType === "ROLE" ? roles[0]?.id || "" : users[0]?.id || "",
-            }
-          : row,
-      ),
+  function openEditModal() {
+    setName(stage.name);
+    setDescription(stage.description ?? "");
+    setApprovalPolicy(stage.approvalPolicy);
+    setIsOptional(stage.isOptional);
+    setSelectedRoleIds(
+      stage.approvers
+        .filter((a) => a.approverType === "ROLE" && Boolean(a.roleId))
+        .map((a) => a.roleId!),
     );
-  };
+    setOpen(true);
+  }
 
-  const updateApproverTarget = (index: number, targetId: string) => {
-    setApproverRows((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, targetId } : row)),
-    );
-  };
-
-  const approversJson = JSON.stringify(
-    approverRows
-      .filter((r) => r.targetId)
-      .map((r) => ({
-        approverType: r.type,
-        userId: r.type === "USER" ? r.targetId : undefined,
-        roleId: r.type === "ROLE" ? r.targetId : undefined,
-      })),
+  const approversPayload = JSON.stringify(
+    selectedRoleIds.map((roleId) => ({ approverType: "ROLE", roleId })),
   );
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
-        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none"
+        onClick={openEditModal}
+        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
       >
         Edit
       </button>
 
-      {isOpen && (
+      {open && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby={`edit-stage-modal-title-${stage.id}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 overflow-y-auto"
         >
-          <div className="w-full max-w-2xl rounded-2xl bg-white p-6 shadow-xl space-y-6 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+          <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 id={`edit-stage-modal-title-${stage.id}`} className="text-lg font-bold text-slate-900">Edit Approval Stage</h3>
-                <p className="text-xs text-slate-500 mt-1">
-                  Modify stage parameters and approvers for draft version.
+                <h2 className="text-lg font-bold text-slate-900">
+                  Edit Stage #{stage.stageOrder}: {stage.name}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Update role assignments (1–3 roles) and completion policy.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                aria-label="Close dialog"
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1"
+                onClick={() => setOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
-                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                ✕
               </button>
             </div>
 
-            <form action={updateStageAction} className="space-y-5">
+            <form action={updateStageAction} className="space-y-4">
               <input type="hidden" name="workflowId" value={workflowId} />
               <input type="hidden" name="versionId" value={versionId} />
               <input type="hidden" name="stageId" value={stage.id} />
-              <input type="hidden" name="approversJson" value={approversJson} />
+              <input type="hidden" name="approversJson" value={approversPayload} />
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
                   Stage Name <span className="text-red-600">*</span>
                 </label>
                 <input
@@ -602,166 +530,82 @@ export function EditStageModal({
                   type="text"
                   required
                   maxLength={150}
-                  defaultValue={stage.name}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Description <span className="text-slate-400 font-normal">(Optional)</span>
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
+                  Description (Optional)
                 </label>
                 <textarea
                   name="description"
                   rows={2}
                   maxLength={500}
-                  defaultValue={stage.description || ""}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Approval Mode
+                  <label className="mb-1 block text-sm font-semibold text-slate-900">
+                    Completion Policy
                   </label>
                   <select
                     name="approvalPolicy"
-                    defaultValue={stage.approvalPolicy}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
+                    value={approvalPolicy}
+                    onChange={(e) =>
+                      setApprovalPolicy(e.target.value as StageApprovalPolicy)
+                    }
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                   >
-                    <option value="ANY_ONE">ANY_ONE (First decision advances stage)</option>
-                    <option value="ALL">ALL (All eligible approvers must approve)</option>
+                    <option value="ANY_ONE">ANY_ONE (Any role approves)</option>
+                    <option value="ALL">ALL (Every assigned role)</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Required RBAC Permission <span className="text-slate-400 font-normal">(Optional)</span>
+                  <label className="mb-1 block text-sm font-semibold text-slate-900">
+                    Requirement
                   </label>
-                  <select
-                    name="requiredPermissionCode"
-                    defaultValue={stage.requiredPermissionCode || ""}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
-                  >
-                    <option value="">None (No extra permission check)</option>
-                    {permissions.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.name} ({p.code})
-                      </option>
-                    ))}
-                  </select>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800">
+                    <input
+                      type="checkbox"
+                      name="isOptional"
+                      value="true"
+                      checked={isOptional}
+                      onChange={(e) => setIsOptional(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                    />
+                    <span>Optional stage (skippable)</span>
+                  </label>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 pt-1">
-                <input
-                  id={`edit-isOptional-${stage.id}`}
-                  name="isOptional"
-                  type="checkbox"
-                  value="true"
-                  defaultChecked={stage.isOptional}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                />
-                <label htmlFor={`edit-isOptional-${stage.id}`} className="text-sm font-medium text-slate-700">
-                  Optional stage (can be skipped during instance execution)
-                </label>
-              </div>
-
-              {/* Approvers Configuration */}
-              <div className="border-t border-slate-100 pt-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-700">
-                      Configured Approvers <span className="text-red-600">*</span>
-                    </h4>
-                    <p className="text-[11px] text-slate-500">
-                      Must have at least one approver configured.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={addApproverRow}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-800"
-                  >
-                    + Add Another Approver
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {approverRows.map((row, index) => (
-                    <div
-                      key={index}
-                      className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5"
-                    >
-                      <select
-                        value={row.type}
-                        onChange={(e) =>
-                          updateApproverType(index, e.target.value as StageApproverType)
-                        }
-                        className="w-32 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
-                      >
-                        <option value="ROLE">Role</option>
-                        <option value="USER">Specific User</option>
-                      </select>
-
-                      {row.type === "ROLE" ? (
-                        <select
-                          value={row.targetId}
-                          onChange={(e) => updateApproverTarget(index, e.target.value)}
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
-                        >
-                          {roles.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name} ({r.scopeAllowed === "DEPARTMENT_ONLY" ? "Dept-scoped" : "Org-wide"})
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <select
-                          value={row.targetId}
-                          onChange={(e) => updateApproverTarget(index, e.target.value)}
-                          className="flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
-                        >
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.firstName} {u.lastName} ({u.email})
-                            </option>
-                          ))}
-                        </select>
-                      )}
-
-                      {approverRows.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() => removeApproverRow(index)}
-                          className="text-slate-400 hover:text-red-600 p-1"
-                          title="Remove approver"
-                        >
-                          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                          </svg>
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <RoleStagePicker
+                availableRoles={availableRoles}
+                selectedRoleIds={selectedRoleIds}
+                onChange={setSelectedRoleIds}
+              />
 
               <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
+                  onClick={() => setOpen(false)}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={approverRows.length === 0}
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+                  disabled={selectedRoleIds.length === 0 || selectedRoleIds.length > 3}
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                 >
-                  Save Changes
+                  Update Stage
                 </button>
               </div>
             </form>
@@ -773,77 +617,66 @@ export function EditStageModal({
 }
 
 // ============================================================
-// DELETE STAGE CONFIRMATION MODAL
+// 2. MOVE STAGE TO TRASH MODAL & REORDER BUTTONS
 // ============================================================
 
 export function DeleteStageModal({
   workflowId,
   versionId,
-  stageId,
-  stageName,
+  stage,
 }: {
   workflowId: string;
   versionId: string;
-  stageId: string;
-  stageName: string;
+  stage: StageView;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
-        className="rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 focus:outline-none"
+        onClick={() => setOpen(true)}
+        className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"
       >
-        Remove
+        Move to Trash
       </button>
 
-      {isOpen && (
+      {open && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby={`delete-stage-modal-title-${stageId}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-            <h3 id={`delete-stage-modal-title-${stageId}`} className="text-base font-bold text-slate-900">
-              Remove Approval Stage?
-            </h3>
-            <p className="text-sm text-slate-600">
-              Are you sure you want to remove stage <strong>"{stageName}"</strong>?
-              Remaining stages will be automatically re-sequenced in consecutive order.
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">
+              Move Stage to Trash
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Move stage{" "}
+              <span className="font-semibold text-slate-900">
+                &ldquo;{stage.name}&rdquo;
+              </span>{" "}
+              (#{stage.stageOrder}) from this draft into Workflow Trash? Remaining stages will automatically re-sequence consecutively. You can restore it from Trash later.
             </p>
-
-            <form action={removeStageAction} className="flex justify-end gap-3 pt-2">
+            <form
+              action={removeStageAction}
+              className="mt-6 flex items-center justify-end gap-3"
+            >
               <input type="hidden" name="workflowId" value={workflowId} />
               <input type="hidden" name="versionId" value={versionId} />
-              <input type="hidden" name="stageId" value={stageId} />
-
+              <input type="hidden" name="stageId" value={stage.id} />
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => setOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-red-700"
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
               >
-                Remove Stage
+                Move to Trash
               </button>
             </form>
           </div>
@@ -852,10 +685,6 @@ export function DeleteStageModal({
     </>
   );
 }
-
-// ============================================================
-// STAGE REORDER BUTTONS
-// ============================================================
 
 export function StageReorderButtons({
   workflowId,
@@ -871,126 +700,116 @@ export function StageReorderButtons({
   isLast: boolean;
 }) {
   return (
-    <div className="flex items-center gap-1">
-      {!isFirst && (
-        <form action={moveStageAction}>
-          <input type="hidden" name="workflowId" value={workflowId} />
-          <input type="hidden" name="versionId" value={versionId} />
-          <input type="hidden" name="stageId" value={stageId} />
-          <input type="hidden" name="direction" value="up" />
-          <button
-            type="submit"
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            title="Move Up"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 15l7-7 7 7" />
-            </svg>
-          </button>
-        </form>
-      )}
-
-      {!isLast && (
-        <form action={moveStageAction}>
-          <input type="hidden" name="workflowId" value={workflowId} />
-          <input type="hidden" name="versionId" value={versionId} />
-          <input type="hidden" name="stageId" value={stageId} />
-          <input type="hidden" name="direction" value="down" />
-          <button
-            type="submit"
-            className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            title="Move Down"
-          >
-            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-        </form>
-      )}
+    <div className="inline-flex items-center rounded-lg border border-slate-200 bg-white shadow-2xs">
+      <form action={moveStageAction}>
+        <input type="hidden" name="workflowId" value={workflowId} />
+        <input type="hidden" name="versionId" value={versionId} />
+        <input type="hidden" name="stageId" value={stageId} />
+        <input type="hidden" name="direction" value="up" />
+        <button
+          type="submit"
+          disabled={isFirst}
+          title="Move stage up"
+          className="px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-30"
+        >
+          ↑
+        </button>
+      </form>
+      <div className="h-4 w-px bg-slate-200" />
+      <form action={moveStageAction}>
+        <input type="hidden" name="workflowId" value={workflowId} />
+        <input type="hidden" name="versionId" value={versionId} />
+        <input type="hidden" name="stageId" value={stageId} />
+        <input type="hidden" name="direction" value="down" />
+        <button
+          type="submit"
+          disabled={isLast}
+          title="Move stage down"
+          className="px-2 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 hover:text-slate-900 disabled:opacity-30"
+        >
+          ↓
+        </button>
+      </form>
     </div>
   );
 }
 
 // ============================================================
-// PUBLISH WORKFLOW MODAL
+// 3. PUBLISH, NEW DRAFT, DESCRIPTION, DUPLICATE, LIFECYCLE
 // ============================================================
 
 export function PublishWorkflowModal({
   workflowId,
   versionId,
   versionNumber,
-  isValid,
+  canPublish,
   validationErrors,
+  isAdditionalCategoryAndNormalInactive,
 }: {
   workflowId: string;
   versionId: string;
   versionNumber: number;
-  isValid: boolean;
+  canPublish: boolean;
   validationErrors: string[];
+  isAdditionalCategoryAndNormalInactive?: boolean;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         type="button"
-        disabled={!isValid}
-        onClick={() => setIsOpen(true)}
-        className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
+        onClick={() => setOpen(true)}
+        disabled={!canPublish}
+        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
       >
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7" />
-        </svg>
         Publish Version {versionNumber}
       </button>
 
-      {isOpen && (
+      {open && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby={`publish-modal-title-${versionId}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-            <h3 id={`publish-modal-title-${versionId}`} className="text-base font-bold text-slate-900">
-              Publish Workflow Version {versionNumber}?
-            </h3>
-            <p className="text-sm text-slate-600">
-              Publishing will make <strong>Version {versionNumber}</strong> the active approval
-              process for all newly submitted requests in your organization. Any previously
-              published version will be archived.
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">
+              Publish Workflow Version {versionNumber}
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Publishing freezes Version {versionNumber} permanently. Any active in-flight requests continue on the version they started with.
             </p>
-
-            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800">
-              ✓ All validation rules and consecutive stage requirements are satisfied.
-            </div>
-
-            <form action={publishWorkflowAction} className="flex justify-end gap-3 pt-2">
+            {isAdditionalCategoryAndNormalInactive && (
+              <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                Note: Activate the <strong>Normal</strong> category workflow before activating this additional category.
+              </div>
+            )}
+            {validationErrors.length > 0 && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+                <ul className="list-disc space-y-1 pl-4">
+                  {validationErrors.map((e, i) => (
+                    <li key={i}>{e}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <form
+              action={publishWorkflowAction}
+              className="mt-6 flex items-center justify-end gap-3"
+            >
               <input type="hidden" name="workflowId" value={workflowId} />
               <input type="hidden" name="versionId" value={versionId} />
-
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => setOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-emerald-700"
+                disabled={!canPublish}
+                className="rounded-lg bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 Confirm & Publish
               </button>
@@ -1002,78 +821,67 @@ export function PublishWorkflowModal({
   );
 }
 
-// ============================================================
-// CREATE DRAFT MODAL
-// ============================================================
-
 export function CreateDraftModal({
   workflowId,
   fromVersionId,
   fromVersionNumber,
+  hasExistingDraft,
 }: {
   workflowId: string;
   fromVersionId: string;
   fromVersionNumber: number;
+  hasExistingDraft: boolean;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
-        className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        onClick={() => setOpen(true)}
+        disabled={hasExistingDraft}
+        title={
+          hasExistingDraft
+            ? "A draft version already exists for this workflow."
+            : "Create a new editable draft version."
+        }
+        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
       >
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-        </svg>
-        Create New Draft from Version {fromVersionNumber}
+        + New Draft from v{fromVersionNumber}
       </button>
 
-      {isOpen && (
+      {open && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby={`create-draft-modal-title-${fromVersionId}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-            <h3 id={`create-draft-modal-title-${fromVersionId}`} className="text-base font-bold text-slate-900">
-              Create New Draft from Version {fromVersionNumber}?
-            </h3>
-            <p className="text-sm text-slate-600">
-              A new draft version will be created by deep-copying all stages and approvers from
-              Version {fromVersionNumber}. Published versions remain immutable and unaffected.
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">
+              Create Editable Draft Version
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Clone the stages, role approvers, and initiating role rules from{" "}
+              <strong>Version {fromVersionNumber}</strong> into a new draft. In-flight requests are unaffected until you publish and activate.
             </p>
-
-            <form action={createDraftFromVersionAction} className="flex justify-end gap-3 pt-2">
+            <form
+              action={createDraftFromVersionAction}
+              className="mt-6 flex items-center justify-end gap-3"
+            >
               <input type="hidden" name="workflowId" value={workflowId} />
               <input type="hidden" name="fromVersionId" value={fromVersionId} />
-
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                onClick={() => setOpen(false)}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+                className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-semibold text-white hover:bg-slate-800"
               >
-                Create Draft
+                Create Draft Version
               </button>
             </form>
           </div>
@@ -1083,122 +891,517 @@ export function CreateDraftModal({
   );
 }
 
-// ============================================================
-// EDIT WORKFLOW METADATA MODAL
-// ============================================================
-
 export function EditWorkflowMetadataModal({
   workflow,
 }: {
   workflow: {
     id: string;
     name: string;
-    description?: string | null;
-    status: WorkflowStatus;
-    workflowType: string;
+    description: string | null;
   };
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen]);
+  const [open, setOpen] = useState(false);
 
   return (
     <>
       <button
         type="button"
-        onClick={() => setIsOpen(true)}
-        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
       >
-        Edit Details
+        Edit Description
       </button>
 
-      {isOpen && (
+      {open && (
         <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
           role="dialog"
           aria-modal="true"
-          aria-labelledby={`edit-workflow-modal-title-${workflow.id}`}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsOpen(false);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
         >
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-5">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 id={`edit-workflow-modal-title-${workflow.id}`} className="text-base font-bold text-slate-900">Edit Workflow Details</h3>
+          <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Workflow Description
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Workflow name (&ldquo;{workflow.name}&rdquo;) is generated from its category and cannot be renamed.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => setIsOpen(false)}
-                aria-label="Close dialog"
-                className="text-slate-400 hover:text-slate-600 rounded-lg p-1"
+                onClick={() => setOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
-                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                </svg>
+                ✕
               </button>
             </div>
 
-            <form action={updateWorkflowMetadataAction} className="space-y-4">
+            <form action={updateWorkflowDescriptionAction} className="space-y-4">
               <input type="hidden" name="workflowId" value={workflow.id} />
-
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Workflow Name <span className="text-red-600">*</span>
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
+                  Canonical Name (Read-only)
                 </label>
                 <input
-                  name="name"
                   type="text"
-                  required
-                  maxLength={150}
-                  defaultValue={workflow.name}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                  value={workflow.name}
+                  readOnly
+                  disabled
+                  className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 text-sm text-slate-600"
                 />
               </div>
-
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Description <span className="text-slate-400 font-normal">(Optional)</span>
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
+                  Description
                 </label>
                 <textarea
                   name="description"
                   rows={3}
                   maxLength={1000}
-                  defaultValue={workflow.description || ""}
+                  defaultValue={workflow.description ?? ""}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                 />
               </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Status</label>
-                <select
-                  name="status"
-                  defaultValue={workflow.status}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-700 focus:border-blue-600 focus:outline-none"
-                >
-                  <option value="ACTIVE">Active</option>
-                  <option value="INACTIVE">Inactive</option>
-                </select>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-3">
+              <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4">
                 <button
                   type="button"
-                  onClick={() => setIsOpen(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  onClick={() => setOpen(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+                  className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-700"
                 >
-                  Save Details
+                  Save Description
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function DuplicateWorkflowModal({
+  sourceWorkflowId,
+  sourceWorkflowName,
+  availableTargetCategories,
+  returnTo,
+  buttonLabel = "Duplicate to Draft",
+}: {
+  sourceWorkflowId: string;
+  sourceWorkflowName: string;
+  availableTargetCategories: CategoryOption[];
+  returnTo: string;
+  buttonLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+
+  if (availableTargetCategories.length === 0) {
+    return null;
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-800 hover:bg-indigo-100"
+      >
+        {buttonLabel}
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">
+              Duplicate Into Category Draft
+            </h2>
+            <p className="mt-1 text-xs text-slate-600">
+              Creates an independent organization draft copied from{" "}
+              <strong>{sourceWorkflowName}</strong> with zero shared mutable stages.
+            </p>
+            <form action={duplicateWorkflowAction} className="mt-4 space-y-4">
+              <input type="hidden" name="sourceWorkflowId" value={sourceWorkflowId} />
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
+                  Target Category *
+                </label>
+                <select
+                  name="targetCategory"
+                  required
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                >
+                  {availableTargetCategories.map((c) => (
+                    <option key={c.category} value={c.category}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-sm font-semibold text-slate-900">
+                  Description (Optional)
+                </label>
+                <textarea
+                  name="description"
+                  rows={2}
+                  maxLength={1000}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+                >
+                  Duplicate Workflow
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+// ============================================================
+// 4. INITIATING ROLES EDITOR (PER DRAFT VERSION)
+// ============================================================
+
+export function InitiatingRolesEditor({
+  workflowId,
+  versionId,
+  initialRestrict,
+  initialRoleIds,
+  availableRoles,
+  readOnly,
+}: {
+  workflowId: string;
+  versionId: string;
+  initialRestrict: boolean;
+  initialRoleIds: string[];
+  availableRoles: AvailableRole[];
+  readOnly: boolean;
+}) {
+  const [restrict, setRestrict] = useState(initialRestrict);
+  const [selected, setSelected] = useState<string[]>(initialRoleIds);
+
+  function toggleRole(id: string) {
+    setSelected((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
+    );
+  }
+
+  if (readOnly) {
+    const names = availableRoles
+      .filter((r) => initialRoleIds.includes(r.id))
+      .map((r) => r.name);
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-bold text-slate-900">
+            Eligible Initiating Roles (Version Snapshot)
+          </h3>
+          <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
+            {initialRestrict ? "Restricted" : "All authorized requesters"}
+          </span>
+        </div>
+        <p className="mt-1.5 text-slate-600">
+          {!initialRestrict
+            ? "Any user with request creation permission in their department can submit requests under this category."
+            : names.length > 0
+              ? `Restricted to: ${names.join(", ")}`
+              : "No initiating roles configured."}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+      <div>
+        <h3 className="text-sm font-bold text-slate-900">
+          Initiating Roles Configuration
+        </h3>
+        <p className="text-xs text-slate-500">
+          Control whether all users with <code>requests:create</code> or only specific built-in/custom roles can initiate requests using this workflow.
+        </p>
+      </div>
+
+      <form action={setInitiatingRolesAction} className="space-y-4">
+        <input type="hidden" name="workflowId" value={workflowId} />
+        <input type="hidden" name="versionId" value={versionId} />
+        <input
+          type="hidden"
+          name="restrictToInitiatingRoles"
+          value={restrict ? "true" : "false"}
+        />
+
+        <div className="flex flex-wrap gap-3 text-xs">
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+            <input
+              type="radio"
+              checked={!restrict}
+              onChange={() => setRestrict(false)}
+              className="h-3.5 w-3.5 text-blue-600"
+            />
+            <span className="font-semibold text-slate-800">
+              Anyone authorized to submit requests
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 py-2">
+            <input
+              type="radio"
+              checked={restrict}
+              onChange={() => setRestrict(true)}
+              className="h-3.5 w-3.5 text-blue-600"
+            />
+            <span className="font-semibold text-slate-800">
+              Restrict to selected initiating roles
+            </span>
+          </label>
+        </div>
+
+        {restrict && (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+            {availableRoles.map((r) => (
+              <label
+                key={r.id}
+                className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs hover:border-blue-300"
+              >
+                <input
+                  type="checkbox"
+                  name="initiatingRoleId"
+                  value={r.id}
+                  checked={selected.includes(r.id)}
+                  onChange={() => toggleRole(r.id)}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
+                />
+                <div>
+                  <div className="font-semibold text-slate-900">{r.name}</div>
+                  <div className="text-[11px] text-slate-500">
+                    {r.roleType} • {r.scopeAllowed}
+                    {typeof r.activeUserCount === "number"
+                      ? ` • ${r.activeUserCount} active`
+                      : ""}
+                  </div>
+                </div>
+              </label>
+            ))}
+          </div>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={restrict && selected.length === 0}
+            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45"
+          >
+            Save Initiating Roles
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+// ============================================================
+// 5. LIFECYCLE CONTROLS & TRASH CONFIRMATION
+// ============================================================
+
+export function WorkflowLifecycleControls({
+  workflowId,
+  status,
+  hasPublishedVersion,
+  returnTo,
+}: {
+  workflowId: string;
+  status: WorkflowStatus;
+  hasPublishedVersion: boolean;
+  returnTo: string;
+}) {
+  const [confirmTrash, setConfirmTrash] = useState(false);
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {status !== "ACTIVE" && hasPublishedVersion && (
+        <form action={activateWorkflowAction}>
+          <input type="hidden" name="workflowId" value={workflowId} />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <button
+            type="submit"
+            className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700"
+          >
+            Activate
+          </button>
+        </form>
+      )}
+
+      {status === "ACTIVE" && (
+        <form action={deactivateWorkflowAction}>
+          <input type="hidden" name="workflowId" value={workflowId} />
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <button
+            type="submit"
+            className="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+          >
+            Deactivate
+          </button>
+        </form>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setConfirmTrash(true)}
+        className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+      >
+        Move to Trash
+      </button>
+
+      {confirmTrash && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-slate-900">
+              Move Workflow to Trash
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              Moving this workflow to Trash disables it for new requests while preserving all historical instances and versions. In-flight requests remain governed by their frozen version snapshot.
+            </p>
+            <form action={softDeleteWorkflowAction} className="mt-4 space-y-3">
+              <input type="hidden" name="workflowId" value={workflowId} />
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <input
+                name="reason"
+                type="text"
+                maxLength={250}
+                placeholder="Optional reason for moving to Trash..."
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-rose-500 focus:outline-none"
+              />
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConfirmTrash(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+                >
+                  Move to Trash
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TrashHardDeleteModal({
+  kind,
+  targetId,
+  itemName,
+  disabled,
+  blockedReason,
+}: {
+  kind: "workflow" | "stage";
+  targetId: string;
+  itemName: string;
+  disabled: boolean;
+  blockedReason?: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const action = kind === "workflow" ? hardDeleteWorkflowAction : hardDeleteStageAction;
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={disabled}
+        title={blockedReason ?? "Permanently delete from database"}
+        onClick={() => {
+          setConfirmText("");
+          setOpen(true);
+        }}
+        className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        Permanently Delete
+      </button>
+
+      {open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold text-rose-900">
+              Confirm Permanent Deletion
+            </h2>
+            <p className="mt-2 text-sm text-slate-600">
+              This action permanently deletes{" "}
+              <strong className="text-slate-900">{itemName}</strong> and cannot be undone.
+            </p>
+            <form action={action} className="mt-4 space-y-3">
+              <input
+                type="hidden"
+                name={kind === "workflow" ? "workflowId" : "stageId"}
+                value={targetId}
+              />
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Type <code>DELETE</code> to confirm
+                </label>
+                <input
+                  type="text"
+                  name="confirmText"
+                  value={confirmText}
+                  onChange={(e) => setConfirmText(e.target.value)}
+                  placeholder="DELETE"
+                  required
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono text-slate-900 focus:border-rose-600 focus:outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={confirmText !== "DELETE"}
+                  className="rounded-lg bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-40"
+                >
+                  Permanently Delete
                 </button>
               </div>
             </form>

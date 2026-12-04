@@ -67,6 +67,9 @@ export const customRoleArchiveHandler: ArchiveEntityHandler = {
             rolePermissions: true,
             userAssignments: true,
             stageApproverAssignments: true,
+            workflowInitiatingRoles: true,
+            initiatedWorkflowInstances: true,
+            matchedApprovalDecisions: true,
           },
         },
       },
@@ -107,6 +110,21 @@ export const customRoleArchiveHandler: ArchiveEntityHandler = {
       if (r._count.stageApproverAssignments > 0) {
         blockers.push(
           `${r._count.stageApproverAssignments} workflow stage approver reference(s)`,
+        );
+      }
+      if (r._count.workflowInitiatingRoles > 0) {
+        blockers.push(
+          `${r._count.workflowInitiatingRoles} workflow initiating role reference(s)`,
+        );
+      }
+      if (r._count.initiatedWorkflowInstances > 0) {
+        blockers.push(
+          `${r._count.initiatedWorkflowInstances} workflow instance initiation record(s)`,
+        );
+      }
+      if (r._count.matchedApprovalDecisions > 0) {
+        blockers.push(
+          `${r._count.matchedApprovalDecisions} approval decision attribution(s)`,
         );
       }
 
@@ -172,8 +190,23 @@ export const customRoleArchiveHandler: ArchiveEntityHandler = {
         stageApproverAssignments: {
           where: {
             stage: {
+              deletedAt: null,
               version: {
                 status: { in: ["DRAFT", "PUBLISHED"] },
+                workflow: {
+                  deletedAt: null,
+                },
+              },
+            },
+          },
+          select: { id: true },
+        },
+        workflowInitiatingRoles: {
+          where: {
+            version: {
+              status: { in: ["DRAFT", "PUBLISHED"] },
+              workflow: {
+                deletedAt: null,
               },
             },
           },
@@ -224,6 +257,13 @@ export const customRoleArchiveHandler: ArchiveEntityHandler = {
       throw new ArchiveError(
         "DEPENDENCY_BLOCKED",
         `Cannot archive role "${role.name}" while it is configured as an approver in ${role.stageApproverAssignments.length} active or draft approval workflow stage(s). Remove it from those workflows first.`,
+      );
+    }
+
+    if (role.workflowInitiatingRoles.length > 0) {
+      throw new ArchiveError(
+        "DEPENDENCY_BLOCKED",
+        `Cannot archive role "${role.name}" while it is configured as an initiating role in ${role.workflowInitiatingRoles.length} active or draft approval workflow(s). Remove it from those workflows first.`,
       );
     }
 
@@ -391,6 +431,9 @@ export const customRoleArchiveHandler: ArchiveEntityHandler = {
           select: {
             userAssignments: true,
             stageApproverAssignments: true,
+            workflowInitiatingRoles: true,
+            initiatedWorkflowInstances: true,
+            matchedApprovalDecisions: true,
           },
         },
       },
@@ -423,6 +466,21 @@ export const customRoleArchiveHandler: ArchiveEntityHandler = {
     if (role._count.stageApproverAssignments > 0) {
       blockers.push(
         `${role._count.stageApproverAssignments} workflow stage approver rule(s)`,
+      );
+    }
+    if (role._count.workflowInitiatingRoles > 0) {
+      blockers.push(
+        `${role._count.workflowInitiatingRoles} workflow initiating role rule(s)`,
+      );
+    }
+    if (role._count.initiatedWorkflowInstances > 0) {
+      blockers.push(
+        `${role._count.initiatedWorkflowInstances} initiated workflow instance record(s)`,
+      );
+    }
+    if (role._count.matchedApprovalDecisions > 0) {
+      blockers.push(
+        `${role._count.matchedApprovalDecisions} recorded approval decision(s)`,
       );
     }
 

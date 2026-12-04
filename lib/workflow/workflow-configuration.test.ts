@@ -12,16 +12,19 @@ import {
   addStageToDraft,
   createDraftFromVersion,
   createWorkflowDraft,
+  getSystemDefaultWorkflow,
   publishWorkflowVersion,
   removeDraftStage,
   reorderDraftStages,
   startWorkflowInstance,
   updateDraftStage,
+  updateWorkflowDescription,
   validateWorkflowDraft,
 } from "./index";
 import {
   WorkflowImmutableError,
   WorkflowNotFoundError,
+  WorkflowProtectedError,
   WorkflowValidationError,
 } from "./errors";
 
@@ -111,7 +114,7 @@ test("1. Workflow tenant isolation: workflows, versions and stages cannot cross 
     organizationId: orgA.id,
     roleSlug: "org-admin",
   });
-  const { user: adminB } = await createTestUserWithRole({
+  const { user: adminB, role: roleB } = await createTestUserWithRole({
     organizationId: orgB.id,
     roleSlug: "org-admin",
   });
@@ -119,7 +122,7 @@ test("1. Workflow tenant isolation: workflows, versions and stages cannot cross 
   // Org A creates a workflow
   const { workflow: wfA, version: v1A } = await createWorkflowDraft({
     organizationId: orgA.id,
-    name: "Org A Request Approval",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
     createdById: adminA.id,
   });
@@ -137,7 +140,7 @@ test("1. Workflow tenant isolation: workflows, versions and stages cannot cross 
         organizationId: orgB.id,
         versionId: v1A.id,
         name: "Malicious Cross-Tenant Stage",
-        approvers: [{ approverType: "USER", userId: adminB.id }],
+        approvers: [{ approverType: "ROLE", roleId: roleB.id }],
       });
     },
     (err: unknown) =>
@@ -164,20 +167,20 @@ test("1. Workflow tenant isolation: workflows, versions and stages cannot cross 
 // 2. WORKFLOW CREATION AND METADATA EDITING
 // ============================================================
 
-test("2. Workflow creation and metadata update: draft initialization and field validation", async () => {
+test("2. Workflow creation and metadata update: draft initialization and canonical category naming", async () => {
   const org = await createTestOrg("Workflow Creation Org");
   const { user: admin } = await createTestUserWithRole({
     organizationId: org.id,
     roleSlug: "org-admin",
   });
 
-  // Name is required
+  // Non-transport workflowType requires explicit name
   await assert.rejects(
     async () => {
       await createWorkflowDraft({
         organizationId: org.id,
         name: "",
-        workflowType: "TRANSPORTATION_REQUEST",
+        workflowType: "VEHICLE_REQUISITION",
         createdById: admin.id,
       });
     },
@@ -186,90 +189,105 @@ test("2. Workflow creation and metadata update: draft initialization and field v
       err.message.includes("Workflow name is required"),
   );
 
-  // Workflow type is required
+  // TRANSPORTATION_REQUEST requires valid category
   await assert.rejects(
     async () => {
       await createWorkflowDraft({
         organizationId: org.id,
-        name: "Valid Name",
-        workflowType: "",
+        workflowType: "TRANSPORTATION_REQUEST",
         createdById: admin.id,
       });
     },
     (err: unknown) =>
       err instanceof WorkflowValidationError &&
-      err.message.includes("Workflow type is required"),
+      err.message.includes("transportation request category"),
   );
 
-  // Valid draft creation
+  // Valid draft creation for NORMAL category (canonical auto-name, starts DRAFT)
   const { workflow, version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Fleet Requisition Approval",
-    description: "Main approval process for fleet vehicles",
+    category: "NORMAL",
+    description: "Main approval process for normal fleet requests",
     workflowType: "TRANSPORTATION_REQUEST",
     createdById: admin.id,
   });
 
-  assert.equal(workflow.name, "Fleet Requisition Approval");
+  assert.equal(workflow.name, "Normal Transportation Request Workflow");
   assert.equal(workflow.workflowType, "TRANSPORTATION_REQUEST");
-  assert.equal(workflow.status, "ACTIVE");
+  assert.equal(workflow.category, "NORMAL");
+  assert.equal(workflow.status, "DRAFT");
   assert.equal(version.versionNumber, 1);
   assert.equal(version.status, "DRAFT");
 
-  // Update workflow metadata
-  const updatedWorkflow = await prisma.approvalWorkflow.update({
-    where: { id: workflow.id },
-    data: {
-      name: "Updated Fleet Requisition Approval",
-      description: "Updated description",
-      status: "ACTIVE",
-    },
+  // Description update succeeds while canonical name remains immutable
+  const updatedWorkflow = await updateWorkflowDescription({
+    organizationId: org.id,
+    workflowId: workflow.id,
+    description: "Updated description",
   });
 
-  assert.equal(updatedWorkflow.name, "Updated Fleet Requisition Approval");
+  assert.equal(updatedWorkflow.name, "Normal Transportation Request Workflow");
   assert.equal(updatedWorkflow.description, "Updated description");
+
+  // Protected system default cannot be modified
+  const sysDefault = await getSystemDefaultWorkflow(org.id);
+  assert.ok(sysDefault);
+  await assert.rejects(
+    async () => {
+      await updateWorkflowDescription({
+        organizationId: org.id,
+        workflowId: sysDefault!.id,
+        description: "Tampered",
+      });
+    },
+    (err: unknown) => err instanceof WorkflowProtectedError,
+  );
 });
 
 // ============================================================
 // 3. STAGE CREATION, EDITING, DELETION, AND REORDERING
 // ============================================================
 
-test("3. Stage configuration lifecycle: add, update, reorder, and remove stages", async () => {
+test("3. Stage configuration lifecycle: role-based stages (1..3 roles), update, reorder, and remove", async () => {
   const org = await createTestOrg("Stage Lifecycle Org");
-  const { user: user1, role: role1 } = await createTestUserWithRole({
+  const { role: role1 } = await createTestUserWithRole({
     organizationId: org.id,
     roleSlug: "transport-manager",
   });
-  const { user: user2, role: role2 } = await createTestUserWithRole({
+  const { role: role2 } = await createTestUserWithRole({
     organizationId: org.id,
     roleSlug: "vice-org-admin",
   });
-
-  const { workflow, version } = await createWorkflowDraft({
+  const { role: role3 } = await createTestUserWithRole({
     organizationId: org.id,
-    name: "Multi-Stage Workflow",
+    roleSlug: "org-admin",
+  });
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
   });
 
-  // 1. Add Stage 1 with USER approver
+  // 1. Add Stage 1 with ROLE approver
   const stage1 = await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
     name: "Initial Screening",
-    description: "Screening by transport manager",
+    description: "Screening by transport manager role",
     approvalPolicy: "ANY_ONE",
     isOptional: false,
-    approvers: [{ approverType: "USER", userId: user1.id }],
+    approvers: [{ approverType: "ROLE", roleId: role1.id }],
   });
 
   assert.equal(stage1.stageOrder, 1);
   assert.equal(stage1.approvalPolicy, "ANY_ONE");
   assert.equal(stage1.isOptional, false);
   assert.equal(stage1.approvers.length, 1);
-  assert.equal(stage1.approvers[0].approverType, "USER");
-  assert.equal(stage1.approvers[0].userId, user1.id);
+  assert.equal(stage1.approvers[0].approverType, "ROLE");
+  assert.equal(stage1.approvers[0].roleId, role1.id);
 
-  // 2. Add Stage 2 with ROLE approver and required permission
+  // 2. Add Stage 2 with ALL policy and required permission
   const stage2 = await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
@@ -288,13 +306,13 @@ test("3. Stage configuration lifecycle: add, update, reorder, and remove stages"
   assert.equal(stage2.approvers[0].approverType, "ROLE");
   assert.equal(stage2.approvers[0].roleId, role2.id);
 
-  // 3. Add Stage 3 with mixed approvers
+  // 3. Add Stage 3 with 2 unique roles (1..3 roles permitted)
   const stage3 = await addStageToDraft({
     organizationId: org.id,
     versionId: version.id,
     name: "Final Sign-off",
     approvers: [
-      { approverType: "USER", userId: user2.id },
+      { approverType: "ROLE", roleId: role3.id },
       { approverType: "ROLE", roleId: role1.id },
     ],
   });
@@ -319,8 +337,6 @@ test("3. Stage configuration lifecycle: add, update, reorder, and remove stages"
   assert.equal(updatedStage1.approvers[0].roleId, role1.id);
 
   // 5. Reorder stages: swap Stage 1 and Stage 2
-  // Current order: stage1 (1), stage2 (2), stage3 (3)
-  // New order: stage2 (1), stage1 (2), stage3 (3)
   const reordered = await reorderDraftStages({
     organizationId: org.id,
     versionId: version.id,
@@ -336,15 +352,14 @@ test("3. Stage configuration lifecycle: add, update, reorder, and remove stages"
   assert.equal(orderMap.get(stage1.id), 2);
   assert.equal(orderMap.get(stage3.id), 3);
 
-  // 6. Remove Stage 1 (which is now at order 2)
+  // 6. Remove Stage 1 (soft-deleted or removed cleanly; active stages re-sequenced 1..2)
   await removeDraftStage({
     organizationId: org.id,
     stageId: stage1.id,
   });
 
-  // Verify remaining stages are re-sequenced consecutively 1..2
   const remainingStages = await prisma.approvalWorkflowStage.findMany({
-    where: { versionId: version.id },
+    where: { versionId: version.id, deletedAt: null },
     orderBy: { stageOrder: "asc" },
   });
 
@@ -359,34 +374,38 @@ test("3. Stage configuration lifecycle: add, update, reorder, and remove stages"
 // 4. APPROVER ASSIGNMENT VALIDATION
 // ============================================================
 
-test("4. Approver validation: cross-tenant, inactive, system administrator and platform permissions rejected", async () => {
+test("4. Approver validation: direct USER approvers, >3 roles, cross-tenant, inactive roles, and platform permissions rejected", async () => {
   const orgA = await createTestOrg("Approver Val Org A");
   const orgB = await createTestOrg("Approver Val Org B");
 
-  const { user: userB, role: roleB } = await createTestUserWithRole({
+  const { user: userA } = await createTestUserWithRole({
+    organizationId: orgA.id,
+    roleSlug: "org-admin",
+  });
+  const { role: roleB } = await createTestUserWithRole({
     organizationId: orgB.id,
     roleSlug: "transport-manager",
   });
 
-  const { workflow, version } = await createWorkflowDraft({
+  const { version } = await createWorkflowDraft({
     organizationId: orgA.id,
-    name: "Validation Org Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
   });
 
-  // 1. Cross-tenant user approver rejected
+  // 1. Direct USER approver rejected (Issue #58 role-only requirement)
   await assert.rejects(
     async () => {
       await addStageToDraft({
         organizationId: orgA.id,
         versionId: version.id,
-        name: "Invalid User Stage",
-        approvers: [{ approverType: "USER", userId: userB.id }],
+        name: "Invalid Direct User Stage",
+        approvers: [{ approverType: "USER", userId: userA.id }],
       });
     },
     (err: unknown) =>
       err instanceof WorkflowValidationError &&
-      err.message.includes("not found in organization"),
+      err.message.includes("role-based only"),
   );
 
   // 2. Cross-tenant role approver rejected
@@ -401,35 +420,32 @@ test("4. Approver validation: cross-tenant, inactive, system administrator and p
     },
     (err: unknown) =>
       err instanceof WorkflowValidationError &&
-      err.message.includes("not found in organization"),
+      err.message.includes("was not found in this organization"),
   );
 
-  // 3. System Administrator rejected as approver
-  const sysAdmin = await prisma.user.create({
-    data: {
-      organizationId: null,
-      firstName: "Platform",
-      lastName: "Superadmin",
-      email: uniqueEmail("sysadmin"),
-      passwordHash: "hashed-pw",
-      role: "SYSTEM_ADMINISTRATOR",
-      status: "ACTIVE",
-    },
-  });
+  // 3. More than 3 roles in a single stage rejected
+  const r1 = await createCustomRole(orgA.id, null, { name: "R1", permissionCodes: [PERMISSIONS.REQUESTS_APPROVE] });
+  const r2 = await createCustomRole(orgA.id, null, { name: "R2", permissionCodes: [PERMISSIONS.REQUESTS_APPROVE] });
+  const r3 = await createCustomRole(orgA.id, null, { name: "R3", permissionCodes: [PERMISSIONS.REQUESTS_APPROVE] });
+  const r4 = await createCustomRole(orgA.id, null, { name: "R4", permissionCodes: [PERMISSIONS.REQUESTS_APPROVE] });
 
   await assert.rejects(
     async () => {
       await addStageToDraft({
         organizationId: orgA.id,
         versionId: version.id,
-        name: "SysAdmin Approver Stage",
-        approvers: [{ approverType: "USER", userId: sysAdmin.id }],
+        name: "Too Many Roles Stage",
+        approvers: [
+          { approverType: "ROLE", roleId: r1.id },
+          { approverType: "ROLE", roleId: r2.id },
+          { approverType: "ROLE", roleId: r3.id },
+          { approverType: "ROLE", roleId: r4.id },
+        ],
       });
     },
     (err: unknown) =>
       err instanceof WorkflowValidationError &&
-      (err.message.includes("not found in organization") ||
-        err.message.includes("System administrators cannot be configured")),
+      err.message.includes("at most 3"),
   );
 
   // 4. Inactive role rejected
@@ -491,9 +507,10 @@ test("5. Workflow draft validation and publishing: rules enforcement and version
 
   const { workflow, version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Validation Test Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
     createdById: admin.id,
+    restrictToInitiatingRoles: false,
   });
 
   // 1. Validation fails when draft has 0 stages
@@ -504,7 +521,7 @@ test("5. Workflow draft validation and publishing: rules enforcement and version
   assert.equal(emptyValidation.valid, false);
   assert.ok(
     emptyValidation.errors.some((e) =>
-      e.includes("Workflow must contain at least one approval stage"),
+      e.includes("Workflow must contain at least one active approval stage"),
     ),
   );
 
@@ -519,7 +536,7 @@ test("5. Workflow draft validation and publishing: rules enforcement and version
     },
     (err: unknown) =>
       err instanceof WorkflowValidationError &&
-      err.message.includes("Workflow must contain at least one approval stage"),
+      err.message.includes("Workflow must contain at least one active approval stage"),
   );
 
   // 2. Add valid stage
@@ -604,9 +621,10 @@ test("6. Immutability: published and archived versions reject all stage modifica
 
   const { workflow, version } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Immutable Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
     createdById: admin.id,
+    restrictToInitiatingRoles: false,
   });
 
   const stage = await addStageToDraft({
@@ -712,9 +730,10 @@ test("7. Version management: deep clone to draft, single draft constraint, and i
 
   const { workflow, version: v1 } = await createWorkflowDraft({
     organizationId: org.id,
-    name: "Versioned Workflow",
+    category: "NORMAL",
     workflowType: "TRANSPORTATION_REQUEST",
     createdById: admin.id,
+    restrictToInitiatingRoles: false,
   });
 
   await addStageToDraft({

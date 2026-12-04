@@ -1,10 +1,12 @@
 import "server-only";
 
-import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import {
+  canCoverAllRolesWithDistinctApprovers,
   evaluateApproverEligibility,
   getEligibleApproverIdsForStage,
+  getEligibleApproversWithRolesForStage,
 } from "./eligibility";
 import {
   ApproverEligibilityError,
@@ -16,6 +18,7 @@ import {
   WorkflowNotFoundError,
   WorkflowValidationError,
 } from "./errors";
+import { getSystemDefaultWorkflow } from "./resolution";
 import type {
   ApprovalWorkflowWithVersion,
   CancelWorkflowInput,
@@ -25,21 +28,46 @@ import type {
   StartWorkflowInstanceInput,
 } from "./types";
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Starts a new workflow instance for a business entity.
- * - Resolves the current published workflow version.
- * - Binds the instance to this exact immutable version.
- * - Initializes the first stage instance in IN_PROGRESS status.
- * - Records audit events.
+ * Acquires an exclusive database row lock on an ApprovalWorkflowInstance using PostgreSQL SELECT ... FOR UPDATE.
+ */
+async function lockWorkflowInstance(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  instanceId: string,
+) {
+  if (!UUID_REGEX.test(instanceId) || !UUID_REGEX.test(organizationId)) {
+    throw new WorkflowNotFoundError("Workflow instance not found.");
+  }
+
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM approval_workflow_instances
+    WHERE id = ${instanceId}::uuid AND organization_id = ${organizationId}::uuid
+    FOR UPDATE
+  `;
+
+  if (!rows || rows.length === 0) {
+    throw new WorkflowNotFoundError("Workflow instance not found.");
+  }
+}
+
+/**
+ * Starts a new workflow instance for a business entity (Cycle 1, Stage 1 IN_PROGRESS).
  */
 export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
   const {
     organizationId,
     workflowType,
+    category = null,
+    initiatingRoleId = null,
     entityType,
     entityId,
     requesterId,
     departmentId,
+    requestSnapshot,
     tx: callerTx,
     resolvedWorkflow,
   } = input;
@@ -55,7 +83,6 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
   }
 
   const run = async (tx: Prisma.TransactionClient) => {
-    // 1. Verify requester belongs to organization and is active
     const requester = await tx.user.findFirst({
       where: { id: requesterId, organizationId, deletedAt: null },
     });
@@ -65,7 +92,6 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       );
     }
 
-    // 2. Verify department if provided
     if (departmentId) {
       const dept = await tx.department.findFirst({
         where: { id: departmentId, organizationId, deletedAt: null },
@@ -77,10 +103,65 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       }
     }
 
-    // 3. Find active workflow for this workflowType (or use resolvedWorkflow if provided)
     let workflow: ApprovalWorkflowWithVersion | null = null;
     if (resolvedWorkflow) {
       workflow = resolvedWorkflow;
+    } else if (workflowType === "TRANSPORTATION_REQUEST") {
+      const targetCategory = category ?? "NORMAL";
+      const activeNormal = await tx.approvalWorkflow.findFirst({
+        where: {
+          organizationId,
+          workflowType: "TRANSPORTATION_REQUEST",
+          ownershipType: "ORGANIZATION",
+          category: "NORMAL",
+          status: "ACTIVE",
+          deletedAt: null,
+        },
+        include: {
+          currentVersion: {
+            include: {
+              initiatingRoles: { include: { role: true } },
+              stages: {
+                where: { deletedAt: null },
+                include: { approvers: { include: { role: true } } },
+                orderBy: { stageOrder: "asc" },
+              },
+            },
+          },
+        },
+      });
+
+      if (activeNormal) {
+        if (targetCategory !== "NORMAL") {
+          const catWf = await tx.approvalWorkflow.findFirst({
+            where: {
+              organizationId,
+              workflowType: "TRANSPORTATION_REQUEST",
+              ownershipType: "ORGANIZATION",
+              category: targetCategory,
+              status: "ACTIVE",
+              deletedAt: null,
+            },
+            include: {
+              currentVersion: {
+                include: {
+                  initiatingRoles: { include: { role: true } },
+                  stages: {
+                    where: { deletedAt: null },
+                    include: { approvers: { include: { role: true } } },
+                    orderBy: { stageOrder: "asc" },
+                  },
+                },
+              },
+            },
+          });
+          workflow = (catWf ?? activeNormal) as ApprovalWorkflowWithVersion;
+        } else {
+          workflow = activeNormal as ApprovalWorkflowWithVersion;
+        }
+      } else {
+        workflow = await getSystemDefaultWorkflow(organizationId, tx);
+      }
     } else {
       workflow = (await tx.approvalWorkflow.findFirst({
         where: {
@@ -92,8 +173,10 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         include: {
           currentVersion: {
             include: {
+              initiatingRoles: { include: { role: true } },
               stages: {
-                include: { approvers: true },
+                where: { deletedAt: null },
+                include: { approvers: { include: { role: true } } },
                 orderBy: { stageOrder: "asc" },
               },
             },
@@ -121,15 +204,15 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       );
     }
 
-    if (version.stages.length === 0) {
+    const activeStages = version.stages.filter((s) => s.deletedAt === null);
+    if (activeStages.length === 0) {
       throw new WorkflowValidationError(
-        `Published workflow version (v${version.versionNumber}) has no configured stages.`,
+        `Published workflow version (v${version.versionNumber}) has no active stages.`,
       );
     }
 
-    const firstStage = version.stages[0];
+    const firstStage = activeStages[0];
 
-    // 4. Create workflow instance
     const instance = await tx.approvalWorkflowInstance.create({
       data: {
         organizationId,
@@ -137,18 +220,34 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         workflowVersionId: version.id,
         entityType,
         entityId,
+        category: category ?? workflow.category ?? null,
+        initiatingRoleId,
         departmentId: departmentId ?? null,
         requesterId,
         currentStageId: firstStage.id,
+        currentCycleNumber: 1,
         status: "IN_PROGRESS",
       },
     });
 
-    // 5. Create initial stage instance
+    const cycle = await tx.approvalWorkflowCycle.create({
+      data: {
+        organizationId,
+        instanceId: instance.id,
+        workflowVersionId: version.id,
+        cycleNumber: 1,
+        status: "IN_PROGRESS",
+        startedById: requesterId,
+        ...(requestSnapshot !== undefined ? { requestSnapshot } : {}),
+      },
+    });
+
     const stageInstance = await tx.approvalStageInstance.create({
       data: {
         organizationId,
         instanceId: instance.id,
+        cycleId: cycle.id,
+        cycleNumber: 1,
         stageId: firstStage.id,
         stageOrder: firstStage.stageOrder,
         iteration: 1,
@@ -156,7 +255,6 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       },
     });
 
-    // 6. Record audit events
     await tx.approvalWorkflowEvent.create({
       data: {
         organizationId,
@@ -166,10 +264,29 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         toStatus: "IN_PROGRESS",
         details: {
           workflowId: workflow.id,
+          workflowName: workflow.name,
+          ownershipType: workflow.ownershipType,
+          category: category ?? workflow.category ?? null,
           versionNumber: version.versionNumber,
+          cycleNumber: 1,
           entityType,
           entityId,
           departmentId: departmentId ?? null,
+        },
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId: instance.id,
+        eventType: "CYCLE_STARTED",
+        actorId: requesterId,
+        toStatus: "IN_PROGRESS",
+        details: {
+          cycleId: cycle.id,
+          cycleNumber: 1,
+          workflowVersionId: version.id,
         },
       },
     });
@@ -183,6 +300,7 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         actorId: requesterId,
         toStatus: "IN_PROGRESS",
         details: {
+          cycleNumber: 1,
           stageId: firstStage.id,
           stageName: firstStage.name,
           stageOrder: firstStage.stageOrder,
@@ -192,6 +310,7 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
 
     return {
       instance,
+      cycle,
       stageInstance,
       firstStage,
     };
@@ -201,7 +320,7 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
 }
 
 /**
- * Retrieves the comprehensive state of a workflow instance.
+ * Retrieves the comprehensive state of a workflow instance, including cycles and stage decisions.
  */
 export async function getWorkflowInstanceState(params: {
   organizationId: string;
@@ -212,18 +331,27 @@ export async function getWorkflowInstanceState(params: {
   const instance = await prisma.approvalWorkflowInstance.findFirst({
     where: { id: instanceId, organizationId },
     include: {
-      workflow: { select: { id: true, name: true, workflowType: true } },
+      workflow: {
+        select: {
+          id: true,
+          name: true,
+          workflowType: true,
+          category: true,
+          ownershipType: true,
+          isSystemDefault: true,
+        },
+      },
       workflowVersion: {
         select: {
           id: true,
           versionNumber: true,
           status: true,
           stages: {
+            where: { deletedAt: null },
             orderBy: { stageOrder: "asc" },
             include: {
               approvers: {
                 include: {
-                  user: { select: { id: true, firstName: true, lastName: true, email: true } },
                   role: { select: { id: true, name: true, slug: true } },
                 },
               },
@@ -231,6 +359,7 @@ export async function getWorkflowInstanceState(params: {
           },
         },
       },
+      initiatingRole: { select: { id: true, name: true, slug: true } },
       department: { select: { id: true, name: true } },
       requester: {
         select: { id: true, firstName: true, lastName: true, email: true },
@@ -238,15 +367,37 @@ export async function getWorkflowInstanceState(params: {
       cancelledBy: {
         select: { id: true, firstName: true, lastName: true, email: true },
       },
+      cycles: {
+        orderBy: { cycleNumber: "asc" },
+        include: {
+          stageInstances: {
+            orderBy: [{ stageOrder: "asc" }, { iteration: "asc" }],
+            include: {
+              stage: true,
+              decisions: {
+                orderBy: { decidedAt: "asc" },
+                include: {
+                  approver: {
+                    select: { id: true, firstName: true, lastName: true, email: true },
+                  },
+                  matchedRole: { select: { id: true, name: true, slug: true } },
+                },
+              },
+            },
+          },
+        },
+      },
       stageInstances: {
-        orderBy: [{ stageOrder: "asc" }, { iteration: "asc" }],
+        orderBy: [{ cycleNumber: "asc" }, { stageOrder: "asc" }, { iteration: "asc" }],
         include: {
           stage: true,
           decisions: {
+            orderBy: { decidedAt: "asc" },
             include: {
               approver: {
                 select: { id: true, firstName: true, lastName: true, email: true },
               },
+              matchedRole: { select: { id: true, name: true, slug: true } },
             },
           },
         },
@@ -258,7 +409,6 @@ export async function getWorkflowInstanceState(params: {
     throw new WorkflowNotFoundError("Workflow instance not found.");
   }
 
-  // Identify current active stage instance
   const activeStageInstance = instance.stageInstances.find(
     (si) => si.status === "IN_PROGRESS",
   );
@@ -281,24 +431,37 @@ export async function getWorkflowInstanceState(params: {
 }
 
 /**
- * Helper to advance a workflow instance to the next stage or complete it.
- * Must be executed within an active Prisma transaction.
+ * Advances a workflow instance to the next stage within the active cycle, or completes
+ * both the cycle and workflow instance as APPROVED.
  */
 async function advanceWorkflowOrComplete(params: {
-  tx: Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
+  tx: Prisma.TransactionClient;
   organizationId: string;
   instanceId: string;
+  cycleId: string | null;
+  cycleNumber: number;
   currentStageOrder: number;
   actorId: string;
 }) {
-  const { tx, organizationId, instanceId, currentStageOrder, actorId } = params;
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleId,
+    cycleNumber,
+    currentStageOrder,
+    actorId,
+  } = params;
 
   const instance = await tx.approvalWorkflowInstance.findUniqueOrThrow({
     where: { id: instanceId },
     include: {
       workflowVersion: {
         include: {
-          stages: { orderBy: { stageOrder: "asc" } },
+          stages: {
+            where: { deletedAt: null },
+            orderBy: { stageOrder: "asc" },
+          },
         },
       },
     },
@@ -311,7 +474,16 @@ async function advanceWorkflowOrComplete(params: {
   const now = new Date();
 
   if (!nextStage) {
-    // All stages completed: workflow approved!
+    if (cycleId) {
+      await tx.approvalWorkflowCycle.update({
+        where: { id: cycleId },
+        data: {
+          status: "APPROVED",
+          completedAt: now,
+        },
+      });
+    }
+
     const updatedInstance = await tx.approvalWorkflowInstance.update({
       where: { id: instanceId },
       data: {
@@ -329,7 +501,10 @@ async function advanceWorkflowOrComplete(params: {
         actorId,
         fromStatus: "IN_PROGRESS",
         toStatus: "APPROVED",
-        details: { completedAt: now.toISOString() },
+        details: {
+          cycleNumber,
+          completedAt: now.toISOString(),
+        },
       },
     });
 
@@ -340,7 +515,6 @@ async function advanceWorkflowOrComplete(params: {
     };
   }
 
-  // Advance to next stage
   const updatedInstance = await tx.approvalWorkflowInstance.update({
     where: { id: instanceId },
     data: {
@@ -352,9 +526,11 @@ async function advanceWorkflowOrComplete(params: {
     data: {
       organizationId,
       instanceId,
+      cycleId,
+      cycleNumber,
       stageId: nextStage.id,
       stageOrder: nextStage.stageOrder,
-      iteration: 1,
+      iteration: cycleNumber,
       status: "IN_PROGRESS",
       enteredAt: now,
     },
@@ -370,6 +546,7 @@ async function advanceWorkflowOrComplete(params: {
       fromStatus: "IN_PROGRESS",
       toStatus: "IN_PROGRESS",
       details: {
+        cycleNumber,
         stageId: nextStage.id,
         stageName: nextStage.name,
         stageOrder: nextStage.stageOrder,
@@ -384,47 +561,18 @@ async function advanceWorkflowOrComplete(params: {
   };
 }
 
-const UUID_REGEX =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/**
- * Acquires an exclusive database row lock on an ApprovalWorkflowInstance using PostgreSQL SELECT ... FOR UPDATE.
- * Serializes workflow decisions, skips, resubmissions, and cancellations within the active transaction.
- */
-async function lockWorkflowInstance(
-  tx: Prisma.TransactionClient,
-  organizationId: string,
-  instanceId: string,
-) {
-  if (!UUID_REGEX.test(instanceId) || !UUID_REGEX.test(organizationId)) {
-    throw new WorkflowNotFoundError("Workflow instance not found.");
-  }
-
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM approval_workflow_instances
-    WHERE id = ${instanceId}::uuid AND organization_id = ${organizationId}::uuid
-    FOR UPDATE
-  `;
-
-  if (!rows || rows.length === 0) {
-    throw new WorkflowNotFoundError("Workflow instance not found.");
-  }
-}
-
 /**
  * Records an approval decision for an active stage instance.
  *
  * Enforces:
- * - Transactional isolation and concurrency safety.
- * - Instance and stage must be IN_PROGRESS.
- * - Self-approval prevention.
- * - Server-side approver eligibility evaluation.
- * - Duplicate decision prevention (one decision per approver per stage iteration).
- * - Decision policies:
- *   - REJECT: Immediately terminates the workflow.
- *   - REQUEST_CHANGES: Pauses workflow and returns it to requester.
- *   - APPROVE with ANY_ONE: First valid approval completes stage and advances.
- *   - APPROVE with ALL: Completes stage only when all required eligible approvers have approved.
+ * - Row-level locking (`FOR UPDATE`) and conditional status updates.
+ * - Role-based approver eligibility + self-approval prohibition.
+ * - Duplicate decision prevention per stage iteration/cycle.
+ * - ANY_ONE: first valid approval completes stage.
+ * - ALL: every assigned role must be represented by at least one distinct valid approver;
+ *   one user holding multiple roles counts as one person, not multiple approvals.
+ * - REJECT: immediately terminates stage, cycle, and workflow.
+ * - REQUEST_CHANGES: pauses stage, cycle, and workflow for requester resubmission.
  */
 export async function recordApprovalDecision(input: RecordDecisionInput) {
   const {
@@ -445,23 +593,14 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
   }
 
   const run = async (tx: Prisma.TransactionClient) => {
-    // 0. Acquire exclusive row lock on the workflow instance to serialize decisions
     await lockWorkflowInstance(tx, organizationId, instanceId);
 
-    // 1. Load instance and active stage instance with row lock consideration
     const instance = await tx.approvalWorkflowInstance.findFirst({
       where: { id: instanceId, organizationId },
       include: {
-        workflowVersion: {
-          include: {
-            stages: {
-              include: { approvers: true },
-            },
-          },
-        },
         stageInstances: {
           where: { status: "IN_PROGRESS" },
-          orderBy: [{ stageOrder: "desc" }, { iteration: "desc" }],
+          orderBy: [{ cycleNumber: "desc" }, { stageOrder: "desc" }, { iteration: "desc" }],
           take: 1,
           include: { stage: true },
         },
@@ -487,14 +626,12 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
 
     const currentStage = activeStageInstance.stage;
 
-    // 2. Self-approval check
     if (approverId === instance.requesterId) {
       throw new SelfApprovalProhibitedError(
         "Requesters are prohibited from approving their own workflow requests.",
       );
     }
 
-    // 3. Server-side approver eligibility check
     const eligibility = await evaluateApproverEligibility({
       organizationId,
       stageId: currentStage.id,
@@ -510,7 +647,6 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
       );
     }
 
-    // 4. Duplicate decision prevention
     const existingDecision = await tx.approvalDecision.findUnique({
       where: {
         stageInstanceId_approverId: {
@@ -522,26 +658,27 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
 
     if (existingDecision) {
       throw new DuplicateDecisionError(
-        "Approver has already recorded a decision for this stage iteration.",
+        "Approver has already recorded a decision for this stage.",
       );
     }
 
     const now = new Date();
+    const matchedRoleId = eligibility.matchedRoleId ?? null;
 
-    // 5. Create decision record
     const decision = await tx.approvalDecision.create({
       data: {
         organizationId,
         instanceId,
         stageInstanceId: activeStageInstance.id,
+        cycleNumber: activeStageInstance.cycleNumber,
         approverId,
+        matchedRoleId,
         decisionType,
         comment: comment?.trim() ?? null,
         decidedAt: now,
       },
     });
 
-    // Record decision audit event
     await tx.approvalWorkflowEvent.create({
       data: {
         organizationId,
@@ -554,14 +691,14 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         details: {
           decisionId: decision.id,
           decisionType,
+          matchedRoleId,
+          cycleNumber: activeStageInstance.cycleNumber,
           comment: comment?.trim() ?? null,
         },
       },
     });
 
-    // 6. Handle decision logic
     if (decisionType === "REJECT") {
-      // Conditionally update active stage instance to guarantee concurrency safety
       const affectedStage = await tx.approvalStageInstance.updateMany({
         where: { id: activeStageInstance.id, status: "IN_PROGRESS" },
         data: {
@@ -572,12 +709,19 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
       });
 
       if (affectedStage.count === 0) {
-        throw new StageNotActiveError(
-          "Stage is no longer active for decisions.",
-        );
+        throw new StageNotActiveError("Stage is no longer active for decisions.");
       }
 
-      // Mark workflow instance REJECTED
+      if (activeStageInstance.cycleId) {
+        await tx.approvalWorkflowCycle.update({
+          where: { id: activeStageInstance.cycleId },
+          data: {
+            status: "REJECTED",
+            completedAt: now,
+          },
+        });
+      }
+
       const updatedInstance = await tx.approvalWorkflowInstance.update({
         where: { id: instanceId },
         data: {
@@ -596,7 +740,12 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
           actorId: approverId,
           fromStatus: "IN_PROGRESS",
           toStatus: "REJECTED",
-          details: { reason: comment?.trim() },
+          details: {
+            reason: comment?.trim(),
+            cycleNumber: activeStageInstance.cycleNumber,
+            stageName: currentStage.name,
+            matchedRoleId,
+          },
         },
       });
 
@@ -608,27 +757,35 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         outcome: "REJECTED" as const,
         decision,
         stageInstance: updatedStageInstance,
+        stage: currentStage,
         instance: updatedInstance,
       };
     }
 
     if (decisionType === "REQUEST_CHANGES") {
-      // Conditionally update active stage instance to guarantee concurrency safety
       const affectedStage = await tx.approvalStageInstance.updateMany({
         where: { id: activeStageInstance.id, status: "IN_PROGRESS" },
         data: {
           status: "CHANGES_REQUESTED",
+          completedAt: now,
           decisionSummary: `Changes requested: ${comment?.trim()}`,
         },
       });
 
       if (affectedStage.count === 0) {
-        throw new StageNotActiveError(
-          "Stage is no longer active for decisions.",
-        );
+        throw new StageNotActiveError("Stage is no longer active for decisions.");
       }
 
-      // Mark workflow instance CHANGES_REQUESTED
+      if (activeStageInstance.cycleId) {
+        await tx.approvalWorkflowCycle.update({
+          where: { id: activeStageInstance.cycleId },
+          data: {
+            status: "CHANGES_REQUESTED",
+            completedAt: now,
+          },
+        });
+      }
+
       const updatedInstance = await tx.approvalWorkflowInstance.update({
         where: { id: instanceId },
         data: {
@@ -645,7 +802,12 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
           actorId: approverId,
           fromStatus: "IN_PROGRESS",
           toStatus: "CHANGES_REQUESTED",
-          details: { reason: comment?.trim() },
+          details: {
+            reason: comment?.trim(),
+            cycleNumber: activeStageInstance.cycleNumber,
+            stageName: currentStage.name,
+            matchedRoleId,
+          },
         },
       });
 
@@ -657,13 +819,13 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         outcome: "CHANGES_REQUESTED" as const,
         decision,
         stageInstance: updatedStageInstance,
+        stage: currentStage,
         instance: updatedInstance,
       };
     }
 
     if (decisionType === "APPROVE") {
       if (currentStage.approvalPolicy === "ANY_ONE") {
-        // ANY_ONE: Conditionally update stage instance to guarantee atomic first-approver win
         const affectedStage = await tx.approvalStageInstance.updateMany({
           where: { id: activeStageInstance.id, status: "IN_PROGRESS" },
           data: {
@@ -688,7 +850,12 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
             actorId: approverId,
             fromStatus: "IN_PROGRESS",
             toStatus: "APPROVED",
-            details: { policy: "ANY_ONE", approvedBy: approverId },
+            details: {
+              policy: "ANY_ONE",
+              approvedBy: approverId,
+              matchedRoleId,
+              cycleNumber: activeStageInstance.cycleNumber,
+            },
           },
         });
 
@@ -696,6 +863,8 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
           tx,
           organizationId,
           instanceId,
+          cycleId: activeStageInstance.cycleId,
+          cycleNumber: activeStageInstance.cycleNumber,
           currentStageOrder: activeStageInstance.stageOrder,
           actorId: approverId,
         });
@@ -703,55 +872,94 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         return {
           outcome: advanceResult.outcome,
           decision,
+          stage: currentStage,
+          stageInstance: activeStageInstance,
           instance: advanceResult.instance,
           nextStageInstance: advanceResult.nextStageInstance,
         };
       }
 
       if (currentStage.approvalPolicy === "ALL") {
-        // ALL: Every required eligible approver must approve
-        const requiredApproverIds = await getEligibleApproverIdsForStage({
-          organizationId,
-          stageId: currentStage.id,
-          requesterId: instance.requesterId,
-          departmentId: instance.departmentId,
-          tx,
-        });
+        const { stageRoleIds, approvers: eligibleApproverList } =
+          await getEligibleApproversWithRolesForStage({
+            organizationId,
+            stageId: currentStage.id,
+            requesterId: instance.requesterId,
+            departmentId: instance.departmentId,
+            tx,
+          });
 
-        // Query all APPROVE decisions recorded for this stage instance
+        if (stageRoleIds.length === 0) {
+          throw new WorkflowValidationError(
+            "No active approval roles exist for this stage.",
+          );
+        }
+
+        const eligibleByUser = new Map(
+          eligibleApproverList.map((a) => [a.userId, a.roleIds]),
+        );
+
         const allApproveDecisions = await tx.approvalDecision.findMany({
           where: {
             stageInstanceId: activeStageInstance.id,
             decisionType: "APPROVE",
           },
-          select: { approverId: true },
+          select: { approverId: true, matchedRoleId: true },
         });
 
-        const approvedUserIds = new Set(allApproveDecisions.map((d) => d.approverId));
-        // Add the current decision's approver
-        approvedUserIds.add(approverId);
+        const approverRoleSets: Array<{ userId: string; roleIds: string[] }> = [];
+        const seenUsers = new Set<string>();
 
-        const pendingApproverIds = requiredApproverIds.filter(
-          (id) => !approvedUserIds.has(id),
+        for (const d of allApproveDecisions) {
+          if (seenUsers.has(d.approverId)) continue;
+          seenUsers.add(d.approverId);
+          const currentRoles = eligibleByUser.get(d.approverId);
+          const roleList =
+            currentRoles && currentRoles.length > 0
+              ? currentRoles
+              : d.matchedRoleId
+                ? [d.matchedRoleId]
+                : [];
+          if (roleList.length > 0) {
+            approverRoleSets.push({ userId: d.approverId, roleIds: roleList });
+          }
+        }
+
+        if (!seenUsers.has(approverId)) {
+          seenUsers.add(approverId);
+          const currentRoles =
+            eligibility.matchedRoleIds && eligibility.matchedRoleIds.length > 0
+              ? eligibility.matchedRoleIds
+              : matchedRoleId
+                ? [matchedRoleId]
+                : [];
+          if (currentRoles.length > 0) {
+            approverRoleSets.push({ userId: approverId, roleIds: currentRoles });
+          }
+        }
+
+        const coverage = canCoverAllRolesWithDistinctApprovers(
+          stageRoleIds,
+          approverRoleSets,
         );
 
-        if (pendingApproverIds.length > 0) {
-          // Stage remains IN_PROGRESS awaiting remaining approvers
+        if (!coverage.complete) {
           return {
             outcome: "DECISION_RECORDED" as const,
             decision,
+            stage: currentStage,
             stageInstance: activeStageInstance,
-            pendingApproverIds,
+            instance,
+            pendingRoleIds: coverage.uncoveredRoleIds,
           };
         }
 
-        // All required approvers have approved!
         const affectedStage = await tx.approvalStageInstance.updateMany({
           where: { id: activeStageInstance.id, status: "IN_PROGRESS" },
           data: {
             status: "APPROVED",
             completedAt: now,
-            decisionSummary: `Approved by all ${requiredApproverIds.length} required approvers`,
+            decisionSummary: `Approved across all ${stageRoleIds.length} assigned role(s)`,
           },
         });
 
@@ -772,7 +980,9 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
             toStatus: "APPROVED",
             details: {
               policy: "ALL",
-              totalApprovers: requiredApproverIds.length,
+              requiredRoleCount: stageRoleIds.length,
+              coveredRoles: coverage.coveredRoleIds,
+              cycleNumber: activeStageInstance.cycleNumber,
             },
           },
         });
@@ -781,6 +991,8 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
           tx,
           organizationId,
           instanceId,
+          cycleId: activeStageInstance.cycleId,
+          cycleNumber: activeStageInstance.cycleNumber,
           currentStageOrder: activeStageInstance.stageOrder,
           actorId: approverId,
         });
@@ -788,13 +1000,17 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         return {
           outcome: advanceResult.outcome,
           decision,
+          stage: currentStage,
+          stageInstance: activeStageInstance,
           instance: advanceResult.instance,
           nextStageInstance: advanceResult.nextStageInstance,
         };
       }
     }
 
-    throw new WorkflowValidationError(`Unsupported decision type "${decisionType}".`);
+    throw new WorkflowValidationError(
+      `Unsupported decision type "${decisionType}".`,
+    );
   };
 
   return callerTx ? run(callerTx) : prisma.$transaction(run);
@@ -802,9 +1018,6 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
 
 /**
  * Skips an optional stage through an explicit engine operation.
- * - Stage MUST be configured as isOptional = true.
- * - Records who skipped it, when, and why.
- * - Mandatory stages cannot be skipped.
  */
 export async function skipOptionalStage(input: SkipOptionalStageInput) {
   const { organizationId, instanceId, actorId, reason, tx: callerTx } = input;
@@ -816,24 +1029,23 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
   }
 
   const run = async (tx: Prisma.TransactionClient) => {
-    // 1. Verify actor exists and is active
     const actor = await tx.user.findFirst({
       where: { id: actorId, organizationId, deletedAt: null },
     });
     if (!actor || actor.status !== "ACTIVE") {
-      throw new WorkflowValidationError("Actor not found or not active in the organization.");
+      throw new WorkflowValidationError(
+        "Actor not found or not active in the organization.",
+      );
     }
 
-    // 2. Acquire exclusive row lock on the workflow instance
     await lockWorkflowInstance(tx, organizationId, instanceId);
 
-    // 3. Load instance and active stage
     const instance = await tx.approvalWorkflowInstance.findFirst({
       where: { id: instanceId, organizationId },
       include: {
         stageInstances: {
           where: { status: "IN_PROGRESS" },
-          orderBy: [{ stageOrder: "desc" }, { iteration: "desc" }],
+          orderBy: [{ cycleNumber: "desc" }, { stageOrder: "desc" }, { iteration: "desc" }],
           take: 1,
           include: { stage: true },
         },
@@ -857,14 +1069,12 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
 
     const stage = activeStageInstance.stage;
 
-    // 3. Mandatory stage check: Only optional stages can be skipped
     if (!stage.isOptional) {
       throw new MandatoryStageCannotBeSkippedError(
         `Stage "${stage.name}" is mandatory and cannot be skipped.`,
       );
     }
 
-    // 4. Verify approver eligibility for this stage
     const eligibility = await evaluateApproverEligibility({
       organizationId,
       stageId: stage.id,
@@ -882,9 +1092,8 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
 
     const now = new Date();
 
-    // 5. Mark stage instance as SKIPPED
-    await tx.approvalStageInstance.update({
-      where: { id: activeStageInstance.id },
+    const affected = await tx.approvalStageInstance.updateMany({
+      where: { id: activeStageInstance.id, status: "IN_PROGRESS" },
       data: {
         status: "SKIPPED",
         completedAt: now,
@@ -892,13 +1101,18 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
       },
     });
 
-    // 6. Record skip decision and audit events
+    if (affected.count === 0) {
+      throw new StageNotActiveError("Stage is no longer active.");
+    }
+
     const decision = await tx.approvalDecision.create({
       data: {
         organizationId,
         instanceId,
         stageInstanceId: activeStageInstance.id,
+        cycleNumber: activeStageInstance.cycleNumber,
         approverId: actorId,
+        matchedRoleId: eligibility.matchedRoleId ?? null,
         decisionType: "SKIP",
         comment: reason.trim(),
         decidedAt: now,
@@ -915,6 +1129,7 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
         fromStatus: "IN_PROGRESS",
         toStatus: "SKIPPED",
         details: {
+          cycleNumber: activeStageInstance.cycleNumber,
           skippedStageId: stage.id,
           stageName: stage.name,
           reason: reason.trim(),
@@ -922,11 +1137,12 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
       },
     });
 
-    // 7. Advance to next stage or complete workflow
     const advanceResult = await advanceWorkflowOrComplete({
       tx,
       organizationId,
       instanceId,
+      cycleId: activeStageInstance.cycleId,
+      cycleNumber: activeStageInstance.cycleNumber,
       currentStageOrder: activeStageInstance.stageOrder,
       actorId,
     });
@@ -934,6 +1150,7 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
     return {
       outcome: advanceResult.outcome,
       decision,
+      stage,
       instance: advanceResult.instance,
       nextStageInstance: advanceResult.nextStageInstance,
     };
@@ -943,24 +1160,38 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
 }
 
 /**
- * Resubmits a workflow request that has had changes requested.
- * - Transitions workflow back to IN_PROGRESS.
- * - Creates a new iteration of the stage where changes were requested.
- * - Records audit event.
+ * Resubmits a workflow request that had changes requested.
+ * Issue #58 Section 13:
+ * - Preserves all prior cycle stage instances & approval decisions untouched.
+ * - Starts a brand new Approval Cycle (`cycleNumber + 1`) from Stage 1 on the pinned version.
+ * - Prior decisions never count toward the new cycle.
  */
 export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
-  const { organizationId, instanceId, requesterId, comment, tx: callerTx } = input;
+  const {
+    organizationId,
+    instanceId,
+    requesterId,
+    comment,
+    requestSnapshot,
+    tx: callerTx,
+  } = input;
 
   const run = async (tx: Prisma.TransactionClient) => {
-    // 1. Acquire exclusive row lock on the workflow instance
     await lockWorkflowInstance(tx, organizationId, instanceId);
 
-    // 2. Load instance and last stage instance
     const instance = await tx.approvalWorkflowInstance.findFirst({
       where: { id: instanceId, organizationId },
       include: {
+        workflowVersion: {
+          include: {
+            stages: {
+              where: { deletedAt: null },
+              orderBy: { stageOrder: "asc" },
+            },
+          },
+        },
         stageInstances: {
-          orderBy: [{ stageOrder: "desc" }, { iteration: "desc" }],
+          orderBy: [{ cycleNumber: "desc" }, { stageOrder: "desc" }, { iteration: "desc" }],
           take: 1,
           include: { stage: true },
         },
@@ -977,27 +1208,29 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       );
     }
 
-    // Only the requester (or authorized admin) can resubmit
     if (requesterId !== instance.requesterId) {
       throw new UnauthorizedWorkflowActionError(
         "Only the original requester may resubmit corrected requests.",
       );
     }
 
-    const lastStageInstance = instance.stageInstances[0];
-    if (!lastStageInstance) {
-      throw new StageNotActiveError("No stage instance found to resume.");
+    const stages = instance.workflowVersion.stages;
+    if (!stages || stages.length === 0) {
+      throw new StageNotActiveError(
+        "No active workflow stages found on the pinned workflow version.",
+      );
     }
 
+    const firstStage = stages[0];
     const now = new Date();
-    const nextIteration = lastStageInstance.iteration + 1;
+    const nextCycleNumber = instance.currentCycleNumber + 1;
 
-    // Conditionally update workflow instance to guarantee concurrency safety
     const affected = await tx.approvalWorkflowInstance.updateMany({
       where: { id: instanceId, status: "CHANGES_REQUESTED" },
       data: {
         status: "IN_PROGRESS",
-        currentStageId: lastStageInstance.stageId,
+        currentStageId: firstStage.id,
+        currentCycleNumber: nextCycleNumber,
       },
     });
 
@@ -1007,20 +1240,34 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       );
     }
 
-    // Create fresh stage instance iteration
+    const newCycle = await tx.approvalWorkflowCycle.create({
+      data: {
+        organizationId,
+        instanceId,
+        workflowVersionId: instance.workflowVersionId,
+        cycleNumber: nextCycleNumber,
+        status: "IN_PROGRESS",
+        startedById: requesterId,
+        startedAt: now,
+        resubmissionComment: comment?.trim() ?? null,
+        ...(requestSnapshot !== undefined ? { requestSnapshot } : {}),
+      },
+    });
+
     const newStageInstance = await tx.approvalStageInstance.create({
       data: {
         organizationId,
         instanceId,
-        stageId: lastStageInstance.stageId,
-        stageOrder: lastStageInstance.stageOrder,
-        iteration: nextIteration,
+        cycleId: newCycle.id,
+        cycleNumber: nextCycleNumber,
+        stageId: firstStage.id,
+        stageOrder: firstStage.stageOrder,
+        iteration: nextCycleNumber,
         status: "IN_PROGRESS",
         enteredAt: now,
       },
     });
 
-    // Fetch updated instance
     const updatedInstance = await tx.approvalWorkflowInstance.findUniqueOrThrow({
       where: { id: instanceId },
     });
@@ -1035,15 +1282,53 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
         fromStatus: "CHANGES_REQUESTED",
         toStatus: "IN_PROGRESS",
         details: {
-          iteration: nextIteration,
+          cycleNumber: nextCycleNumber,
+          iteration: nextCycleNumber,
           comment: comment?.trim() ?? null,
+          restartedFromStageOrder: firstStage.stageOrder,
+          restartedFromStageName: firstStage.name,
+        },
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        eventType: "CYCLE_STARTED",
+        actorId: requesterId,
+        fromStatus: "CHANGES_REQUESTED",
+        toStatus: "IN_PROGRESS",
+        details: {
+          cycleId: newCycle.id,
+          cycleNumber: nextCycleNumber,
+          workflowVersionId: instance.workflowVersionId,
+        },
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        stageInstanceId: newStageInstance.id,
+        eventType: "STAGE_ENTERED",
+        actorId: requesterId,
+        toStatus: "IN_PROGRESS",
+        details: {
+          cycleNumber: nextCycleNumber,
+          stageId: firstStage.id,
+          stageName: firstStage.name,
+          stageOrder: firstStage.stageOrder,
         },
       },
     });
 
     return {
       instance: updatedInstance,
+      cycle: newCycle,
       stageInstance: newStageInstance,
+      firstStage,
     };
   };
 
@@ -1063,23 +1348,25 @@ export async function cancelWorkflowInstance(input: CancelWorkflowInput) {
   }
 
   const run = async (tx: Prisma.TransactionClient) => {
-    // 1. Verify actor
     const actor = await tx.user.findFirst({
       where: { id: actorId, organizationId, deletedAt: null },
     });
     if (!actor || actor.status !== "ACTIVE") {
-      throw new WorkflowValidationError("Actor not found or not active in the organization.");
+      throw new WorkflowValidationError(
+        "Actor not found or not active in the organization.",
+      );
     }
 
-    // 2. Acquire exclusive row lock on the workflow instance
     await lockWorkflowInstance(tx, organizationId, instanceId);
 
-    // 3. Load instance
     const instance = await tx.approvalWorkflowInstance.findFirst({
       where: { id: instanceId, organizationId },
       include: {
         stageInstances: {
           where: { status: "IN_PROGRESS" },
+        },
+        cycles: {
+          where: { status: { in: ["IN_PROGRESS", "CHANGES_REQUESTED", "PENDING"] } },
         },
       },
     });
@@ -1100,7 +1387,6 @@ export async function cancelWorkflowInstance(input: CancelWorkflowInput) {
 
     const now = new Date();
 
-    // 3. Cancel any currently active stage instance
     for (const activeStage of instance.stageInstances) {
       await tx.approvalStageInstance.update({
         where: { id: activeStage.id },
@@ -1112,7 +1398,16 @@ export async function cancelWorkflowInstance(input: CancelWorkflowInput) {
       });
     }
 
-    // 4. Update workflow instance
+    for (const activeCycle of instance.cycles) {
+      await tx.approvalWorkflowCycle.update({
+        where: { id: activeCycle.id },
+        data: {
+          status: "CANCELLED",
+          completedAt: now,
+        },
+      });
+    }
+
     const updatedInstance = await tx.approvalWorkflowInstance.update({
       where: { id: instanceId },
       data: {
@@ -1125,7 +1420,6 @@ export async function cancelWorkflowInstance(input: CancelWorkflowInput) {
       },
     });
 
-    // 5. Audit event
     await tx.approvalWorkflowEvent.create({
       data: {
         organizationId,
@@ -1134,7 +1428,10 @@ export async function cancelWorkflowInstance(input: CancelWorkflowInput) {
         actorId,
         fromStatus: instance.status,
         toStatus: "CANCELLED",
-        details: { reason: reason.trim() },
+        details: {
+          reason: reason.trim(),
+          cycleNumber: instance.currentCycleNumber,
+        },
       },
     });
 
@@ -1168,6 +1465,7 @@ export async function getWorkflowHistory(params: {
       stageInstance: {
         select: {
           id: true,
+          cycleNumber: true,
           stageOrder: true,
           iteration: true,
           stage: { select: { name: true } },

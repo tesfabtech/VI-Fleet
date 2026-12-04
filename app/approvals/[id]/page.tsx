@@ -2,8 +2,14 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { evaluateApproverEligibility } from "@/lib/workflow";
+import {
+  canCoverAllRolesWithDistinctApprovers,
+  evaluateApproverEligibility,
+  getCategoryDefinition,
+  getEligibleApproversWithRolesForStage,
+} from "@/lib/workflow";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
+import { PERMISSIONS, resolveAuthorizationContextForUser } from "@/lib/rbac";
 import DecisionForm from "./decision-form";
 
 function formatAddisDate(date: Date) {
@@ -59,105 +65,54 @@ export default async function ApprovalDetailPage({
 
   const organizationId = user.organizationId;
 
-  // Find workflow instance by ID or by entityId
-  let instance = await prisma.approvalWorkflowInstance.findFirst({
-    where: {
-      id,
-      organizationId,
-    },
-    include: {
-      workflow: true,
-      workflowVersion: {
-        include: {
-          stages: {
-            orderBy: { stageOrder: "asc" },
-            include: { approvers: true },
+  const instanceInclude = {
+    workflow: true,
+    workflowVersion: {
+      include: {
+        stages: {
+          where: { deletedAt: null },
+          orderBy: { stageOrder: "asc" as const },
+          include: {
+            approvers: {
+              include: { role: { select: { id: true, name: true } } },
+            },
           },
         },
       },
-      department: true,
-      requester: {
-        select: {
-          id: true,
-          firstName: true,
-          middleName: true,
-          lastName: true,
-          email: true,
-        },
+    },
+    department: true,
+    requester: {
+      select: {
+        id: true,
+        firstName: true,
+        middleName: true,
+        lastName: true,
+        email: true,
       },
-      cancelledBy: {
-        select: {
-          id: true,
-          firstName: true,
-          lastName: true,
-          email: true,
-        },
+    },
+    cancelledBy: {
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        email: true,
       },
-      stageInstances: {
-        orderBy: [{ stageOrder: "asc" }, { iteration: "asc" }],
-        include: {
-          stage: true,
-          decisions: {
-            orderBy: { decidedAt: "asc" },
-            include: {
-              approver: {
-                select: {
-                  id: true,
-                  firstName: true,
-                  middleName: true,
-                  lastName: true,
-                  email: true,
+    },
+    cycles: {
+      orderBy: { cycleNumber: "asc" as const },
+      include: {
+        stageInstances: {
+          orderBy: { stageOrder: "asc" as const },
+          include: {
+            stage: {
+              include: {
+                approvers: {
+                  include: { role: { select: { id: true, name: true } } },
                 },
               },
             },
-          },
-        },
-      },
-    },
-  });
-
-  if (!instance) {
-    // Check if the id passed was a TransportationRequest ID
-    instance = await prisma.approvalWorkflowInstance.findFirst({
-      where: {
-        entityType: "TRANSPORTATION_REQUEST",
-        entityId: id,
-        organizationId,
-      },
-      include: {
-        workflow: true,
-        workflowVersion: {
-          include: {
-            stages: {
-              orderBy: { stageOrder: "asc" },
-              include: { approvers: true },
-            },
-          },
-        },
-        department: true,
-        requester: {
-          select: {
-            id: true,
-            firstName: true,
-            middleName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-        cancelledBy: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-        stageInstances: {
-          orderBy: [{ stageOrder: "asc" }, { iteration: "asc" }],
-          include: {
-            stage: true,
             decisions: {
-              orderBy: { decidedAt: "asc" },
+              orderBy: { decidedAt: "asc" as const },
               include: {
                 approver: {
                   select: {
@@ -168,11 +123,60 @@ export default async function ApprovalDetailPage({
                     email: true,
                   },
                 },
+                matchedRole: { select: { id: true, name: true } },
               },
             },
           },
         },
       },
+    },
+    stageInstances: {
+      orderBy: [{ cycleNumber: "asc" as const }, { stageOrder: "asc" as const }, { iteration: "asc" as const }],
+      include: {
+        stage: {
+          include: {
+            approvers: {
+              include: { role: { select: { id: true, name: true } } },
+            },
+          },
+        },
+        decisions: {
+          orderBy: { decidedAt: "asc" as const },
+          include: {
+            approver: {
+              select: {
+                id: true,
+                firstName: true,
+                middleName: true,
+                lastName: true,
+                email: true,
+              },
+            },
+            matchedRole: { select: { id: true, name: true } },
+          },
+        },
+      },
+    },
+  };
+
+  // Find workflow instance by ID or by entityId
+  let instance = await prisma.approvalWorkflowInstance.findFirst({
+    where: {
+      id,
+      organizationId,
+    },
+    include: instanceInclude,
+  });
+
+  if (!instance) {
+    // Check if the id passed was a TransportationRequest ID
+    instance = await prisma.approvalWorkflowInstance.findFirst({
+      where: {
+        entityType: "TRANSPORTATION_REQUEST",
+        entityId: id,
+        organizationId,
+      },
+      include: instanceInclude,
     });
   }
 
@@ -201,6 +205,7 @@ export default async function ApprovalDetailPage({
   let isEligibleApprover = false;
   let eligibilityReason: string | undefined;
   let hasAlreadyDecided = false;
+  let allPolicyRoleStatus: Array<{ roleName: string; satisfied: boolean }> = [];
 
   if (activeStageInstance && instance.status === "IN_PROGRESS") {
     hasAlreadyDecided = activeStageInstance.decisions.some(
@@ -217,6 +222,59 @@ export default async function ApprovalDetailPage({
 
     isEligibleApprover = check.eligible;
     eligibilityReason = check.reason;
+
+    if (activeStageInstance.stage.approvalPolicy === "ALL") {
+      const { stageRoleIds, approvers: eligibleList } =
+        await getEligibleApproversWithRolesForStage({
+          organizationId,
+          stageId: activeStageInstance.stageId,
+          requesterId: instance.requesterId,
+          departmentId: instance.departmentId,
+        });
+      const eligibleByUser = new Map(eligibleList.map((e) => [e.userId, e.roleIds]));
+      const approvedUsers: Array<{ userId: string; roleIds: string[] }> = [];
+      const seen = new Set<string>();
+      for (const d of activeStageInstance.decisions) {
+        if (d.decisionType !== "APPROVE" || seen.has(d.approverId)) continue;
+        seen.add(d.approverId);
+        const r = eligibleByUser.get(d.approverId);
+        const roleList = r && r.length > 0 ? r : d.matchedRoleId ? [d.matchedRoleId] : [];
+        if (roleList.length > 0) approvedUsers.push({ userId: d.approverId, roleIds: roleList });
+      }
+      const coverage = canCoverAllRolesWithDistinctApprovers(stageRoleIds, approvedUsers);
+      const uncoveredSet = new Set(coverage.uncoveredRoleIds);
+      allPolicyRoleStatus = activeStageInstance.stage.approvers
+        .filter((a) => Boolean(a.roleId))
+        .map((a) => ({
+          roleName: a.role?.name ?? a.roleId ?? a.approverType,
+          satisfied: !uncoveredSet.has(a.roleId!),
+        }));
+    }
+  }
+
+  // Enforce tenant & participant/viewer authorization
+  const hasParticipated = instance.stageInstances.some((si) =>
+    si.decisions.some((d) => d.approverId === user.id),
+  );
+  if (
+    instance.requesterId !== user.id &&
+    !isEligibleApprover &&
+    !hasParticipated
+  ) {
+    const authCtx = await resolveAuthorizationContextForUser(user.id);
+    const scope = {
+      organizationId,
+      departmentId: instance.departmentId,
+    };
+    const canView =
+      authCtx &&
+      (authCtx.isSystemAdministrator ||
+        authCtx.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, scope) ||
+        authCtx.hasPermission(PERMISSIONS.REQUESTS_VIEW, scope) ||
+        authCtx.hasPermission(PERMISSIONS.REQUESTS_APPROVE, scope));
+    if (!canView) {
+      notFound();
+    }
   }
 
   const requesterName =
@@ -230,6 +288,9 @@ export default async function ApprovalDetailPage({
     ? decodeSpecialRequirements(transportationRequest.specialRequirements)
     : null;
 
+  const categoryLabel = getCategoryDefinition(
+    transportationRequest?.category ?? instance.category ?? "NORMAL",
+  ).label;
   const currentBadge = STATUS_BADGES[instance.status] ?? STATUS_BADGES.PENDING;
 
   return (
@@ -243,10 +304,13 @@ export default async function ApprovalDetailPage({
         </Link>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1 className="text-2xl font-bold tracking-tight text-slate-900">
                 {transportationRequest?.purpose ?? instance.workflow.name}
               </h1>
+              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
+                {categoryLabel}
+              </span>
               <span
                 className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold ${currentBadge.bg} ${currentBadge.text}`}
               >
@@ -254,13 +318,39 @@ export default async function ApprovalDetailPage({
               </span>
             </div>
             <p className="mt-1 text-sm text-slate-500">
-              {instance.workflow.name} (v{instance.workflowVersion.versionNumber}) • Requested by{" "}
+              {instance.workflow.name} (v{instance.workflowVersion.versionNumber}) • Cycle #{instance.currentCycleNumber} • Requested by{" "}
               <strong className="text-slate-700">{requesterName}</strong> ({instance.department?.name ?? "General"}) on{" "}
               {formatAddisDate(instance.startedAt)}
             </p>
           </div>
         </div>
       </div>
+
+      {allPolicyRoleStatus.length > 0 && activeStageInstance && (
+        <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-4 text-xs">
+          <p className="font-bold text-indigo-950">
+            ALL-Policy Role Coverage — Stage {activeStageInstance.stageOrder}: {activeStageInstance.stage.name}
+          </p>
+          <p className="mt-0.5 text-indigo-800">
+            Every required role below must be represented by a distinct eligible approver.
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {allPolicyRoleStatus.map((item, i) => (
+              <span
+                key={`${item.roleName}-${i}`}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-semibold ${
+                  item.satisfied
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                    : "border-amber-300 bg-white text-amber-900"
+                }`}
+              >
+                <span>{item.satisfied ? "✓" : "○"}</span>
+                {item.roleName}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Decision Panel if user is eligible */}
       {instance.status === "IN_PROGRESS" && activeStageInstance && (
@@ -443,11 +533,9 @@ export default async function ApprovalDetailPage({
                       <span className="text-sm font-bold text-slate-900">
                         {si.stage.name}
                       </span>
-                      {si.iteration > 1 && (
-                        <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                          Iteration {si.iteration}
-                        </span>
-                      )}
+                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                        Cycle #{si.cycleNumber}
+                      </span>
                       {si.stage.isOptional && (
                         <span className="rounded-md bg-slate-200 px-2 py-0.5 text-xs text-slate-600">
                           Optional
@@ -490,9 +578,16 @@ export default async function ApprovalDetailPage({
                             className="rounded-md bg-white p-3 text-xs border border-slate-200 space-y-1"
                           >
                             <div className="flex items-center justify-between">
-                              <span className="font-semibold text-slate-800">
-                                {decApprover}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-slate-800">
+                                  {decApprover}
+                                </span>
+                                {dec.matchedRole?.name && (
+                                  <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-2xs font-medium text-indigo-700">
+                                    {dec.matchedRole.name}
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex items-center gap-2">
                                 <span
                                   className={`rounded px-1.5 py-0.5 text-2xs font-bold uppercase ${
