@@ -1,13 +1,9 @@
 import type { ReactNode } from "react";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext } from "@/lib/rbac";
-import { isCustomRoleDashboardUser, resolveUserDashboardPath } from "@/lib/dashboard";
-import {
-  buildCustomRoleNavigation,
-  formatWorkspaceRoleLabel,
-} from "@/lib/workspace";
+import { resolveUserDashboardPath } from "@/lib/dashboard";
+import { resolveApprovalsShellConfig } from "@/lib/approvals-access";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function ApprovalsLayout({
@@ -22,81 +18,33 @@ export default async function ApprovalsLayout({
   }
 
   const authContext = await getAuthorizationContext();
-  if (!authContext || !authContext.organizationId) {
+  if (!authContext) {
     notFound();
   }
 
-  const userName = authContext.userName || "User";
-
-  if (isCustomRoleDashboardUser(authContext)) {
-    return (
-      <ManagementDashboardShell
-        brand="Workspace"
-        roleLabel={formatWorkspaceRoleLabel(authContext)}
-        userName={userName}
-        navigation={buildCustomRoleNavigation(authContext, {
-          hasApproverDuties: true,
-        })}
-        homeHref="/workspace"
-        subtitle={authContext.organizationName ?? "Custom Role Workspace"}
-      >
-        {children}
-      </ManagementDashboardShell>
-    );
+  if (authContext.isSystemAdministrator) {
+    redirect("/admin");
   }
 
-  const user = await prisma.user.findFirst({
-    where: {
-      id: authContext.userId,
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: { deletedAt: null, status: "ACTIVE" },
-    },
-    select: {
-      department: { select: { name: true } },
-    },
-  });
-
-  const homeHref = resolveUserDashboardPath(authContext);
-
-  let brand = "Approvals";
-  let roleLabel = authContext.assignments[0]?.roleName || "Approver";
-
-  if (
-    authContext.legacyRole === "ORGANIZATION_ADMINISTRATOR" ||
-    authContext.legacyRole === "VICE_ORGANIZATION_ADMINISTRATOR"
-  ) {
-    brand = "Organization";
-    if (!authContext.assignments[0]?.roleName) {
-      roleLabel = "Organization Administrator";
-    }
-  } else if (authContext.legacyRole === "DEPARTMENT_USER") {
-    brand = "Department";
-    if (!authContext.assignments[0]?.roleName) {
-      roleLabel = `${user?.department?.name ?? "Department"} • Approver`;
-    }
-  } else if (
-    authContext.legacyRole === "TRANSPORT_MANAGER" ||
-    authContext.legacyRole === "VICE_TRANSPORT_MANAGER"
-  ) {
-    brand = "Transport";
-    if (!authContext.assignments[0]?.roleName) {
-      roleLabel = "Transport Manager";
-    }
+  if (!authContext.organizationId) {
+    notFound();
   }
 
-  const navigation = [
-    { label: "Approvals Inbox", href: "/approvals" },
-    { label: "Back to Dashboard", href: homeHref },
-  ];
+  const shell = await resolveApprovalsShellConfig(authContext);
+  if (!shell) {
+    redirect(resolveUserDashboardPath(authContext));
+  }
+
+  const userName = authContext.userName || session.user.name?.trim() || "User";
 
   return (
     <ManagementDashboardShell
-      brand={brand}
-      roleLabel={roleLabel}
+      brand={shell.brand}
+      roleLabel={shell.roleLabel}
       userName={userName}
-      navigation={navigation}
-      homeHref="/approvals"
+      navigation={shell.navigation}
+      homeHref={shell.homeHref}
+      subtitle={shell.subtitle}
     >
       {children}
     </ManagementDashboardShell>

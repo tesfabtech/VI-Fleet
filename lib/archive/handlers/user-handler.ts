@@ -23,9 +23,29 @@ function formatPersonName(person: {
   return fullName || person.email || person.pendingEmail || "Unnamed User";
 }
 
+function formatLegacyRoleLabel(role: string): string {
+  switch (role) {
+    case "ORGANIZATION_ADMINISTRATOR":
+      return "Organization Administrator";
+    case "VICE_ORGANIZATION_ADMINISTRATOR":
+      return "Vice Organization Administrator";
+    case "TRANSPORT_MANAGER":
+      return "Transport Manager";
+    case "VICE_TRANSPORT_MANAGER":
+      return "Vice Transport Manager";
+    case "DEPARTMENT_USER":
+      return "Department User";
+    case "DRIVER":
+      return "Driver";
+    default:
+      return role;
+  }
+}
+
 function summarizeBlockingUserDependencies(deps: {
   submittedRequests: number;
   requestedWorkflowInstances: number;
+  startedWorkflowCycles: number;
   approvalDecisions: number;
   publishedWorkflowVersions: number;
   immutableStageApprovers: number;
@@ -41,6 +61,9 @@ function summarizeBlockingUserDependencies(deps: {
   }
   if (deps.requestedWorkflowInstances > 0) {
     blockers.push(`${deps.requestedWorkflowInstances} workflow instance(s)`);
+  }
+  if (deps.startedWorkflowCycles > 0) {
+    blockers.push(`${deps.startedWorkflowCycles} workflow cycle(s)`);
   }
   if (deps.approvalDecisions > 0) {
     blockers.push(`${deps.approvalDecisions} approval decision(s)`);
@@ -131,6 +154,9 @@ export const userArchiveHandler: ArchiveEntityHandler = {
           },
         },
         roleAssignments: {
+          where: {
+            status: { not: "REVOKED" },
+          },
           select: {
             role: { select: { name: true } },
           },
@@ -139,6 +165,7 @@ export const userArchiveHandler: ArchiveEntityHandler = {
           select: {
             submittedRequests: true,
             requestedWorkflowInstances: true,
+            startedWorkflowCycles: true,
             approvalDecisions: true,
             publishedWorkflowVersions: true,
             changedTripStatuses: true,
@@ -187,7 +214,9 @@ export const userArchiveHandler: ArchiveEntityHandler = {
         new Set(u.roleAssignments.map((a) => a.role.name)),
       );
       const roleSummary =
-        roleNames.length > 0 ? roleNames.join(", ") : u.role;
+        roleNames.length > 0
+          ? roleNames.join(", ")
+          : formatLegacyRoleLabel(u.role);
 
       let restoreBlockedReason: string | null = null;
       const emailKey = u.email?.toLowerCase();
@@ -214,6 +243,7 @@ export const userArchiveHandler: ArchiveEntityHandler = {
       const blockers = summarizeBlockingUserDependencies({
         submittedRequests: u._count.submittedRequests,
         requestedWorkflowInstances: u._count.requestedWorkflowInstances,
+        startedWorkflowCycles: u._count.startedWorkflowCycles,
         approvalDecisions: u._count.approvalDecisions,
         publishedWorkflowVersions: u._count.publishedWorkflowVersions,
         immutableStageApprovers: u._count.stageApproverAssignments,
@@ -714,6 +744,7 @@ export const userArchiveHandler: ArchiveEntityHandler = {
           select: {
             submittedRequests: true,
             requestedWorkflowInstances: true,
+            startedWorkflowCycles: true,
             approvalDecisions: true,
             publishedWorkflowVersions: true,
             changedTripStatuses: true,
@@ -774,6 +805,7 @@ export const userArchiveHandler: ArchiveEntityHandler = {
     const blockers = summarizeBlockingUserDependencies({
       submittedRequests: user._count.submittedRequests,
       requestedWorkflowInstances: user._count.requestedWorkflowInstances,
+      startedWorkflowCycles: user._count.startedWorkflowCycles,
       approvalDecisions: user._count.approvalDecisions,
       publishedWorkflowVersions: user._count.publishedWorkflowVersions,
       immutableStageApprovers: user._count.stageApproverAssignments,

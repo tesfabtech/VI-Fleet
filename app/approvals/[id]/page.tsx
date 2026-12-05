@@ -9,7 +9,13 @@ import {
   getEligibleApproversWithRolesForStage,
 } from "@/lib/workflow";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
-import { PERMISSIONS, resolveAuthorizationContextForUser } from "@/lib/rbac";
+import { checkUserApprovalsAccess } from "@/lib/approvals-access";
+import { resolveUserDashboardPath } from "@/lib/dashboard";
+import {
+  getAuthorizationContext,
+  PERMISSIONS,
+  resolveAuthorizationContextForUser,
+} from "@/lib/rbac";
 import DecisionForm from "./decision-form";
 
 function formatAddisDate(date: Date) {
@@ -45,25 +51,29 @@ export default async function ApprovalDetailPage({
     redirect("/login");
   }
 
-  const user = await prisma.user.findFirst({
-    where: {
-      id: session.user.id,
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: { deletedAt: null, status: "ACTIVE" },
-    },
-    select: {
-      id: true,
-      organizationId: true,
-      role: true,
-    },
-  });
-
-  if (!user || !user.organizationId) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext) {
     notFound();
   }
 
-  const organizationId = user.organizationId;
+  if (authContext.isSystemAdministrator) {
+    redirect("/admin");
+  }
+
+  if (!authContext.organizationId) {
+    notFound();
+  }
+
+  const canAccessInbox = await checkUserApprovalsAccess(authContext);
+  if (!canAccessInbox) {
+    redirect(resolveUserDashboardPath(authContext));
+  }
+
+  const user = {
+    id: authContext.userId,
+    organizationId: authContext.organizationId,
+  };
+  const organizationId = authContext.organizationId;
 
   const instanceInclude = {
     workflow: true,

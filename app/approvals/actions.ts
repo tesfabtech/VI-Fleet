@@ -13,6 +13,8 @@ import {
   skipOptionalStage,
 } from "@/lib/workflow";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
+import { checkUserApprovalsAccess } from "@/lib/approvals-access";
+import { getAuthorizationContext } from "@/lib/rbac";
 
 export type ApproverActionState = {
   ok?: boolean;
@@ -28,6 +30,15 @@ export async function processWorkflowDecisionAction(
     const session = await auth();
     if (!session?.user?.id) {
       return { error: "Your session has expired. Please sign in again." };
+    }
+
+    const authContext = await getAuthorizationContext();
+    if (!authContext || !authContext.organizationId) {
+      return { error: "User is not active in this organization." };
+    }
+    const canAccessApprovals = await checkUserApprovalsAccess(authContext);
+    if (!canAccessApprovals) {
+      return { error: "You are not authorized to access approval actions." };
     }
 
     const instanceId = String(formData.get("instanceId") ?? "").trim();
@@ -268,6 +279,15 @@ export async function skipWorkflowStageAction(
     const session = await auth();
     if (!session?.user?.id) {
       return { error: "Your session has expired. Please sign in again." };
+    }
+
+    const authContext = await getAuthorizationContext();
+    if (!authContext || !authContext.organizationId) {
+      return { error: "User is not active in this organization." };
+    }
+    const canAccessApprovals = await checkUserApprovalsAccess(authContext);
+    if (!canAccessApprovals) {
+      return { error: "You are not authorized to access approval actions." };
     }
 
     const instanceId = String(formData.get("instanceId") ?? "").trim();

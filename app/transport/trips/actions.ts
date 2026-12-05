@@ -17,21 +17,13 @@ import {
   getBufferedWindow,
   TURNAROUND_BUFFER_MINUTES,
 } from "@/lib/trip-scheduling";
+import { parseAddisDateTime } from "@/lib/request-schedule";
 
 export type TripActionState = {
   ok?: boolean;
   error?: string;
   message?: string;
   tripId?: string;
-};
-
-const parseAddisDate = (val: string): Date | null => {
-  const s = val.trim();
-  if (!s) return null;
-  const d = new Date(
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) ? `${s}:00+03:00` : s,
-  );
-  return Number.isNaN(d.getTime()) ? null : d;
 };
 
 function revalidateTripPaths(tripId?: string, requestId?: string) {
@@ -104,10 +96,10 @@ export async function scheduleOrReassignTrip(
     const requestId = String(formData.get("requestId") ?? "").trim();
     const vehicleId = String(formData.get("vehicleId") ?? "").trim();
     const driverId = String(formData.get("driverId") ?? "").trim();
-    const scheduledStart = parseAddisDate(
+    const scheduledStart = parseAddisDateTime(
       String(formData.get("scheduledStart") ?? ""),
     );
-    const scheduledEnd = parseAddisDate(
+    const scheduledEnd = parseAddisDateTime(
       String(formData.get("scheduledEnd") ?? ""),
     );
     const dispatchNotes = String(formData.get("notes") ?? "")

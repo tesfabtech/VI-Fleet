@@ -19,7 +19,19 @@ import {
   type TripTypeOption,
   type VehiclePreferenceOption,
 } from "@/lib/department-auth";
-import { requirePermission, PERMISSIONS } from "@/lib/rbac";
+import {
+  getAuthorizationContext,
+  requirePermission,
+  PERMISSIONS,
+} from "@/lib/rbac";
+import {
+  canUserRestoreTransportationRequest,
+  executePermanentDeleteTransportationRequest,
+} from "@/lib/requests/request-deletion";
+import {
+  type ScheduleValidationMode,
+  validateRequestSchedule,
+} from "@/lib/request-schedule";
 
 export type RequestActionState = {
   ok?: boolean;
@@ -65,24 +77,11 @@ const canSoftDeleteStatus = (
   return false;
 };
 
-const canHardDeleteStatus = (
-  tripStatus?: TripStatus | null,
-  deletedAt?: Date | null,
-) => Boolean(deletedAt) && (!tripStatus || tripStatus === "CANCELLED");
-
-const parseAddisDate = (val: string) => {
-  const s = val.trim();
-  if (!s) return null;
-  const d = new Date(
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s) ? `${s}:00+03:00` : s,
-  );
-  return Number.isNaN(d.getTime()) ? null : d;
-};
-
 function revalidateDepartmentPaths(requestId?: string) {
   try {
     revalidatePath("/department");
     revalidatePath("/department/requests");
+    revalidatePath("/department/requests/archive");
     revalidatePath("/department/requests/recycle-bin");
     revalidatePath("/approvals");
     revalidatePath("/organization/requests");
@@ -102,15 +101,15 @@ function extractRequestId(
   return "";
 }
 
-function validateRequestForm(formData: FormData, isNew: boolean) {
+function validateRequestForm(formData: FormData, mode: ScheduleValidationMode) {
   const get = (k: string) => String(formData.get(k) ?? "").trim();
   const purpose = get("purpose");
   const description = get("description");
   const origin = get("origin");
   const destination = get("destination");
   const passengerCount = Number(get("passengerCount"));
-  const requestedStart = parseAddisDate(get("requestedStart"));
-  const requestedEnd = parseAddisDate(get("requestedEnd"));
+  const rawRequestedStart = get("requestedStart");
+  const rawRequestedEnd = get("requestedEnd");
   const tripType: TripTypeOption =
     get("tripType") === "ONE_WAY" ? "ONE_WAY" : "ROUND_TRIP";
   const priority: PriorityOption =
@@ -151,32 +150,19 @@ function validateRequestForm(formData: FormData, isNew: boolean) {
     fieldErrors.passengerCount =
       "Passenger count must be a whole number (1–200).";
 
-  if (!requestedStart)
-    fieldErrors.requestedStart = "Valid departure date/time is required.";
-  if (!requestedEnd)
-    fieldErrors.requestedEnd = "Valid return/end date/time is required.";
-
-  if (requestedStart && requestedEnd) {
-    const now = Date.now();
-    const minLeadMs = (priority === "URGENT" ? 15 : 120) * 60_000;
-    if (requestedEnd <= requestedStart) {
-      fieldErrors.requestedEnd = "End date/time must be after departure time.";
-    } else if (
-      requestedEnd.getTime() - requestedStart.getTime() >
-      14 * 86_400_000
-    ) {
-      fieldErrors.requestedEnd = "Single trip duration cannot exceed 14 days.";
-    }
-
-    if (isNew && requestedStart.getTime() < now + minLeadMs) {
-      fieldErrors.requestedStart =
-        priority === "URGENT"
-          ? "Urgent requests must be at least 15 minutes from now."
-          : "Standard requests require at least 2 hours lead time (or switch Priority to Urgent).";
-    } else if (requestedStart.getTime() > now + 180 * 86_400_000) {
-      fieldErrors.requestedStart =
-        "Requests cannot be scheduled more than 180 days ahead.";
-    }
+  const schedule = validateRequestSchedule({
+    requestedStart: rawRequestedStart,
+    requestedEnd: rawRequestedEnd,
+    priority,
+    mode,
+  });
+  const requestedStart = schedule.requestedStart;
+  const requestedEnd = schedule.requestedEnd;
+  if (schedule.errors.requestedStart) {
+    fieldErrors.requestedStart = schedule.errors.requestedStart;
+  }
+  if (schedule.errors.requestedEnd) {
+    fieldErrors.requestedEnd = schedule.errors.requestedEnd;
   }
 
   if (contactPhone && !/^[0-9+\-\s()]{7,30}$/.test(contactPhone))
@@ -246,7 +232,7 @@ export async function createTransportationRequest(
       departmentId: ctx.departmentId,
     });
 
-    const { data, fieldErrors, error } = validateRequestForm(formData, true);
+    const { data, fieldErrors, error } = validateRequestForm(formData, "create");
     if (!data) return { error, fieldErrors };
 
     const pendingCount = await prisma.transportationRequest.count({
@@ -392,7 +378,7 @@ export async function updateTransportationRequest(
     const requestId = String(formData.get("requestId") ?? "").trim();
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
 
-    const { data, fieldErrors, error } = validateRequestForm(formData, false);
+    const { data, fieldErrors, error } = validateRequestForm(formData, "edit");
     if (!data) return { error, fieldErrors };
 
     const outcome = await prisma.$transaction(async (tx) => {
@@ -415,7 +401,7 @@ export async function updateTransportationRequest(
         return {
           ok: false as const,
           error:
-            "This request was not found or was moved to the Recycle Bin.",
+            "This request was not found or was moved to the Archive.",
         };
       }
 
@@ -483,7 +469,7 @@ export async function updateTransportationRequest(
         return {
           ok: false as const,
           error:
-            "This request was already reviewed, cancelled, or moved to the Recycle Bin.",
+            "This request was already reviewed, cancelled, or moved to the Archive.",
         };
       }
 
@@ -668,7 +654,7 @@ export async function resubmitTransportationRequest(
       formData.get("comment") ?? formData.get("resubmitComment") ?? "",
     ).trim();
 
-    const { data, fieldErrors, error } = validateRequestForm(formData, false);
+    const { data, fieldErrors, error } = validateRequestForm(formData, "resubmit");
     if (!data) return { error, fieldErrors };
 
     const result = await prisma.$transaction(async (tx) => {
@@ -844,7 +830,7 @@ export async function softDeleteTransportationRequest(
       if (!req) {
         return {
           ok: false as const,
-          error: "Request not found or already in the Recycle Bin.",
+          error: "Request not found or already in the Archive.",
         };
       }
 
@@ -857,7 +843,7 @@ export async function softDeleteTransportationRequest(
         return {
           ok: false as const,
           error:
-            "Approved requests with a scheduled or active trip must be cancelled before moving to the Recycle Bin.",
+            "Approved requests with a scheduled or active trip must be cancelled before moving to the Archive.",
         };
       }
 
@@ -880,7 +866,7 @@ export async function softDeleteTransportationRequest(
           organizationId: ctx.organizationId,
           instanceId: workflowInstance.id,
           actorId: ctx.userId,
-          reason: "Request moved to Recycle Bin.",
+          reason: "Request moved to Archive.",
           tx,
         });
       }
@@ -907,7 +893,7 @@ export async function softDeleteTransportationRequest(
       if (updated.count === 0) {
         return {
           ok: false as const,
-          error: "Could not move request to the Recycle Bin. Please refresh.",
+          error: "Could not move request to the Archive. Please refresh.",
         };
       }
 
@@ -920,14 +906,14 @@ export async function softDeleteTransportationRequest(
     return {
       ok: true,
       requestId,
-      message: "Request moved to the Recycle Bin.",
+      message: "Request moved to the Archive.",
     };
   } catch (err: unknown) {
     console.error("softDeleteTransportationRequest failed:", err);
     return {
       error: getActionErrorMessage(
         err,
-        "Failed to move request to the Recycle Bin. Please try again.",
+        "Failed to move request to the Archive. Please try again.",
       ),
     };
   }
@@ -944,19 +930,43 @@ export async function restoreTransportationRequest(
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
-    await requirePermission(PERMISSIONS.REQUESTS_CREATE, {
-      organizationId: ctx.organizationId,
-      departmentId: ctx.departmentId,
-    });
-
     const requestId = extractRequestId(arg1, arg2);
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
+
+    const authContext = await getAuthorizationContext();
+    if (!authContext || authContext.organizationId !== ctx.organizationId) {
+      return { error: "You are not authorized to restore requests." };
+    }
+
+    const existing = await prisma.transportationRequest.findFirst({
+      where: {
+        id: requestId,
+        organizationId: ctx.organizationId,
+        deletedAt: { not: null },
+      },
+      select: {
+        id: true,
+        organizationId: true,
+        departmentId: true,
+        requestedById: true,
+      },
+    });
+
+    if (!existing) {
+      return { error: "Request was not found in your Archive." };
+    }
+
+    if (!canUserRestoreTransportationRequest(authContext, existing)) {
+      return {
+        error: "You are not authorized to restore this transportation request.",
+      };
+    }
 
     const updated = await prisma.transportationRequest.updateMany({
       where: {
         id: requestId,
         organizationId: ctx.organizationId,
-        departmentId: ctx.departmentId,
+        departmentId: existing.departmentId,
         requestedById: ctx.userId,
         deletedAt: { not: null },
       },
@@ -964,14 +974,14 @@ export async function restoreTransportationRequest(
     });
 
     if (updated.count === 0) {
-      return { error: "Request was not found in your Recycle Bin." };
+      return { error: "Request was not found in your Archive." };
     }
 
     revalidateDepartmentPaths(requestId);
     return {
       ok: true,
       requestId,
-      message: "Request restored from the Recycle Bin.",
+      message: "Request restored from the Archive.",
     };
   } catch (err: unknown) {
     console.error("restoreTransportationRequest failed:", err);
@@ -985,17 +995,50 @@ export async function restoreTransportationRequest(
 }
 
 export async function permanentlyDeleteTransportationRequest(
-  _arg1?: RequestActionState | FormData | string,
-  _arg2?: FormData,
+  arg1?: RequestActionState | FormData | string,
+  arg2?: FormData,
 ): Promise<RequestActionState> {
-  // Policy Issue #49: The permission catalog has no dedicated request-delete permission (requests:delete).
-  // Cancellation authority (REQUESTS_CANCEL) must not be assumed to grant permanent deletion authority.
-  // Permanent deletion is disabled for department users until an explicit organization data retention policy is approved.
-  // Rejection occurs immediately before any database reads, writes, transactions, mutations, or side effects.
-  return {
-    error:
-      "Permanent deletion of transportation requests is disabled pending organization data retention policy approval.",
-  };
+  try {
+    let authContext = null;
+    try {
+      authContext = await getAuthorizationContext();
+    } catch {
+      authContext = null;
+    }
+
+    if (!authContext) {
+      return {
+        error: "You are not authorized to delete transportation requests.",
+      };
+    }
+
+    const requestId = extractRequestId(arg1, arg2);
+
+    const res = await executePermanentDeleteTransportationRequest({
+      requestId,
+      authContext,
+    });
+
+    if (!res.ok) {
+      return { error: res.error };
+    }
+
+    revalidateDepartmentPaths(res.requestId);
+    return {
+      ok: true,
+      requestId: res.requestId,
+      deletedPermanently: true,
+      message: "Transportation request permanently deleted.",
+    };
+  } catch (err: unknown) {
+    console.error("permanentlyDeleteTransportationRequest failed:", err);
+    return {
+      error: getActionErrorMessage(
+        err,
+        "Failed to permanently delete transportation request. Please try again.",
+      ),
+    };
+  }
 }
 
 export async function emptyDepartmentRecycleBin(

@@ -105,7 +105,7 @@ export default async function DepartmentDashboardPage() {
           </div>
           <h1 className="mt-2 text-2xl font-bold text-slate-900">Welcome, {ctx.userName}</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Submit transportation requests electronically, edit pending trips, or manage deleted requests in the Recycle Bin.
+            Submit transportation requests electronically, edit pending trips, or manage archived requests in the Archive.
           </p>
         </div>
 
@@ -123,10 +123,10 @@ export default async function DepartmentDashboardPage() {
             All Requests
           </Link>
           <Link
-            href="/department/requests/recycle-bin"
+            href="/department/requests/archive"
             className="rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
           >
-            Recycle Bin ({recycleBinCount})
+            Archive ({recycleBinCount})
           </Link>
         </div>
       </div>
@@ -136,7 +136,7 @@ export default async function DepartmentDashboardPage() {
           { label: "My Pending", val: myPending, color: "text-amber-600", href: "/department/requests?scope=mine&status=PENDING" },
           { label: "My Approved", val: myApproved, color: "text-emerald-600", href: "/department/requests?scope=mine&status=APPROVED" },
           { label: `${ctx.departmentName} Total`, val: deptTotal, color: "text-slate-900", href: "/department/requests?scope=department" },
-          { label: "Recycle Bin", val: recycleBinCount, color: "text-rose-600", href: "/department/requests/recycle-bin" },
+          { label: "Archive", val: recycleBinCount, color: "text-rose-600", href: "/department/requests/archive" },
         ].map((card) => (
           <Link
             key={card.label}

@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   cancelTransportationRequest,
   createTransportationRequest,
-  emptyDepartmentRecycleBin,
   permanentlyDeleteTransportationRequest,
   resubmitTransportationRequest,
   restoreTransportationRequest,
@@ -13,6 +12,7 @@ import {
   updateTransportationRequest,
   type RequestActionState,
 } from "./actions";
+import { validateRequestSchedule } from "@/lib/request-schedule";
 import type {
   PriorityOption,
   TripTypeOption,
@@ -91,8 +91,42 @@ export default function RequestForm({
   );
   const [passengers, setPassengers] = useState(init.passengerCount || 1);
   const [priority, setPriority] = useState<PriorityOption>(init.priority || "STANDARD");
+  const [requestedStart, setRequestedStart] = useState(init.requestedStart || "");
+  const [requestedEnd, setRequestedEnd] = useState(init.requestedEnd || "");
+  const [startDirty, setStartDirty] = useState(false);
+  const [endDirty, setEndDirty] = useState(false);
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
   const blockedByInitiatingRole =
     mode === "create" && categoryResolution !== undefined && !categoryResolution.canSubmitAny;
+
+  const scheduleValidation = validateRequestSchedule({
+    requestedStart,
+    requestedEnd,
+    priority,
+    mode,
+  });
+
+  const startValidationActive =
+    startDirty ||
+    submitAttempted ||
+    mode !== "create" ||
+    Boolean(state.fieldErrors?.requestedStart);
+  const endValidationActive =
+    startDirty ||
+    endDirty ||
+    submitAttempted ||
+    mode !== "create" ||
+    Boolean(state.fieldErrors?.requestedEnd);
+
+  const startErrorMsg = startValidationActive
+    ? (scheduleValidation.errors.requestedStart ??
+      (requestedStart === init.requestedStart ? state.fieldErrors?.requestedStart : undefined))
+    : undefined;
+  const endErrorMsg = endValidationActive
+    ? (scheduleValidation.errors.requestedEnd ??
+      (requestedEnd === init.requestedEnd ? state.fieldErrors?.requestedEnd : undefined))
+    : undefined;
 
   useEffect(() => {
     if (!state.ok) return;
@@ -110,7 +144,22 @@ export default function RequestForm({
     ) : null;
 
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      action={formAction}
+      onSubmit={(e) => {
+        setSubmitAttempted(true);
+        const check = validateRequestSchedule({
+          requestedStart,
+          requestedEnd,
+          priority,
+          mode,
+        });
+        if (!check.ok) {
+          e.preventDefault();
+        }
+      }}
+      className="space-y-5"
+    >
       {init.requestId && <input type="hidden" name="requestId" value={init.requestId} />}
 
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600">
@@ -161,6 +210,7 @@ export default function RequestForm({
             Request Category *
           </label>
           <select
+            key={`${selectedDepartmentId ?? "default"}:${categoryResolution.availableCategories.map((c) => c.category).join(",")}`}
             name="category"
             defaultValue={categoryResolution.defaultCategory}
             className={inputCls}
@@ -172,7 +222,7 @@ export default function RequestForm({
             ))}
           </select>
           <p className="text-xs text-indigo-800">
-            Choose the transportation workflow category for this request. Normal is selected by default.
+            Choose from the transportation workflow categories your active role is eligible to initiate in this department.
           </p>
         </div>
       )}
@@ -263,14 +313,48 @@ export default function RequestForm({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">Departure Date & Time (EAT) *</label>
-            <input type="datetime-local" name="requestedStart" required defaultValue={init.requestedStart} className={inputCls} />
-            {err("requestedStart")}
+            <input
+              type="datetime-local"
+              name="requestedStart"
+              required
+              value={requestedStart}
+              onChange={(e) => {
+                setRequestedStart(e.target.value);
+                setStartDirty(true);
+              }}
+              aria-invalid={Boolean(startErrorMsg)}
+              className={
+                startErrorMsg
+                  ? `${inputCls} border-rose-500 focus:border-rose-600`
+                  : inputCls
+              }
+            />
+            {startErrorMsg && (
+              <p className="mt-1 text-xs font-medium text-rose-600">{startErrorMsg}</p>
+            )}
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">Return / End Time (EAT) *</label>
-            <input type="datetime-local" name="requestedEnd" required defaultValue={init.requestedEnd} className={inputCls} />
-            {err("requestedEnd")}
+            <input
+              type="datetime-local"
+              name="requestedEnd"
+              required
+              value={requestedEnd}
+              onChange={(e) => {
+                setRequestedEnd(e.target.value);
+                setEndDirty(true);
+              }}
+              aria-invalid={Boolean(endErrorMsg)}
+              className={
+                endErrorMsg
+                  ? `${inputCls} border-rose-500 focus:border-rose-600`
+                  : inputCls
+              }
+            />
+            {endErrorMsg && (
+              <p className="mt-1 text-xs font-medium text-rose-600">{endErrorMsg}</p>
+            )}
           </div>
 
           <div>
@@ -465,7 +549,7 @@ export function SoftDeleteButton({
   useEffect(() => {
     if (!state.ok) return;
     if (redirectAfter) {
-      router.push("/department/requests/recycle-bin?trashed=1");
+      router.push("/department/requests/archive?archived=1");
     } else {
       router.refresh();
     }
@@ -477,14 +561,14 @@ export function SoftDeleteButton({
       <button
         type="submit"
         disabled={isPending}
-        title="Move request to Recycle Bin"
+        title="Move request to Archive"
         className={
           compact
             ? "text-xs font-semibold text-rose-600 hover:underline disabled:opacity-50"
             : "rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
         }
       >
-        {isPending ? "Moving..." : compact ? "Delete" : "Move to Recycle Bin"}
+        {isPending ? "Moving..." : compact ? "Archive" : "Move to Archive"}
       </button>
       {state.error && (
         <span className="mt-1 text-[11px] font-medium text-rose-600">{state.error}</span>
@@ -532,15 +616,149 @@ export function RestoreRequestButton({
 }
 
 export function PermanentDeleteButton({
-  requestId: _requestId,
-  redirectAfter: _redirectAfter = false,
+  requestId,
+  requestLabel,
+  eligible = true,
+  blockedReason = null,
+  redirectAfter = false,
+  compact = false,
 }: {
   requestId: string;
+  requestLabel?: string;
+  eligible?: boolean;
+  blockedReason?: string | null;
   redirectAfter?: boolean;
+  compact?: boolean;
 }) {
-  // Policy Issue #49: Permanent deletion is disabled pending organization data retention policy approval.
-  // The UI does not render any enabled button, menu item, or confirmation dialog for irreversible deletion.
-  return null;
+  const router = useRouter();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
+  const [state, formAction, isPending] = useActionState<RequestActionState, FormData>(
+    permanentlyDeleteTransportationRequest,
+    {},
+  );
+
+  useEffect(() => {
+    if (!state.ok || !state.deletedPermanently) return;
+    if (redirectAfter) {
+      router.push("/department/requests/archive");
+    } else {
+      router.refresh();
+    }
+  }, [state.ok, state.deletedPermanently, redirectAfter, router]);
+
+  if (!eligible) {
+    const reasonText =
+      blockedReason ||
+      "Retained for audit history because an approver has already acted on this request.";
+    return (
+      <div className="inline-flex flex-col items-end gap-1 text-right">
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          title={reasonText}
+          className={
+            compact
+              ? "rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-400 cursor-not-allowed"
+              : "rounded-xl border border-slate-200 bg-slate-100 px-4 py-2 text-xs font-semibold text-slate-400 cursor-not-allowed"
+          }
+        >
+          Permanently Delete
+        </button>
+        <span className="max-w-xs text-[11px] font-medium text-amber-800">
+          {reasonText}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="inline-flex flex-col items-end">
+      <button
+        type="button"
+        onClick={() => {
+          setAcknowledged(false);
+          setConfirmOpen(true);
+        }}
+        className={
+          compact
+            ? "rounded-lg border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+            : "rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700"
+        }
+      >
+        Permanently Delete
+      </button>
+
+      {confirmOpen && !state.deletedPermanently && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={`perm-del-title-${requestId}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 text-left"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl space-y-4">
+            <div>
+              <h3
+                id={`perm-del-title-${requestId}`}
+                className="text-base font-bold text-slate-900"
+              >
+                Permanently Delete Transportation Request?
+              </h3>
+              <p className="mt-1.5 text-xs text-slate-600">
+                {requestLabel
+                  ? `Request "${requestLabel}" has no recorded approver actions and will be permanently erased.`
+                  : "This archived request has no recorded approver actions and will be permanently erased."}{" "}
+                This action is <strong>irreversible</strong> and cannot be undone.
+              </p>
+            </div>
+
+            {state.error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800"
+              >
+                {state.error}
+              </div>
+            )}
+
+            <form action={formAction} className="space-y-4">
+              <input type="hidden" name="requestId" value={requestId} />
+              <label className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs font-medium text-rose-950">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(e) => setAcknowledged(e.target.checked)}
+                  className="mt-0.5 h-4 w-4"
+                />
+                <span>
+                  I understand this request will be permanently removed and cannot be restored later.
+                </span>
+              </label>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={isPending}
+                  onClick={() => setConfirmOpen(false)}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!acknowledged || isPending}
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {isPending ? "Deleting..." : "Confirm Permanent Delete"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function EmptyRecycleBinButton({ count: _count }: { count?: number }) {

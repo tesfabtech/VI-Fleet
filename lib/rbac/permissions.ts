@@ -45,6 +45,7 @@ export const PERMISSIONS = {
   REQUESTS_VIEW: "requests:view" as OrganizationPermissionCode,
   REQUESTS_CREATE: "requests:create" as OrganizationPermissionCode,
   REQUESTS_CANCEL: "requests:cancel" as OrganizationPermissionCode,
+  REQUESTS_DELETE: "requests:delete" as OrganizationPermissionCode,
   REQUESTS_APPROVE: "requests:approve" as OrganizationPermissionCode,
   REQUESTS_REJECT: "requests:reject" as OrganizationPermissionCode,
 

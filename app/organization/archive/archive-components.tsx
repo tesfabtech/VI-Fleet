@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ArchiveRecordItem } from "@/lib/archive";
 import {
@@ -25,36 +25,40 @@ export function ArchiveRowActions({
   const router = useRouter();
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [restoreModalSession, setRestoreModalSession] = useState(0);
+  const [deleteModalSession, setDeleteModalSession] = useState(0);
   const [deletePhrase, setDeletePhrase] = useState("");
   const [deleteAcknowledged, setDeleteAcknowledged] = useState(false);
+  const [restoreDismissedError, setRestoreDismissedError] = useState(false);
+  const [deleteDismissedError, setDeleteDismissedError] = useState(false);
 
   const [restoreState, restoreFormAction, isRestoring] = useActionState<
     ArchiveMutationResult | null,
     FormData
-  >(restoreArchivedRecordAction, null);
+  >(async (prev, fd) => {
+    const res = await restoreArchivedRecordAction(prev, fd);
+    if (res?.ok) {
+      setRestoreOpen(false);
+      onSuccess(res.message);
+      router.refresh();
+    }
+    return res;
+  }, null);
 
   const [deleteState, deleteFormAction, isDeleting] = useActionState<
     ArchiveMutationResult | null,
     FormData
-  >(hardDeleteArchivedRecordAction, null);
-
-  useEffect(() => {
-    if (restoreState?.ok) {
-      setRestoreOpen(false);
-      onSuccess(restoreState.message);
-      router.refresh();
-    }
-  }, [restoreState, onSuccess, router]);
-
-  useEffect(() => {
-    if (deleteState?.ok) {
+  >(async (prev, fd) => {
+    const res = await hardDeleteArchivedRecordAction(prev, fd);
+    if (res?.ok) {
       setDeleteOpen(false);
       setDeletePhrase("");
       setDeleteAcknowledged(false);
-      onSuccess(deleteState.message);
+      onSuccess(res.message);
       router.refresh();
     }
-  }, [deleteState, onSuccess, router]);
+    return res;
+  }, null);
 
   const canAttemptRestore = canRestorePermission && item.canRestore;
   const canAttemptHardDelete = canDeletePermission && item.canHardDelete;
@@ -64,7 +68,11 @@ export function ArchiveRowActions({
       {canRestorePermission ? (
         <button
           type="button"
-          onClick={() => setRestoreOpen(true)}
+          onClick={() => {
+            setRestoreModalSession((s) => s + 1);
+            setRestoreDismissedError(true);
+            setRestoreOpen(true);
+          }}
           title={
             item.canRestore
               ? "Restore record from archive"
@@ -84,6 +92,8 @@ export function ArchiveRowActions({
         <button
           type="button"
           onClick={() => {
+            setDeleteModalSession((s) => s + 1);
+            setDeleteDismissedError(true);
             setDeletePhrase("");
             setDeleteAcknowledged(false);
             setDeleteOpen(true);
@@ -159,7 +169,7 @@ export function ArchiveRowActions({
               </div>
             )}
 
-            {restoreState && !restoreState.ok && (
+            {restoreState && !restoreState.ok && !restoreDismissedError && (
               <div
                 role="alert"
                 className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800"
@@ -175,7 +185,12 @@ export function ArchiveRowActions({
               </div>
             )}
 
-            <form action={restoreFormAction} className="mt-4 space-y-4">
+            <form
+              key={restoreModalSession}
+              action={restoreFormAction}
+              onSubmit={() => setRestoreDismissedError(false)}
+              className="mt-4 space-y-4"
+            >
               <input type="hidden" name="category" value={item.category} />
               <input type="hidden" name="entityId" value={item.id} />
 
@@ -279,7 +294,7 @@ export function ArchiveRowActions({
               </div>
             )}
 
-            {deleteState && !deleteState.ok && (
+            {deleteState && !deleteState.ok && !deleteDismissedError && (
               <div
                 role="alert"
                 className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800"
@@ -295,7 +310,12 @@ export function ArchiveRowActions({
               </div>
             )}
 
-            <form action={deleteFormAction} className="mt-4 space-y-4">
+            <form
+              key={deleteModalSession}
+              action={deleteFormAction}
+              onSubmit={() => setDeleteDismissedError(false)}
+              className="mt-4 space-y-4"
+            >
               <input type="hidden" name="category" value={item.category} />
               <input type="hidden" name="entityId" value={item.id} />
 
