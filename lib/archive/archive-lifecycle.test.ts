@@ -358,6 +358,12 @@ test("A1. User soft delete blocks authentication & RBAC, revokes invitations/tok
     assert.equal(postRestoreRevoked.status, "REVOKED");
     void secondAdmin;
   } finally {
+    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflow.deleteMany({
+      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    });
     await cleanupTestOrg(org.id);
   }
 });
@@ -493,6 +499,12 @@ test("A2. Suspended users remain SUSPENDED on restore and expired pending invita
     );
     assert.equal(verifyAfterRestore.success, false);
   } finally {
+    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflow.deleteMany({
+      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    });
     await cleanupTestOrg(org.id);
   }
 });
@@ -664,6 +676,12 @@ test("A3. User protection guards (System Admin, Self, Last Org Admin) and hard-d
       await prisma.transportationRequest.findUnique({ where: { id: requestRow.id } }),
     );
   } finally {
+    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflow.deleteMany({
+      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    });
     await cleanupTestOrg(org.id);
   }
 });
@@ -805,6 +823,12 @@ test("B1. Department lifecycle enforces active workflow guards, retains history,
     assert.equal(hardDeletedDept.action, "HARD_DELETE");
     assert.equal(await prisma.department.findUnique({ where: { id: colliding.id } }), null);
   } finally {
+    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflow.deleteMany({
+      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    });
     await cleanupTestOrg(org.id);
   }
 });
@@ -921,6 +945,12 @@ test("C1. Built-in role protection and custom role assignment-blocking, safe res
       null,
     );
   } finally {
+    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflow.deleteMany({
+      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    });
     await cleanupTestOrg(org.id);
   }
 });
@@ -1062,5 +1092,282 @@ test("D1. Centralized archive query filters, sorting, pagination, granular RBAC,
   } finally {
     await cleanupTestOrg(orgA.id);
     await cleanupTestOrg(orgB.id);
+  }
+});
+
+test("Issue #62 — Department User archive visibility, workflow cycle dependency block, and revoked role filtering", async () => {
+  const org = await createTestOrg("Dept User Archive Hardening Org");
+  try {
+    const { user: admin, ctx: adminCtx } = await createOrgAdminActor(org.id, "DeptAdmin");
+    const dept = await prisma.department.create({
+      data: { organizationId: org.id, name: "Engineering", status: "ACTIVE" },
+    });
+
+    const deptRole = await prisma.organizationRole.findFirstOrThrow({
+      where: { organizationId: org.id, slug: "department-user" },
+    });
+
+    // 1. Clean archived DEPARTMENT_USER who had a previously revoked custom role
+    const revokedRole = await createCustomRole(org.id, admin.id, {
+      name: "Old Revoked Role",
+      permissionCodes: [PERMISSIONS.REQUESTS_VIEW],
+    });
+    const cleanDeptUser = await prisma.user.create({
+      data: {
+        organizationId: org.id,
+        departmentId: dept.id,
+        firstName: "Clean",
+        middleName: "Dept",
+        lastName: "Member",
+        email: uniqueEmail("clean-dept-user"),
+        passwordHash: await hash("Pass#12345", 4),
+        role: "DEPARTMENT_USER",
+        status: "ACTIVE",
+      },
+    });
+    await prisma.userRoleAssignment.create({
+      data: {
+        organizationId: org.id,
+        userId: cleanDeptUser.id,
+        roleId: deptRole.id,
+        departmentId: dept.id,
+        status: "ACTIVE",
+        assignedById: admin.id,
+      },
+    });
+    const revokedAsgn = await prisma.userRoleAssignment.create({
+      data: {
+        organizationId: org.id,
+        userId: cleanDeptUser.id,
+        roleId: revokedRole.id,
+        status: "ACTIVE",
+        assignedById: admin.id,
+      },
+    });
+    await revokeAssignment(org.id, admin.id, revokedAsgn.id, "Old role revoked");
+
+    await softDeleteArchiveEntity("USER", cleanDeptUser.id, {
+      actorContext: adminCtx,
+      reason: "Offboarded clean dept user",
+    });
+
+    // User with no role assignments left should also show readable "Department User"
+    const archivedList = await listArchivedRecords(
+      { category: "USER" },
+      { actorContext: adminCtx },
+    );
+    const listedClean = archivedList.items.find((i) => i.id === cleanDeptUser.id);
+    assert.ok(listedClean, "Archived Department User must appear in Archive");
+    assert.equal(listedClean.canHardDelete, true);
+    assert.equal(listedClean.hardDeleteBlockedReason, null);
+    assert.ok(
+      !listedClean.identifyingInfo.includes("Old Revoked Role"),
+      "Revoked role assignments must not appear in identifyingInfo",
+    );
+
+    // Concurrent double hard-delete: only 1 succeeds, second rejects safely
+    const [hd1, hd2] = await Promise.allSettled([
+      hardDeleteArchiveEntity("USER", cleanDeptUser.id, {
+        actorContext: adminCtx,
+        confirmed: true,
+        reason: "Cleanup clean dept user",
+      }),
+      hardDeleteArchiveEntity("USER", cleanDeptUser.id, {
+        actorContext: adminCtx,
+        confirmed: true,
+        reason: "Duplicate concurrent delete",
+      }),
+    ]);
+    const succeededDeletes = [hd1, hd2].filter((r) => r.status === "fulfilled");
+    const failedDeletes = [hd1, hd2].filter((r) => r.status === "rejected");
+    assert.equal(succeededDeletes.length, 1);
+    assert.equal(failedDeletes.length, 1);
+
+    assert.equal(
+      await prisma.user.findUnique({ where: { id: cleanDeptUser.id } }),
+      null,
+    );
+
+    // 2. Department User who started a workflow cycle (ApprovalWorkflowCycle.startedById FK)
+    const cycleStarterUser = await prisma.user.create({
+      data: {
+        organizationId: org.id,
+        departmentId: dept.id,
+        firstName: "Cycle",
+        middleName: "Dept",
+        lastName: "Starter",
+        email: uniqueEmail("cycle-starter"),
+        passwordHash: await hash("Pass#12345", 4),
+        role: "DEPARTMENT_USER",
+        status: "ACTIVE",
+      },
+    });
+    const requesterUser = await prisma.user.create({
+      data: {
+        organizationId: org.id,
+        departmentId: dept.id,
+        firstName: "Requester",
+        lastName: "Owner",
+        email: uniqueEmail("req-owner"),
+        passwordHash: await hash("Pass#12345", 4),
+        role: "DEPARTMENT_USER",
+        status: "ACTIVE",
+      },
+    });
+
+    const wf = await prisma.approvalWorkflow.create({
+      data: {
+        organizationId: org.id,
+        name: "Cycle Archive Check WF",
+        workflowType: "TRANSPORTATION_REQUEST",
+        category: "NORMAL",
+        status: "DRAFT",
+        createdById: admin.id,
+      },
+    });
+    const wfVer = await prisma.approvalWorkflowVersion.create({
+      data: {
+        organizationId: org.id,
+        workflowId: wf.id,
+        versionNumber: 1,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+      },
+    });
+    await prisma.approvalWorkflow.update({
+      where: { id: wf.id },
+      data: { status: "ACTIVE", currentVersionId: wfVer.id },
+    });
+    const inst = await prisma.approvalWorkflowInstance.create({
+      data: {
+        organizationId: org.id,
+        workflowId: wf.id,
+        workflowVersionId: wfVer.id,
+        entityType: "TRANSPORTATION_REQUEST",
+        entityId: cleanDeptUser.id,
+        requesterId: requesterUser.id,
+        departmentId: dept.id,
+        status: "IN_PROGRESS",
+      },
+    });
+    await prisma.approvalWorkflowCycle.create({
+      data: {
+        organizationId: org.id,
+        instanceId: inst.id,
+        workflowVersionId: wfVer.id,
+        cycleNumber: 1,
+        startedById: cycleStarterUser.id,
+        status: "IN_PROGRESS",
+      },
+    });
+
+    await softDeleteArchiveEntity("USER", cycleStarterUser.id, {
+      actorContext: adminCtx,
+      reason: "Archive user with cycle history",
+    });
+
+    const cycleList = await listArchivedRecords(
+      { category: "USER" },
+      { actorContext: adminCtx },
+    );
+    const listedCycleUser = cycleList.items.find((i) => i.id === cycleStarterUser.id);
+    assert.ok(listedCycleUser);
+    assert.equal(listedCycleUser.canHardDelete, false);
+    assert.ok(
+      listedCycleUser.hardDeleteBlockedReason?.includes("workflow cycle(s)"),
+      "Expected workflow cycle blocker in hardDeleteBlockedReason",
+    );
+
+    await assert.rejects(
+      () =>
+        hardDeleteArchiveEntity("USER", cycleStarterUser.id, {
+          actorContext: adminCtx,
+          confirmed: true,
+        }),
+      (err: unknown) =>
+        err instanceof ArchiveError && err.code === "DEPENDENCY_BLOCKED",
+    );
+
+    // 3. Vice Organization Administrator holds ORG_ARCHIVE_DELETE and can permanently delete clean DEPARTMENT_USER
+    const viceRole = await prisma.organizationRole.findFirstOrThrow({
+      where: { organizationId: org.id, slug: "vice-org-admin" },
+    });
+    const viceAdmin = await prisma.user.create({
+      data: {
+        organizationId: org.id,
+        firstName: "Vice",
+        lastName: "Admin",
+        email: uniqueEmail("vice-archive-admin"),
+        passwordHash: await hash("Pass#12345", 4),
+        role: "VICE_ORGANIZATION_ADMINISTRATOR",
+        status: "ACTIVE",
+      },
+    });
+    await prisma.userRoleAssignment.create({
+      data: {
+        organizationId: org.id,
+        userId: viceAdmin.id,
+        roleId: viceRole.id,
+        status: "ACTIVE",
+        assignedById: admin.id,
+      },
+    });
+    const viceCtx = await resolveAuthorizationContextForUser(viceAdmin.id);
+    assert.ok(viceCtx);
+    assert.equal(
+      viceCtx.hasPermission(PERMISSIONS.ORG_ARCHIVE_DELETE, { organizationId: org.id }),
+      true,
+    );
+
+    const eligibleDeptUser = await prisma.user.create({
+      data: {
+        organizationId: org.id,
+        departmentId: dept.id,
+        firstName: "Eligible",
+        lastName: "DeptUser",
+        email: uniqueEmail("eligible-dept-user"),
+        passwordHash: await hash("Pass#12345", 4),
+        role: "DEPARTMENT_USER",
+        status: "ACTIVE",
+      },
+    });
+    await prisma.userRoleAssignment.create({
+      data: {
+        organizationId: org.id,
+        userId: eligibleDeptUser.id,
+        roleId: deptRole.id,
+        departmentId: dept.id,
+        status: "ACTIVE",
+        assignedById: admin.id,
+      },
+    });
+    await softDeleteArchiveEntity("USER", eligibleDeptUser.id, {
+      actorContext: viceCtx,
+      reason: "Archive eligible dept user",
+    });
+
+    const viceList = await listArchivedRecords({ category: "USER" }, { actorContext: viceCtx });
+    const listedEligible = viceList.items.find((i) => i.id === eligibleDeptUser.id);
+    assert.ok(listedEligible);
+    assert.equal(listedEligible.canHardDelete, true);
+
+    const viceDeleteRes = await hardDeleteArchiveEntity("USER", eligibleDeptUser.id, {
+      actorContext: viceCtx,
+      confirmed: true,
+      reason: "Permanent delete by Vice Org Admin",
+    });
+    assert.equal(viceDeleteRes.action, "HARD_DELETE");
+    assert.equal(
+      await prisma.user.findUnique({ where: { id: eligibleDeptUser.id } }),
+      null,
+    );
+  } finally {
+    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+    await prisma.approvalWorkflow.deleteMany({
+      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    });
+    await cleanupTestOrg(org.id);
   }
 });

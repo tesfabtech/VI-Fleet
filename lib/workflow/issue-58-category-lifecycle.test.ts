@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { prisma } from "@/lib/prisma";
 import { canDirectUpdateTransportationRequest } from "@/lib/department-auth";
-import { assignRolesToUser, createCustomRole, PERMISSIONS } from "@/lib/rbac";
+import {
+  assignRolesToUser,
+  createCustomRole,
+  PERMISSIONS,
+  revokeAssignment,
+} from "@/lib/rbac";
 import {
   activateWorkflow,
   addStageToDraft,
+  createDraftFromVersion,
   createWorkflowDraft,
   deactivateWorkflow,
   duplicateWorkflowToCategory,
@@ -912,4 +918,325 @@ test("5. Workflow and Stage Trash lifecycle, restore, and dependency-aware hard 
   });
   assert.equal(deletedCheck, null);
   void s1;
+});
+
+test("6. Issue #62 regression: Custom Role (Department Head) EMERGENCY visibility reflects configured initiating roles and department scope", async () => {
+  const org = await createOrg("Issue62 CustomRole Categories Org");
+  const deptA = await createDept(org.id, "Marketing");
+  const deptB = await createDept(org.id, "Finance");
+  const { user: admin } = await createUser({ organizationId: org.id });
+  const { user: tm, roleRow: tmRole } = await createUser({
+    organizationId: org.id,
+    role: "TRANSPORT_MANAGER",
+  });
+  const { user: deptUser, roleRow: deptUserRole } = await createUser({
+    organizationId: org.id,
+    departmentId: deptA.id,
+    role: "DEPARTMENT_USER",
+  });
+
+  // Create Department Head custom role (dept-scoped to Marketing)
+  const deptHeadRole = await createCustomRole(org.id, admin.id, {
+    name: "Department Head",
+    scopeAllowed: "DEPARTMENT_ONLY",
+    permissionCodes: [
+      PERMISSIONS.REQUESTS_VIEW,
+      PERMISSIONS.REQUESTS_CREATE,
+      PERMISSIONS.REQUESTS_CANCEL,
+      PERMISSIONS.REQUESTS_APPROVE,
+      PERMISSIONS.REQUESTS_REJECT,
+    ],
+  });
+  const deptHeadUser = await prisma.user.create({
+    data: {
+      organizationId: org.id,
+      departmentId: deptA.id,
+      firstName: "Dept",
+      lastName: "Head",
+      email: uniqueEmail("depthead"),
+      passwordHash: "hashed",
+      role: "CUSTOM",
+      status: "ACTIVE",
+    },
+  });
+  await assignRolesToUser(org.id, admin.id, {
+    userId: deptHeadUser.id,
+    assignments: [
+      {
+        roleId: deptHeadRole.id,
+        scope: "DEPARTMENT",
+        departmentId: deptA.id,
+      },
+    ],
+  });
+
+  // Activate unrestricted NORMAL workflow
+  const normalDraft = await createWorkflowDraft({
+    organizationId: org.id,
+    category: "NORMAL",
+    workflowType: "TRANSPORTATION_REQUEST",
+    createdById: admin.id,
+    restrictToInitiatingRoles: false,
+  });
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: normalDraft.version.id,
+    name: "TM Review",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: tmRole.id }],
+  });
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: normalDraft.version.id,
+    publishedById: admin.id,
+  });
+
+  // Activate EMERGENCY workflow restricted initially to ONLY built-in Department User
+  const emergencyDraft = await createWorkflowDraft({
+    organizationId: org.id,
+    category: "EMERGENCY",
+    workflowType: "TRANSPORTATION_REQUEST",
+    createdById: admin.id,
+    restrictToInitiatingRoles: true,
+    initiatingRoleIds: [deptUserRole.id],
+  });
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: emergencyDraft.version.id,
+    name: "Emergency Dispatch Review",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: tmRole.id }],
+  });
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: emergencyDraft.version.id,
+    publishedById: admin.id,
+  });
+
+  // Department User sees NORMAL + EMERGENCY
+  const deptUserCats = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: deptUser.id,
+    departmentId: deptA.id,
+  });
+  assert.deepEqual(
+    deptUserCats.availableCategories.map((c) => c.category),
+    ["NORMAL", "EMERGENCY"],
+  );
+
+  // Department Head (custom role) NOT yet added to EMERGENCY initiating roles sees ONLY NORMAL
+  const headCatsBefore = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: deptHeadUser.id,
+    departmentId: deptA.id,
+  });
+  assert.equal(headCatsBefore.showCategorySelector, true);
+  assert.deepEqual(
+    headCatsBefore.availableCategories.map((c) => c.category),
+    ["NORMAL"],
+  );
+  await assert.rejects(
+    () =>
+      resolveWorkflowForTransportationRequestSubmission({
+        organizationId: org.id,
+        rawCategory: "EMERGENCY",
+        userId: deptHeadUser.id,
+        departmentId: deptA.id,
+      }),
+    InitiatorNotEligibleError,
+  );
+
+  // Configure Department Head as an eligible initiating role in EMERGENCY v2 and publish
+  const v2 = await prisma.$transaction(async (tx) => {
+    const version = await tx.approvalWorkflowVersion.create({
+      data: {
+        organizationId: org.id,
+        workflowId: emergencyDraft.workflow.id,
+        versionNumber: 2,
+        status: "DRAFT",
+        restrictToInitiatingRoles: true,
+      },
+    });
+    return version;
+  });
+  await setDraftInitiatingRoles({
+    organizationId: org.id,
+    versionId: v2.id,
+    restrictToInitiatingRoles: true,
+    roleIds: [deptUserRole.id, deptHeadRole.id],
+  });
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: v2.id,
+    name: "Emergency Dispatch Review v2",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: tmRole.id }],
+  });
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: v2.id,
+    publishedById: admin.id,
+  });
+
+  // Now Department Head sees NORMAL + EMERGENCY for Marketing (deptA) and can submit EMERGENCY
+  const headCatsAfter = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: deptHeadUser.id,
+    departmentId: deptA.id,
+  });
+  assert.deepEqual(
+    headCatsAfter.availableCategories.map((c) => c.category),
+    ["NORMAL", "EMERGENCY"],
+  );
+  const emergencyResolution = await resolveWorkflowForTransportationRequestSubmission({
+    organizationId: org.id,
+    rawCategory: "EMERGENCY",
+    userId: deptHeadUser.id,
+    departmentId: deptA.id,
+  });
+  assert.equal(emergencyResolution.category, "EMERGENCY");
+  assert.equal(emergencyResolution.matchedInitiatingRoleId, deptHeadRole.id);
+
+  // Department scope boundary: Department Head scoped to deptA remains ineligible for deptB
+  const headCatsDeptB = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: deptHeadUser.id,
+    departmentId: deptB.id,
+  });
+  assert.equal(headCatsDeptB.canSubmitAny, false);
+  assert.deepEqual(headCatsDeptB.availableCategories, []);
+
+  // Unrelated custom role NOT listed in EMERGENCY initiating roles cannot see or submit EMERGENCY
+  const unrelatedRole = await createCustomRole(org.id, admin.id, {
+    name: "Fleet Coordinator",
+    scopeAllowed: "DEPARTMENT_ONLY",
+    permissionCodes: [PERMISSIONS.REQUESTS_VIEW, PERMISSIONS.REQUESTS_CREATE],
+  });
+  const unrelatedUser = await prisma.user.create({
+    data: {
+      organizationId: org.id,
+      departmentId: deptA.id,
+      firstName: "Unrelated",
+      lastName: "Custom",
+      email: uniqueEmail("unrelated"),
+      passwordHash: "hashed",
+      role: "CUSTOM",
+      status: "ACTIVE",
+    },
+  });
+  await assignRolesToUser(org.id, admin.id, {
+    userId: unrelatedUser.id,
+    assignments: [{ roleId: unrelatedRole.id, scope: "DEPARTMENT", departmentId: deptA.id }],
+  });
+
+  const unrelatedCats = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: unrelatedUser.id,
+    departmentId: deptA.id,
+  });
+  assert.deepEqual(
+    unrelatedCats.availableCategories.map((c) => c.category),
+    ["NORMAL"],
+  );
+  await assert.rejects(
+    () =>
+      resolveWorkflowForTransportationRequestSubmission({
+        organizationId: org.id,
+        rawCategory: "EMERGENCY",
+        userId: unrelatedUser.id,
+        departmentId: deptA.id,
+      }),
+    InitiatorNotEligibleError,
+  );
+
+  // Server-side forged unknown category string is rejected
+  await assert.rejects(
+    () =>
+      resolveWorkflowForTransportationRequestSubmission({
+        organizationId: org.id,
+        rawCategory: "FORGED_CATEGORY",
+        userId: deptHeadUser.id,
+        departmentId: deptA.id,
+      }),
+    WorkflowValidationError,
+  );
+
+  // Draft v3 (unpublished) removing roles or adding unrelatedRole must NOT take effect until published
+  const v3Draft = await createDraftFromVersion({
+    organizationId: org.id,
+    workflowId: emergencyDraft.workflow.id,
+    createdById: admin.id,
+  });
+  await setDraftInitiatingRoles({
+    organizationId: org.id,
+    versionId: v3Draft.id,
+    restrictToInitiatingRoles: true,
+    roleIds: [deptUserRole.id, deptHeadRole.id, unrelatedRole.id],
+  });
+  const unrelatedWhileV3Draft = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: unrelatedUser.id,
+    departmentId: deptA.id,
+  });
+  assert.deepEqual(
+    unrelatedWhileV3Draft.availableCategories.map((c) => c.category),
+    ["NORMAL"],
+  );
+
+  // Deactivating EMERGENCY workflow removes EMERGENCY from Department Head and prevents EMERGENCY workflow start
+  await deactivateWorkflow({
+    organizationId: org.id,
+    workflowId: emergencyDraft.workflow.id,
+    actorId: admin.id,
+  });
+  const headCatsAfterDeactivate = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: deptHeadUser.id,
+    departmentId: deptA.id,
+  });
+  assert.equal(headCatsAfterDeactivate.showCategorySelector, false);
+  assert.deepEqual(
+    headCatsAfterDeactivate.availableCategories.map((c) => c.category),
+    ["NORMAL"],
+  );
+
+  // Reactivate EMERGENCY, then revoke Department Head's role assignment -> no longer eligible
+  await activateWorkflow({
+    organizationId: org.id,
+    workflowId: emergencyDraft.workflow.id,
+    actorId: admin.id,
+  });
+  const deptHeadAssignment = await prisma.userRoleAssignment.findFirstOrThrow({
+    where: {
+      organizationId: org.id,
+      userId: deptHeadUser.id,
+      roleId: deptHeadRole.id,
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+  await revokeAssignment(
+    org.id,
+    admin.id,
+    deptHeadAssignment.id,
+    "Testing revoked assignment eligibility",
+  );
+  const headCatsRevoked = await resolveAvailableCategoriesForRequester({
+    organizationId: org.id,
+    userId: deptHeadUser.id,
+    departmentId: deptA.id,
+  });
+  assert.equal(headCatsRevoked.canSubmitAny, false);
+  assert.deepEqual(headCatsRevoked.availableCategories, []);
+  await assert.rejects(
+    () =>
+      resolveWorkflowForTransportationRequestSubmission({
+        organizationId: org.id,
+        rawCategory: "EMERGENCY",
+        userId: deptHeadUser.id,
+        departmentId: deptA.id,
+      }),
+    InitiatorNotEligibleError,
+  );
+  void tm;
 });

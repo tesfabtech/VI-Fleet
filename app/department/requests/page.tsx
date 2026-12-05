@@ -118,12 +118,20 @@ export default async function DepartmentRequestsPage({ searchParams }: PageProps
             {ctx.departmentName} • {ctx.organizationName}
           </p>
         </div>
-        <Link
-          href="/department/requests/new"
-          className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
-        >
-          + Submit New Request
-        </Link>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/department/requests/archive"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
+          >
+            Archive
+          </Link>
+          <Link
+            href="/department/requests/new"
+            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+          >
+            + Submit New Request
+          </Link>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-4">

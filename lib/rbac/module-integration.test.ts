@@ -744,14 +744,13 @@ test("department actions: REQUESTS_CANCEL does not authorize irreversible deleti
     true,
   );
 
-  // The permission catalog explicitly does not define a requests:delete permission
-  assert.equal("REQUESTS_DELETE" in PERMISSIONS, false);
+  // The permission catalog includes dedicated requests:delete, NOT granted to department-user
+  assert.equal(PERMISSIONS.REQUESTS_DELETE, "requests:delete");
 
-  // Evaluating any uncataloged or unauthorized deletion code must be rejected
   assert.equal(
     evaluateAssignmentPermission(
       deptUserAssignment,
-      "requests:delete" as any,
+      PERMISSIONS.REQUESTS_DELETE,
       { organizationId: "org-1", departmentId: "dept-1" },
       "org-1",
     ),
@@ -759,13 +758,12 @@ test("department actions: REQUESTS_CANCEL does not authorize irreversible deleti
   );
 });
 
-test("department actions: Direct calls to permanentlyDeleteTransportationRequest and emptyDepartmentRecycleBin reject before DB mutation", async () => {
+test("department actions: Direct unauthenticated calls to permanentlyDeleteTransportationRequest and emptyDepartmentRecycleBin reject before DB mutation", async () => {
   const { permanentlyDeleteTransportationRequest, emptyDepartmentRecycleBin } =
     await import("@/app/department/requests/actions");
 
-  // 1. Direct invocation returns clear policy-related error message immediately
   const expectedDeleteError =
-    "Permanent deletion of transportation requests is disabled pending organization data retention policy approval.";
+    "You are not authorized to delete transportation requests.";
   const expectedEmptyError =
     "Emptying the department recycle bin is disabled pending organization data retention policy approval.";
 
@@ -778,7 +776,7 @@ test("department actions: Direct calls to permanentlyDeleteTransportationRequest
   assert.equal(emptyRes.error, expectedEmptyError);
   assert.equal(emptyRes.ok, undefined);
 
-  // 2. Database records are NOT changed or deleted by either operation
+  // Database records are NOT changed or deleted by unauthorized or disabled operations
   const org = await prisma.organization.findFirstOrThrow({ select: { id: true } });
   const dept = await prisma.department.findFirstOrThrow({
     where: { organizationId: org.id },
@@ -797,8 +795,8 @@ test("department actions: Direct calls to permanentlyDeleteTransportationRequest
       organizationId: org.id,
       departmentId: dept.id,
       requestedById: user.id,
-      purpose: `Test Deletion Immortality ${testSuffix}`,
-      description: "Automated test checking database record immutability",
+      purpose: `Test Deletion Protection ${testSuffix}`,
+      description: "Automated test checking unauthorized deletion protection",
       origin: "Station Alpha",
       destination: "Station Beta",
       passengerCount: 2,
@@ -810,22 +808,18 @@ test("department actions: Direct calls to permanentlyDeleteTransportationRequest
   });
 
   try {
-    // Attempt permanent deletion on real database record
     const callDelete = await permanentlyDeleteTransportationRequest(testRequest.id);
     assert.equal(callDelete.error, expectedDeleteError);
 
-    // Verify record STILL exists in database (zero mutation)
     const recordAfterDelete = await prisma.transportationRequest.findUnique({
       where: { id: testRequest.id },
     });
-    assert.ok(recordAfterDelete, "Record must NOT be deleted by permanentlyDeleteTransportationRequest");
+    assert.ok(recordAfterDelete, "Record must NOT be deleted when unauthenticated");
     assert.equal(recordAfterDelete.id, testRequest.id);
 
-    // Attempt emptying recycle bin
     const callEmpty = await emptyDepartmentRecycleBin();
     assert.equal(callEmpty.error, expectedEmptyError);
 
-    // Verify record STILL exists in database (zero mutation)
     const recordAfterEmpty = await prisma.transportationRequest.findUnique({
       where: { id: testRequest.id },
     });
@@ -836,7 +830,7 @@ test("department actions: Direct calls to permanentlyDeleteTransportationRequest
   }
 });
 
-test("department recycle-bin UI: Permanent delete and empty recycle bin controls are unavailable", async () => {
+test("department archive UI: Action components export expected controls and EmptyRecycleBin remains disabled", async () => {
   const {
     PermanentDeleteButton,
     EmptyRecycleBinButton,
@@ -844,21 +838,12 @@ test("department recycle-bin UI: Permanent delete and empty recycle bin controls
     SoftDeleteButton,
   } = await import("@/app/department/requests/request-form");
 
-  // Permanent-delete controls render null (disabled / unavailable)
-  assert.equal(
-    PermanentDeleteButton({ requestId: "dummy-req-id" }),
-    null,
-    "PermanentDeleteButton must render null",
-  );
-
-  // Empty-recycle-bin controls render null (disabled / unavailable)
+  assert.equal(typeof PermanentDeleteButton, "function");
   assert.equal(
     EmptyRecycleBinButton({ count: 5 }),
     null,
     "EmptyRecycleBinButton must render null",
   );
-
-  // Other permitted actions remain available functions
   assert.equal(typeof RestoreRequestButton, "function");
   assert.equal(typeof SoftDeleteButton, "function");
 });

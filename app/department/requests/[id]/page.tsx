@@ -1,6 +1,12 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  canUserPermanentlyDeleteTransportationRequest,
+  canUserRestoreTransportationRequest,
+  evaluateRequestPermanentDeletionEligibility,
+} from "@/lib/requests/request-deletion";
 import { getCategoryDefinition } from "@/lib/workflow";
 import {
   canCancelTransportationRequest,
@@ -14,6 +20,7 @@ import {
 } from "@/lib/department-auth";
 import RequestForm, {
   CancelRequestCard,
+  PermanentDeleteButton,
   RestoreRequestButton,
   SoftDeleteButton,
 } from "../request-form";
@@ -41,7 +48,7 @@ export default async function DepartmentRequestDetailPage({
 
   if (!isUuid(id)) notFound();
 
-  const [request, maxVeh, workflowInstance] = await Promise.all([
+  const [request, maxVeh, workflowInstance, authContext] = await Promise.all([
     prisma.transportationRequest.findFirst({
       where: {
         id,
@@ -130,6 +137,7 @@ export default async function DepartmentRequestDetailPage({
         },
       },
     }),
+    getAuthorizationContext(),
   ]);
 
   if (!request) notFound();
@@ -141,8 +149,34 @@ export default async function DepartmentRequestDetailPage({
       ctx.authorizedDepartmentIds.includes(request.departmentId)) ||
     request.departmentId === ctx.departmentId;
   if (!isOwner && !hasDeptAccess) notFound();
-  // Soft-deleted requests are only visible to their owner
-  if (request.deletedAt && !isOwner) notFound();
+
+  const reqTarget = {
+    organizationId: request.organizationId,
+    departmentId: request.departmentId,
+    requestedById: request.requestedById,
+  };
+  const canDeleteDeptRequests = Boolean(
+    authContext?.hasPermission(PERMISSIONS.REQUESTS_DELETE, {
+      organizationId: request.organizationId,
+      departmentId: request.departmentId,
+    }),
+  );
+  // Soft-deleted requests are visible to owner or authorized department-deletion personnel
+  if (request.deletedAt && !isOwner && !canDeleteDeptRequests) notFound();
+
+  const canRestoreArchived =
+    Boolean(request.deletedAt) &&
+    canUserRestoreTransportationRequest(authContext, reqTarget);
+  const canPermanentDeleteArchived =
+    Boolean(request.deletedAt) &&
+    canUserPermanentlyDeleteTransportationRequest(authContext, reqTarget);
+  const deletionEligibility =
+    request.deletedAt && canPermanentDeleteArchived
+      ? await evaluateRequestPermanentDeletionEligibility(
+          ctx.organizationId,
+          request.id,
+        )
+      : null;
 
   const categoryLabel = getCategoryDefinition(request.category).label;
   const maxVehicleCapacity = maxVeh._max.seatingCapacity ?? 0;
@@ -193,10 +227,10 @@ export default async function DepartmentRequestDetailPage({
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <Link
-            href={request.deletedAt ? "/department/requests/recycle-bin" : "/department/requests"}
+            href={request.deletedAt ? "/department/requests/archive" : "/department/requests"}
             className="text-xs font-semibold text-blue-600 hover:underline"
           >
-            ← Back to {request.deletedAt ? "Recycle Bin" : "Transportation Requests"}
+            ← Back to {request.deletedAt ? "Archive" : "Transportation Requests"}
           </Link>
           <div className="mt-1 flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold text-slate-900">{request.purpose}</h1>
@@ -211,7 +245,7 @@ export default async function DepartmentRequestDetailPage({
             </span>
             {request.deletedAt && (
               <span className="rounded-full bg-rose-600 px-2.5 py-0.5 text-xs font-bold text-white">
-                In Recycle Bin
+                In Archive
               </span>
             )}
             {meta.priority === "URGENT" && (
@@ -256,19 +290,33 @@ export default async function DepartmentRequestDetailPage({
         )}
       </div>
 
-      {/* Recycle Bin Banner */}
-      {request.deletedAt && isOwner && (
+      {/* Archive Banner */}
+      {request.deletedAt && (isOwner || canPermanentDeleteArchived) && (
         <section className="flex flex-col justify-between gap-4 rounded-2xl border border-rose-300 bg-rose-50 p-5 sm:flex-row sm:items-center">
           <div>
             <h2 className="text-sm font-bold text-rose-950">
-              This request is in your Recycle Bin
+              {isOwner
+                ? "This request is in your Archive"
+                : "This department request is in the Archive"}
             </h2>
             <p className="mt-1 text-xs text-rose-800">
-              Moved to Recycle Bin on {formatAddisDateTime(request.deletedAt)}. Restore it to return it to your active requests list.
+              Moved to Archive on {formatAddisDateTime(request.deletedAt)}.
+              {canRestoreArchived
+                ? " Restore it to return it to your active requests list."
+                : ""}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <RestoreRequestButton requestId={request.id} />
+          <div className="flex flex-wrap items-start gap-2.5">
+            {canRestoreArchived && <RestoreRequestButton requestId={request.id} />}
+            {canPermanentDeleteArchived && deletionEligibility && (
+              <PermanentDeleteButton
+                requestId={request.id}
+                requestLabel={request.purpose}
+                eligible={deletionEligibility.eligible}
+                blockedReason={deletionEligibility.blockerReason}
+                redirectAfter
+              />
+            )}
           </div>
         </section>
       )}

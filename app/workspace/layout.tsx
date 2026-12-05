@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext } from "@/lib/rbac";
+import { hasActiveWorkflowApproverDuties } from "@/lib/approvals-access";
 import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
   buildCustomRoleNavigation,
@@ -33,24 +33,10 @@ export default async function WorkspaceLayout({
     notFound();
   }
 
-  const activeRoleIds = authContext.assignments.map((a) => a.roleId);
-  const approverAssignmentsCount =
-    authContext.effectivePermissions.size > 0 || activeRoleIds.length > 0
-      ? await prisma.approvalStageApprover.count({
-          where: {
-            organizationId: authContext.organizationId,
-            OR: [
-              { approverType: "USER", userId: authContext.userId },
-              ...(activeRoleIds.length > 0
-                ? [{ approverType: "ROLE" as const, roleId: { in: activeRoleIds } }]
-                : []),
-            ],
-          },
-        })
-      : 0;
+  const hasApproverDuties = await hasActiveWorkflowApproverDuties(authContext);
 
   const navigation = buildCustomRoleNavigation(authContext, {
-    hasApproverDuties: approverAssignmentsCount > 0,
+    hasApproverDuties,
   });
 
   return (

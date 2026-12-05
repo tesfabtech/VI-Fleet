@@ -32,6 +32,7 @@ export type OrganizationPermissionCode =
   | "requests:view"
   | "requests:create"
   | "requests:cancel"
+  | "requests:delete"
   | "requests:approve"
   | "requests:reject"
   // Trip & Dispatch Management

@@ -3,6 +3,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { PERMISSIONS, type AuthorizationContext } from "@/lib/rbac";
 import { evaluateApproverEligibility } from "@/lib/workflow";
+import { canAccessApprovalsInbox } from "@/lib/navigation";
 import type { DashboardNavItem } from "@/components/dashboard/dashboard-sidebar";
 
 export interface WorkspaceRequestSummary {
@@ -138,14 +139,11 @@ export function buildCustomRoleNavigation(
   const canViewRequests = authContext.hasPermission(PERMISSIONS.REQUESTS_VIEW);
   const canCreateRequests = authContext.hasPermission(PERMISSIONS.REQUESTS_CREATE);
   const canCancelRequests = authContext.hasPermission(PERMISSIONS.REQUESTS_CANCEL);
-  const canApproveOrReject =
-    authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE) ||
-    authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT);
-
-  const hasApprovalsAccess =
-    Boolean(options?.hasApproverDuties) ||
-    (options?.pendingApprovalsCount ?? 0) > 0 ||
-    canApproveOrReject;
+  const hasApprovalsAccess = canAccessApprovalsInbox(authContext, {
+    hasApproverDuties:
+      Boolean(options?.hasApproverDuties) ||
+      (options?.pendingApprovalsCount ?? 0) > 0,
+  });
 
   if (canViewRequests) {
     items.push({
@@ -159,14 +157,6 @@ export function buildCustomRoleNavigation(
     items.push({
       label: "Department Requests",
       href: "/department/requests",
-      group: "Requests & Approvals",
-    });
-  }
-
-  if (canCreateRequests) {
-    items.push({
-      label: "New Request",
-      href: "/department/requests/new",
       group: "Requests & Approvals",
     });
   }
@@ -721,7 +711,9 @@ export async function loadCustomWorkspaceData(
       }
     }
 
-    if (canApproveOrRejectRequests || hasApproverDuties) {
+    if (
+      canAccessApprovalsInbox(authContext, { hasApproverDuties })
+    ) {
       approvalsSummary = { pendingApprovalsCount };
     }
   }

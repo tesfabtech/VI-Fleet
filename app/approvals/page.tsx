@@ -7,6 +7,9 @@ import {
   getCategoryDefinition,
 } from "@/lib/workflow";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
+import { checkUserApprovalsAccess } from "@/lib/approvals-access";
+import { resolveUserDashboardPath } from "@/lib/dashboard";
+import { getAuthorizationContext } from "@/lib/rbac";
 
 function formatAddisDate(date: Date) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -42,25 +45,29 @@ export default async function ApprovalsInboxPage({
     redirect("/login");
   }
 
-  const user = await prisma.user.findFirst({
-    where: {
-      id: session.user.id,
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: { deletedAt: null, status: "ACTIVE" },
-    },
-    select: {
-      id: true,
-      organizationId: true,
-      role: true,
-    },
-  });
-
-  if (!user || !user.organizationId) {
+  const authContext = await getAuthorizationContext();
+  if (!authContext) {
     notFound();
   }
 
-  const organizationId = user.organizationId;
+  if (authContext.isSystemAdministrator) {
+    redirect("/admin");
+  }
+
+  if (!authContext.organizationId) {
+    notFound();
+  }
+
+  const canAccessInbox = await checkUserApprovalsAccess(authContext);
+  if (!canAccessInbox) {
+    redirect(resolveUserDashboardPath(authContext));
+  }
+
+  const user = {
+    id: authContext.userId,
+    organizationId: authContext.organizationId,
+  };
+  const organizationId = authContext.organizationId;
 
   const [instances, historyRaw] = await Promise.all([
     prisma.approvalWorkflowInstance.findMany({

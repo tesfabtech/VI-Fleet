@@ -6,6 +6,10 @@ import {
   buildCustomRoleNavigation,
   formatWorkspaceRoleLabel,
 } from "@/lib/workspace";
+import {
+  buildTransportNavigation,
+  formatTransportRoleLabel,
+} from "@/lib/navigation";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function TransportLayout({
@@ -52,46 +56,9 @@ export default async function TransportLayout({
     );
   }
 
-  const canViewTrips =
-    authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.TRIPS_VIEW) ||
-    authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH);
-  const canViewVehicles =
-    authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.VEHICLES_VIEW);
-  const canViewDrivers =
-    authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW);
-  const canViewMaintenance =
-    authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW);
-  const canViewFuel =
-    authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE);
+  const navigation = buildTransportNavigation(authContext);
 
-  const navigation = [
-    { label: "Overview", href: "/transport" },
-    { label: "Approvals Inbox", href: "/approvals" },
-    ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
-    ...(canViewVehicles
-      ? [{ label: "Vehicles", href: "/transport/vehicles" }]
-      : []),
-    ...(canViewDrivers
-      ? [{ label: "Drivers", href: "/transport/drivers" }]
-      : []),
-    ...(canViewMaintenance
-      ? [{ label: "Maintenance", href: "/transport/maintenance" }]
-      : []),
-    ...(canViewFuel ? [{ label: "Fuel Records" }] : []),
-    { label: "Reports" },
-  ];
-
-  const roleLabel = authContext.isSystemAdministrator
-    ? "System Administrator"
-    : authContext.assignments[0]?.roleName ||
-    (authContext.legacyRole === "VICE_TRANSPORT_MANAGER"
-      ? "Vice Transport Manager"
-      : "Transport Manager");
+  const roleLabel = formatTransportRoleLabel(authContext);
 
   return (
     <ManagementDashboardShell
