@@ -7,7 +7,6 @@ import {
   ForbiddenError,
   type AuthContext,
   type AuthenticatedDriverProfile,
-  TRANSPORT_MANAGERS,
 } from "./types";
 import { resolveAuthorizationContextForUser, PERMISSIONS } from "@/lib/rbac";
 
@@ -123,56 +122,4 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
   };
 }
 
-export function requireDriverRole(ctx: AuthContext): AuthenticatedDriverProfile {
-  if (!ctx.driver) {
-    throw new ForbiddenError("Only assigned drivers can perform this operation.");
-  }
-  return ctx.driver;
-}
-
-export function requireTransportManagerRole(
-  ctx: AuthContext,
-  capability: "view" | "dispatch" = "dispatch",
-  departmentId?: string | null,
-): void {
-  if (ctx.rbacContext) {
-    const requiredPermissions =
-      capability === "view"
-        ? [PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_DISPATCH]
-        : [PERMISSIONS.TRIPS_DISPATCH];
-
-    const allowed =
-      ctx.rbacContext.isSystemAdministrator ||
-      requiredPermissions.some((permission) =>
-        departmentId !== undefined
-          ? ctx.rbacContext!.hasPermission(permission, {
-            organizationId: ctx.organizationId,
-            departmentId: departmentId ?? undefined,
-          })
-          : ctx.rbacContext!.hasPermission(permission),
-      );
-
-    if (!allowed) {
-      throw new ForbiddenError(
-        "Only authorized Transport Managers can perform this operation.",
-      );
-    }
-    return;
-  }
-
-  const hasManagerPermission =
-    capability === "view"
-      ? Boolean(
-        ctx.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
-        ctx.permissions?.has(PERMISSIONS.TRIPS_VIEW) ||
-        TRANSPORT_MANAGERS.includes(ctx.role),
-      )
-      : Boolean(
-        ctx.permissions?.has(PERMISSIONS.TRIPS_DISPATCH) ||
-        TRANSPORT_MANAGERS.includes(ctx.role),
-      );
-
-  if (!hasManagerPermission) {
-    throw new ForbiddenError("Only authorized Transport Managers can perform this operation.");
-  }
-}
+export { requireDriverRole, requireTransportManagerRole } from "./role-guards";

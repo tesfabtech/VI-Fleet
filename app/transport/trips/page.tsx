@@ -6,6 +6,7 @@ import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   buildTripDepartmentScopeFilter,
   buildTripRequestScopeFilter,
+  getAuthorizedDispatchDepartmentScope,
   getAuthorizedTripDepartmentScope,
   hasScopedTripPermission,
 } from "@/lib/trips/access";
@@ -59,9 +60,7 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
     PERMISSIONS.TRIPS_VIEW,
     PERMISSIONS.TRIPS_DISPATCH,
   ]);
-  const dispatchScope = getAuthorizedTripDepartmentScope(authContext, [
-    PERMISSIONS.TRIPS_DISPATCH,
-  ]);
+  const dispatchScope = getAuthorizedDispatchDepartmentScope(authContext);
   const hasAnyDispatch =
     dispatchScope === "ALL" || dispatchScope.length > 0;
   const canViewVehicles =
@@ -167,7 +166,6 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
     trips,
     scheduledCount,
     inProgressCount,
-    completedCount,
     pendingInterruptionsCount,
     pendingCompletionsCount,
     interruptionReportsCount,
@@ -219,9 +217,6 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
     }),
     prisma.trip.count({
       where: { ...tripScopeWhere, status: "IN_PROGRESS", deletedAt: null },
-    }),
-    prisma.trip.count({
-      where: { ...tripScopeWhere, status: "COMPLETED", deletedAt: null },
     }),
     prisma.tripInterruptionReport.count({
       where: {
@@ -345,13 +340,26 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
         : Promise.resolve([]),
       activeTab === "interruptions" && hasAnyDispatch
         ? prisma.vehicle.findMany({
-          where: { organizationId, status: "ACTIVE", deletedAt: null },
+          where: {
+            organizationId,
+            status: "ACTIVE",
+            availability: { not: "UNAVAILABLE" },
+            deletedAt: null,
+          },
           select: { id: true, registrationNumber: true, make: true, model: true },
         })
         : Promise.resolve([]),
       activeTab === "interruptions" && hasAnyDispatch
         ? prisma.driver.findMany({
-          where: { organizationId, status: "ACTIVE", deletedAt: null },
+          where: {
+            organizationId,
+            status: "ACTIVE",
+            deletedAt: null,
+            OR: [
+              { userId: null },
+              { user: { status: "ACTIVE", deletedAt: null } },
+            ],
+          },
           select: { id: true, firstName: true, lastName: true },
         })
         : Promise.resolve([]),
@@ -599,7 +607,7 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                 All approved requests have been scheduled!
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Switch to the "Scheduled & Active Trips" tab to view or manage assigned trips.
+                Switch to the &quot;Scheduled &amp; Active Trips&quot; tab to view or manage assigned trips.
               </p>
             </div>
           ) : (

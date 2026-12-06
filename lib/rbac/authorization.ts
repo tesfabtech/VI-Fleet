@@ -14,64 +14,17 @@ import {
   UnauthorizedError,
 } from "./types";
 import { isPlatformOnlyPermission } from "./permissions";
+import {
+  evaluateAssignmentPermission,
+  getAuthorizedDispatchDepartmentScope,
+  hasTransportDispatchAuthority,
+} from "./permission-eval";
 
-/**
- * Evaluates whether a single eligible assignment independently grants the permission
- * within the required resource scope.
- *
- * Rules:
- * 1. The assignment must grant the exact permission code.
- * 2. If no resource context is specified, the assignment satisfies the check.
- * 3. If resource specifies organizationId, it must match user's organizationId.
- * 4. If assignment is ORGANIZATION-wide, it covers all resources in the organization.
- * 5. If assignment is DEPARTMENT-scoped:
- *    - Resource MUST belong to the assignment's department.
- *    - Resources with unknown, null, or undefined departmentId are DENIED.
- *    - Resources in another department are DENIED.
- */
-export function evaluateAssignmentPermission(
-  assignment: ActiveAssignment,
-  permissionCode: string,
-  resourceContext?: ResourceContext | null,
-  userOrganizationId?: string | null,
-): boolean {
-  // 1. Must grant the permission
-  if (!assignment.permissions.has(permissionCode)) {
-    return false;
-  }
-
-  // 2. If no resource context is supplied, the permission is granted
-  if (!resourceContext) {
-    return true;
-  }
-
-  // 3. Organization tenant isolation check
-  if (
-    resourceContext.organizationId &&
-    userOrganizationId &&
-    resourceContext.organizationId !== userOrganizationId
-  ) {
-    return false;
-  }
-
-  // 4. Scope evaluation
-  if (assignment.scope.type === "ORGANIZATION") {
-    return true;
-  }
-
-  if (assignment.scope.type === "DEPARTMENT") {
-    const resourceDeptId = resourceContext.departmentId;
-    // Department-scoped assignments can authorize ONLY resources belonging to their assigned department.
-    // A resource with unknown or unresolvable department ownership must be denied to department-scoped assignments.
-    if (!resourceDeptId || typeof resourceDeptId !== "string") {
-      return false;
-    }
-
-    return resourceDeptId === assignment.scope.departmentId;
-  }
-
-  return false;
-}
+export {
+  evaluateAssignmentPermission,
+  getAuthorizedDispatchDepartmentScope,
+  hasTransportDispatchAuthority,
+};
 
 /**
  * Resolves authorization data directly from PostgreSQL for a given userId.

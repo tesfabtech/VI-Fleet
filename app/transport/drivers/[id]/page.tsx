@@ -11,12 +11,16 @@ import {
   removeDriverPreferredVehicle,
   updateDriverStatus,
 } from "../management-actions";
+import { DriverUnavailabilityCard } from "@/components/transport/driver-unavailability-card";
+import { getCurrentTimestamp } from "@/lib/date-format";
+import { formatAddisDateTimeLocalInput } from "@/lib/request-schedule";
 
 type DriverDetailPageProps = {
   params: Promise<{ id: string }>;
   searchParams: Promise<{
     message?: string;
     error?: string;
+    detail?: string;
   }>;
 };
 
@@ -58,6 +62,8 @@ const ERRORS: Record<string, string> = {
   "vehicle-not-found": "The selected vehicle was not found in your organization.",
   "vehicle-not-active":
     "Only active vehicles can be assigned as a preferred vehicle.",
+  "conflict-active-trips":
+    "Cannot change driver status while the driver has scheduled or in-progress trips. Reassign or cancel those trips first.",
 };
 
 function formatDate(date: Date | null): string {
@@ -310,6 +316,22 @@ export default async function DriverDetailPage({
             },
           },
         },
+        unavailabilities: {
+          orderBy: { startAt: "desc" },
+          take: 25,
+          select: {
+            id: true,
+            type: true,
+            startAt: true,
+            endAt: true,
+            reason: true,
+            createdAt: true,
+            deletedAt: true,
+            createdBy: {
+              select: { firstName: true, lastName: true, email: true },
+            },
+          },
+        },
       },
     }),
     prisma.vehicle.findMany({
@@ -413,7 +435,7 @@ export default async function DriverDetailPage({
           role="alert"
           className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
         >
-          {ERRORS[query.error]}
+          {query.detail || ERRORS[query.error]}
         </div>
       )}
 
@@ -914,6 +936,37 @@ export default async function DriverDetailPage({
         </div>
         )}
       </div>
+
+      {/* Leave & Unavailability Management Section */}
+      {(() => {
+        const nowMs = getCurrentTimestamp().getTime();
+        return (
+          <DriverUnavailabilityCard
+            driverId={driver.id}
+            canUpdate={canUpdate}
+            referenceNowMs={nowMs}
+            defaultStartLocal={formatAddisDateTimeLocalInput(nowMs + 3600_000)}
+            defaultEndLocal={formatAddisDateTimeLocalInput(nowMs + 86_400_000)}
+            items={driver.unavailabilities.map((u) => ({
+          id: u.id,
+          type: u.type,
+          startAt: u.startAt.toISOString(),
+          endAt: u.endAt.toISOString(),
+          reason: u.reason,
+          createdAt: u.createdAt.toISOString(),
+          deletedAt: u.deletedAt ? u.deletedAt.toISOString() : null,
+          createdByName: u.createdBy
+            ? [u.createdBy.firstName, u.createdBy.lastName]
+                .filter(Boolean)
+                .join(" ")
+                .trim() ||
+              u.createdBy.email ||
+              null
+            : null,
+        }))}
+          />
+        );
+      })()}
 
       {/* Recent Trips Section */}
       <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">

@@ -1,7 +1,22 @@
-import type { TripStatus, VehicleAvailability, VehicleStatus } from "@prisma/client";
+import type {
+  DriverUnavailabilityType,
+  MaintenanceStatus,
+  TripStatus,
+  UserStatus,
+  VehicleAvailability,
+  VehicleStatus,
+} from "@prisma/client";
 import type { VehiclePreferenceOption } from "@/lib/department-auth";
+import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
+import {
+  ADDIS_ABABA_OFFSET_MS,
+  MAX_ADVANCE_DAYS,
+  addOneCalendarMonthAddis,
+  parseAddisDateTime,
+} from "@/lib/request-schedule";
 
 export const TURNAROUND_BUFFER_MINUTES = 30;
+const DAY_MS = 86_400_000;
 
 export function getBufferedWindow(
   start: Date,
@@ -33,6 +48,243 @@ export function windowsOverlapWithBuffer(
   );
 }
 
+export function windowsOverlap(
+  aStart: Date,
+  aEnd: Date,
+  bStart: Date,
+  bEnd: Date,
+): boolean {
+  return aStart.getTime() < bEnd.getTime() && aEnd.getTime() > bStart.getTime();
+}
+
+/**
+ * Formats an instant into its `YYYY-MM-DD` calendar date in `Africa/Addis_Ababa` (UTC+3).
+ */
+export function getAddisDateKey(instant: Date): string {
+  const shifted = new Date(instant.getTime() + ADDIS_ABABA_OFFSET_MS);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${shifted.getUTCFullYear()}-${pad(shifted.getUTCMonth() + 1)}-${pad(shifted.getUTCDate())}`;
+}
+
+/**
+ * Extracts the `YYYY-MM-DD` key from a PostgreSQL `@db.Date` column value.
+ */
+export function getDbDateKey(dbDate: Date): string {
+  return dbDate.toISOString().slice(0, 10);
+}
+
+/**
+ * Returns the exact UTC instant bounds for a calendar date in `Africa/Addis_Ababa` (UTC+3).
+ * Accepts either a `YYYY-MM-DD` string or a Prisma `@db.Date` Date object.
+ */
+export function getAddisDayBounds(dateOrKey: Date | string): {
+  dateKey: string;
+  dayStart: Date;
+  dayEndExclusive: Date;
+  dayEndInclusive: Date;
+} {
+  const dateKey =
+    typeof dateOrKey === "string" ? dateOrKey.trim() : getDbDateKey(dateOrKey);
+  const [year, month, day] = dateKey.split("-").map(Number);
+  const dayStartMs =
+    Date.UTC(year, month - 1, day, 0, 0, 0, 0) - ADDIS_ABABA_OFFSET_MS;
+  const dayStart = new Date(dayStartMs);
+  const dayEndExclusive = new Date(dayStartMs + DAY_MS);
+  const dayEndInclusive = new Date(dayEndExclusive.getTime() - 1);
+  return { dateKey, dayStart, dayEndExclusive, dayEndInclusive };
+}
+
+/**
+ * Checks whether a `@db.Date` calendar day in `Africa/Addis_Ababa` overlaps `[windowStart, windowEnd)`.
+ */
+export function doesAddisDateOverlapWindow(
+  dbDate: Date,
+  windowStart: Date,
+  windowEnd: Date,
+): boolean {
+  const { dayStart, dayEndExclusive } = getAddisDayBounds(dbDate);
+  return (
+    windowStart.getTime() < dayEndExclusive.getTime() &&
+    windowEnd.getTime() > dayStart.getTime()
+  );
+}
+
+/**
+ * Returns the inclusive `[startDateKey, endDateKey]` Addis Ababa date range touched by `[windowStart, windowEnd)`.
+ */
+export function getAddisDateRangeForWindow(
+  windowStart: Date,
+  windowEnd: Date,
+): {
+  startDateKey: string;
+  endDateKey: string;
+  startDbDate: Date;
+  endDbDate: Date;
+} {
+  const startDateKey = getAddisDateKey(windowStart);
+  const lastOccupiedInstant = new Date(
+    Math.max(windowStart.getTime(), windowEnd.getTime() - 1),
+  );
+  const endDateKey = getAddisDateKey(lastOccupiedInstant);
+  return {
+    startDateKey,
+    endDateKey,
+    startDbDate: new Date(`${startDateKey}T00:00:00.000Z`),
+    endDbDate: new Date(`${endDateKey}T00:00:00.000Z`),
+  };
+}
+
+/**
+ * Computes the effective occupancy window for a trip.
+ * An IN_PROGRESS trip with no `actualEnd` is treated as occupying its resources until at least `now`.
+ */
+export function getEffectiveTripWindow(
+  trip: {
+    status: TripStatus;
+    scheduledStart: Date;
+    scheduledEnd: Date;
+    actualStart?: Date | null;
+    actualEnd?: Date | null;
+  },
+  now: Date = new Date(),
+): { start: Date; end: Date } {
+  const start =
+    trip.status === "IN_PROGRESS" &&
+    trip.actualStart &&
+    trip.actualStart.getTime() < trip.scheduledStart.getTime()
+      ? trip.actualStart
+      : trip.scheduledStart;
+
+  const end =
+    trip.status === "IN_PROGRESS" && !trip.actualEnd
+      ? new Date(Math.max(trip.scheduledEnd.getTime(), now.getTime()))
+      : trip.scheduledEnd;
+
+  return { start, end };
+}
+
+export function doesTripOverlapWindowWithBuffer(
+  trip: {
+    status: TripStatus;
+    scheduledStart: Date;
+    scheduledEnd: Date;
+    actualStart?: Date | null;
+    actualEnd?: Date | null;
+  },
+  targetStart: Date,
+  targetEnd: Date,
+  now: Date = new Date(),
+  bufferMinutes = TURNAROUND_BUFFER_MINUTES,
+): boolean {
+  const { start, end } = getEffectiveTripWindow(trip, now);
+  return windowsOverlapWithBuffer(
+    start,
+    end,
+    targetStart,
+    targetEnd,
+    bufferMinutes,
+  );
+}
+
+export type ValidateTripScheduleWindowInput = {
+  scheduledStart: string | Date | null | undefined;
+  scheduledEnd: string | Date | null | undefined;
+  mode: "schedule" | "reassign";
+  originalScheduledStart?: Date | null;
+  now?: Date;
+};
+
+export type ValidateTripScheduleWindowResult = {
+  ok: boolean;
+  scheduledStart: Date | null;
+  scheduledEnd: Date | null;
+  error?: string;
+};
+
+function coerceAddisInstant(
+  val: string | Date | null | undefined,
+): Date | null {
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val;
+  }
+  if (typeof val === "string") {
+    return parseAddisDateTime(val);
+  }
+  return null;
+}
+
+/**
+ * Validates scheduling/reassignment start and end instants using Africa/Addis_Ababa parsing
+ * and the Issue #62 one-calendar-month maximum trip duration rule.
+ */
+export function validateTripScheduleWindow(
+  input: ValidateTripScheduleWindowInput,
+): ValidateTripScheduleWindowResult {
+  const now = input.now ?? new Date();
+  const scheduledStart = coerceAddisInstant(input.scheduledStart);
+  const scheduledEnd = coerceAddisInstant(input.scheduledEnd);
+
+  if (!scheduledStart || !scheduledEnd) {
+    return {
+      ok: false,
+      scheduledStart,
+      scheduledEnd,
+      error: "Please provide valid scheduled start and end dates/times.",
+    };
+  }
+
+  if (scheduledEnd.getTime() <= scheduledStart.getTime()) {
+    return {
+      ok: false,
+      scheduledStart,
+      scheduledEnd,
+      error: "Scheduled end time must be after the scheduled start time.",
+    };
+  }
+
+  const startChangedInReassign =
+    input.mode === "reassign" &&
+    (!input.originalScheduledStart ||
+      scheduledStart.getTime() !== input.originalScheduledStart.getTime());
+
+  if (
+    (input.mode === "schedule" || startChangedInReassign) &&
+    scheduledStart.getTime() < now.getTime()
+  ) {
+    return {
+      ok: false,
+      scheduledStart,
+      scheduledEnd,
+      error: "Scheduled departure date/time cannot be in the past.",
+    };
+  }
+
+  if (scheduledStart.getTime() > now.getTime() + MAX_ADVANCE_DAYS * DAY_MS) {
+    return {
+      ok: false,
+      scheduledStart,
+      scheduledEnd,
+      error: "Trips cannot be scheduled more than 180 days ahead.",
+    };
+  }
+
+  const maxEnd = addOneCalendarMonthAddis(scheduledStart);
+  if (scheduledEnd.getTime() > maxEnd.getTime()) {
+    return {
+      ok: false,
+      scheduledStart,
+      scheduledEnd,
+      error: "Single trip duration cannot exceed 1 month.",
+    };
+  }
+
+  return {
+    ok: true,
+    scheduledStart,
+    scheduledEnd,
+  };
+}
+
 export function canTransitionTripStatus(
   from: TripStatus,
   to: TripStatus,
@@ -61,10 +313,13 @@ export type VehicleEvaluationInput = {
     scheduledStart: Date;
     scheduledEnd: Date;
     destination: string;
+    status?: TripStatus;
   }>;
   scheduledMaintenances: Array<{
     title: string;
     date: Date | null;
+    status?: MaintenanceStatus;
+    nextServiceDate?: Date | null;
     nextOdometer: number | null;
   }>;
   weeklyTripCount: number;
@@ -115,7 +370,13 @@ export function evaluateVehicleCandidate(
   vehicle: VehicleEvaluationInput,
   passengerCount: number,
   vehiclePreference: VehiclePreferenceOption,
+  options?: {
+    windowStart?: Date;
+    windowEnd?: Date;
+    now?: Date;
+  },
 ): EvaluatedVehicleCandidate {
+  const now = options?.now ?? new Date();
   const reasons: string[] = [];
   const warnings: string[] = [];
 
@@ -139,18 +400,87 @@ export function evaluateVehicleCandidate(
 
   if (vehicle.overlappingTrips.length > 0) {
     const first = vehicle.overlappingTrips[0];
-    reasons.push(`Booked (${first.destination}) within 30m turnaround window`);
+    if (first.status === "IN_PROGRESS") {
+      reasons.push(
+        `Currently IN_PROGRESS on trip (${first.destination}) within 30m turnaround window`,
+      );
+    } else {
+      reasons.push(`Booked (${first.destination}) within 30m turnaround window`);
+    }
   }
 
+  const todayAddisKey = getAddisDateKey(now);
+  const tripEndAddisKey =
+    options?.windowEnd && options?.windowStart
+      ? getAddisDateKey(
+          new Date(
+            Math.max(
+              options.windowStart.getTime(),
+              options.windowEnd.getTime() - 1,
+            ),
+          ),
+        )
+      : options?.windowEnd
+        ? getAddisDateKey(options.windowEnd)
+        : todayAddisKey;
+
   for (const maint of vehicle.scheduledMaintenances) {
-    if (
+    if (maint.status && maint.status !== "SCHEDULED") {
+      continue;
+    }
+
+    if (maint.date) {
+      const overlaps =
+        options?.windowStart && options?.windowEnd
+          ? doesAddisDateOverlapWindow(
+              maint.date,
+              options.windowStart,
+              options.windowEnd,
+            )
+          : true;
+      if (overlaps) {
+        reasons.push(
+          `Scheduled maintenance: ${maint.title} (${getDbDateKey(maint.date)})`,
+        );
+      }
+      continue;
+    }
+
+    const scheduleAlert = getMaintenanceScheduleAlert(
+      {
+        status: maint.status ?? "SCHEDULED",
+        deletedAt: null,
+        nextServiceDate: maint.nextServiceDate ?? null,
+        nextServiceOdometer: maint.nextOdometer,
+        currentOdometer: vehicle.currentOdometer,
+      },
+      now,
+    );
+
+    const odoOverdue =
       maint.nextOdometer !== null &&
       vehicle.currentOdometer !== null &&
-      vehicle.currentOdometer >= maint.nextOdometer
-    ) {
+      vehicle.currentOdometer >= maint.nextOdometer;
+
+    if (odoOverdue) {
       reasons.push(`Service due at ${maint.nextOdometer} km (${maint.title})`);
-    } else if (maint.date) {
-      reasons.push(`Scheduled maintenance: ${maint.title}`);
+    }
+
+    if (maint.nextServiceDate) {
+      const nextDateKey = getDbDateKey(maint.nextServiceDate);
+      if (nextDateKey < todayAddisKey) {
+        reasons.push(
+          `Service overdue since ${nextDateKey} (${maint.title})`,
+        );
+      } else if (options?.windowEnd && nextDateKey < tripEndAddisKey) {
+        reasons.push(
+          `Scheduled service (${maint.title}) due on ${nextDateKey} before trip ends`,
+        );
+      }
+    }
+
+    if (scheduleAlert === "UPCOMING" && !odoOverdue) {
+      warnings.push(`Upcoming maintenance schedule: ${maint.title}`);
     }
   }
 
@@ -212,6 +542,11 @@ export type DriverEvaluationInput = {
   licenseExpiryDate: Date | null;
   status: "ACTIVE" | "INACTIVE" | "SUSPENDED";
   userId: string | null;
+  user?: {
+    id: string;
+    status: UserStatus;
+    deletedAt: Date | null;
+  } | null;
   preferredVehicleId?: string | null;
   preferredVehicleLabel?: string | null;
   overlappingTrips: Array<{
@@ -219,6 +554,14 @@ export type DriverEvaluationInput = {
     scheduledStart: Date;
     scheduledEnd: Date;
     destination: string;
+    status?: TripStatus;
+  }>;
+  overlappingUnavailabilities?: Array<{
+    id: string;
+    type: DriverUnavailabilityType;
+    startAt: Date;
+    endAt: Date;
+    reason: string;
   }>;
   weeklyTripCount: number;
 };
@@ -240,6 +583,7 @@ export type EvaluatedDriverCandidate = {
 export function evaluateDriverCandidate(
   driver: DriverEvaluationInput,
   scheduledEnd: Date,
+  now: Date = new Date(),
 ): EvaluatedDriverCandidate {
   const reasons: string[] = [];
   const warnings: string[] = [];
@@ -248,25 +592,50 @@ export function evaluateDriverCandidate(
     reasons.push(`Status is ${driver.status}`);
   }
 
+  if (driver.userId) {
+    if (!driver.user || driver.user.deletedAt !== null) {
+      reasons.push("Linked user account is deleted");
+    } else if (driver.user.status !== "ACTIVE") {
+      reasons.push(`Linked user account is ${driver.user.status}`);
+    }
+  } else {
+    warnings.push("No driver login account linked yet");
+  }
+
   if (driver.licenseExpiryDate) {
-    const expiryEndOfDay = new Date(driver.licenseExpiryDate);
-    expiryEndOfDay.setUTCHours(23, 59, 59, 999);
-    if (expiryEndOfDay.getTime() < scheduledEnd.getTime()) {
+    const { dateKey, dayEndInclusive } = getAddisDayBounds(
+      driver.licenseExpiryDate,
+    );
+    if (dayEndInclusive.getTime() < now.getTime()) {
       reasons.push(
-        `License #${driver.licenseNumber} expires before trip ends`,
+        `License #${driver.licenseNumber} is expired (${dateKey})`,
+      );
+    } else if (dayEndInclusive.getTime() < scheduledEnd.getTime()) {
+      reasons.push(
+        `License #${driver.licenseNumber} expires before trip ends (${dateKey})`,
       );
     }
   }
 
-  if (driver.overlappingTrips.length > 0) {
-    const first = driver.overlappingTrips[0];
-    reasons.push(
-      `Assigned to trip (${first.destination}) within 30m turnaround window`,
-    );
+  if (
+    driver.overlappingUnavailabilities &&
+    driver.overlappingUnavailabilities.length > 0
+  ) {
+    const first = driver.overlappingUnavailabilities[0];
+    reasons.push(`Unavailable (${first.type}: ${first.reason})`);
   }
 
-  if (!driver.userId) {
-    warnings.push("No driver login account linked yet");
+  if (driver.overlappingTrips.length > 0) {
+    const first = driver.overlappingTrips[0];
+    if (first.status === "IN_PROGRESS") {
+      reasons.push(
+        `Currently IN_PROGRESS on trip (${first.destination}) within 30m turnaround window`,
+      );
+    } else {
+      reasons.push(
+        `Assigned to trip (${first.destination}) within 30m turnaround window`,
+      );
+    }
   }
 
   const eligible = reasons.length === 0;
@@ -344,6 +713,31 @@ export function resolveRecommendedVehicleForDriver(
     status: "PREFERRED_UNAVAILABLE",
     message: `Driver's preferred vehicle (${preferred.label}) cannot be assigned for this trip (${preferred.reasons.join("; ")}). Suggested best available vehicle instead.`,
   };
+}
+
+/**
+ * Computes the authoritative VehicleAvailability state from vehicle status,
+ * active/scheduled trips, deliberate UNAVAILABLE marker, and current maintenance restrictions.
+ */
+export function computeNextVehicleAvailability(params: {
+  status: VehicleStatus;
+  currentAvailability: VehicleAvailability;
+  activeScheduledOrInProgressTripCount: number;
+  hasActiveMaintenanceRestrictionNow: boolean;
+}): VehicleAvailability {
+  if (params.status !== "ACTIVE") {
+    return "UNAVAILABLE";
+  }
+  if (params.activeScheduledOrInProgressTripCount > 0) {
+    return "ASSIGNED";
+  }
+  if (params.currentAvailability === "UNAVAILABLE") {
+    return "UNAVAILABLE";
+  }
+  if (params.hasActiveMaintenanceRestrictionNow) {
+    return "UNAVAILABLE";
+  }
+  return "AVAILABLE";
 }
 
 export type TripHistoryEntry = {

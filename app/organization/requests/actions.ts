@@ -2,11 +2,26 @@
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  getAuthorizationContext,
+  hasTransportDispatchAuthority,
+  PERMISSIONS,
+} from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   encodeSpecialRequirements,
 } from "@/lib/department-auth";
+import {
+  notifyApprovalCompletedAndTransportHandover,
+  notifyRequestFlaggedUnfulfillable,
+} from "@/lib/workflow/notifications";
+import {
+  lockTransportationRequestRow,
+  lockTripRow,
+  lockVehicleRows,
+  recalculateVehicleAvailabilityInTx,
+} from "@/lib/trips/scheduling-service";
+import { recordTripStatusHistory } from "@/lib/driver-trip/history-service";
 
 export type ReviewActionState = {
   ok?: boolean;
@@ -204,21 +219,22 @@ export async function approveTransportationRequest(
         };
       }
 
-      await tx.alert.create({
-        data: {
-          organizationId: ctx.organizationId,
-          alertType: "REQUEST_APPROVED_FOR_DISPATCH",
-          severity: currentMeta.priority === "URGENT" ? "WARNING" : "INFO",
-          title: `${currentMeta.priority === "URGENT" ? "[URGENT] " : ""}Approved for Dispatch: ${existing.purpose}`.slice(
-            0,
-            200,
-          ),
-          message: `${ctx.actorName} approved ${existing.department.name} request (${existing.origin} → ${existing.destination}, ${existing.passengerCount} pax).${
-            adminReviewNote ? ` Dispatch note: ${adminReviewNote}` : ""
-          }`,
-          status: "OPEN",
-          occurredAt: now,
-        },
+      await notifyApprovalCompletedAndTransportHandover({
+        tx,
+        organizationId: ctx.organizationId,
+        instanceId: `legacy-${existing.id}-${now.getTime()}`,
+        cycleNumber: 1,
+        actorName: ctx.actorName,
+        requesterId: existing.requestedById,
+        departmentId: existing.departmentId,
+        departmentName: existing.department.name,
+        requestPurpose: existing.purpose,
+        origin: existing.origin,
+        destination: existing.destination,
+        passengerCount: existing.passengerCount,
+        isUrgent: currentMeta.priority === "URGENT",
+        requestEntityId: existing.id,
+        comment: adminReviewNote || null,
       });
 
       return { ok: true as const };
@@ -411,6 +427,8 @@ export async function adminCancelApprovedRequest(
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
+      await lockTransportationRequestRow(tx, ctx.organizationId, requestId);
+
       const existing = await tx.transportationRequest.findFirst({
         where: {
           id: requestId,
@@ -418,7 +436,14 @@ export async function adminCancelApprovedRequest(
           deletedAt: null,
         },
         include: {
-          trip: { select: { id: true, status: true, vehicleId: true } },
+          trip: {
+            select: {
+              id: true,
+              status: true,
+              vehicleId: true,
+              notes: true,
+            },
+          },
         },
       });
 
@@ -442,10 +467,13 @@ export async function adminCancelApprovedRequest(
         };
       }
 
-      if (existing.status !== "APPROVED") {
+      if (
+        existing.status !== "APPROVED" &&
+        existing.status !== "UNFULFILLABLE"
+      ) {
         return {
           ok: false as const,
-          error: `Only APPROVED requests can be cancelled here (current status: ${existing.status}).`,
+          error: `Only APPROVED or UNFULFILLABLE requests can be cancelled here (current status: ${existing.status}).`,
         };
       }
 
@@ -459,11 +487,16 @@ export async function adminCancelApprovedRequest(
         };
       }
 
+      if (existing.trip) {
+        await lockTripRow(tx, ctx.organizationId, existing.trip.id);
+        await lockVehicleRows(tx, ctx.organizationId, [existing.trip.vehicleId]);
+      }
+
       const updated = await tx.transportationRequest.updateMany({
         where: {
           id: requestId,
           organizationId: ctx.organizationId,
-          status: "APPROVED",
+          status: existing.status,
           deletedAt: null,
         },
         data: {
@@ -480,39 +513,55 @@ export async function adminCancelApprovedRequest(
       }
 
       if (existing.trip?.status === "SCHEDULED") {
+        const updatedNotes = await recordTripStatusHistory({
+          tx,
+          organizationId: ctx.organizationId,
+          tripId: existing.trip.id,
+          changedById: ctx.userId,
+          actorName: ctx.actorName,
+          previousStatus: "SCHEDULED",
+          newStatus: "CANCELLED",
+          actionLabel: "CANCELLED_BY_ADMIN",
+          detail: `Cancelled by Organization Admin (${ctx.actorName}): ${cancellationReason}`,
+          reason: cancellationReason,
+          existingNotes: existing.trip.notes,
+        });
+
         await tx.trip.update({
           where: { id: existing.trip.id },
           data: {
             status: "CANCELLED",
-            notes: `Cancelled by Organization Admin (${ctx.actorName}): ${cancellationReason}`,
+            notes: updatedNotes,
           },
         });
 
-        await tx.vehicle.updateMany({
-          where: {
-            id: existing.trip.vehicleId,
-            organizationId: ctx.organizationId,
-            availability: "ASSIGNED",
-          },
-          data: { availability: "AVAILABLE" },
-        });
+        await recalculateVehicleAvailabilityInTx(
+          tx,
+          ctx.organizationId,
+          existing.trip.vehicleId,
+        );
       }
 
-      await tx.alert.create({
-        data: {
-          organizationId: ctx.organizationId,
-          tripId: existing.trip?.id ?? null,
-          vehicleId: existing.trip?.vehicleId ?? null,
-          alertType: "ADMIN_CANCELLED_APPROVED_REQUEST",
-          severity: "WARNING",
-          title: `Approved Request Cancelled by Admin: ${existing.purpose}`.slice(
-            0,
-            200,
-          ),
-          message: `${ctx.actorName} cancelled approved request (${existing.origin} → ${existing.destination}). Reason: ${cancellationReason}`,
-          status: "OPEN",
-          occurredAt: new Date(),
-        },
+      await tx.alert.createMany({
+        data: [
+          {
+            organizationId: ctx.organizationId,
+            recipientUserId: existing.requestedById,
+            tripId: existing.trip?.id ?? null,
+            vehicleId: existing.trip?.vehicleId ?? null,
+            alertType: "ADMIN_CANCELLED_APPROVED_REQUEST",
+            severity: "WARNING",
+            title: `Request Cancelled by Admin: ${existing.purpose}`.slice(0, 200),
+            message: `${ctx.actorName} cancelled your request (${existing.origin} → ${existing.destination}). Reason: ${cancellationReason}`,
+            entityType: "TRANSPORTATION_REQUEST",
+            entityId: existing.id,
+            actionUrl: `/department/requests/${existing.id}`,
+            idempotencyKey: `admin:${existing.id}:cancel:${Date.now()}:${existing.requestedById}`.slice(0, 255),
+            status: "OPEN",
+            occurredAt: new Date(),
+          },
+        ],
+        skipDuplicates: true,
       });
 
       return { ok: true as const };
@@ -541,6 +590,13 @@ export async function flagUnfulfillableRequest(
     if (!authRes.ok) return { error: authRes.error };
     const { ctx } = authRes;
 
+    if (!hasTransportDispatchAuthority(ctx.authContext)) {
+      return {
+        error:
+          "Only authorized Transport Managers can flag requests as unfulfillable.",
+      };
+    }
+
     const trimmedReason = reason.trim();
     if (!isUuid(requestId)) return { error: "Invalid request ID." };
     if (trimmedReason.length < 5 || trimmedReason.length > 300) {
@@ -550,11 +606,12 @@ export async function flagUnfulfillableRequest(
     }
 
     const outcome = await prisma.$transaction(async (tx) => {
+      await lockTransportationRequestRow(tx, ctx.organizationId, requestId);
+
       const existing = await tx.transportationRequest.findFirst({
         where: {
           id: requestId,
           organizationId: ctx.organizationId,
-          status: "APPROVED",
           deletedAt: null,
         },
         include: { trip: { select: { id: true, status: true } } },
@@ -563,27 +620,34 @@ export async function flagUnfulfillableRequest(
       if (!existing) {
         return {
           ok: false as const,
-          error: "Approved request not found.",
+          error: "Transportation request not found.",
         };
       }
 
       if (
-        !ctx.authContext.isSystemAdministrator &&
-        !ctx.authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH, {
+        !hasTransportDispatchAuthority(ctx.authContext, {
           organizationId: ctx.organizationId,
           departmentId: existing.departmentId,
         })
       ) {
         return {
           ok: false as const,
-          error: "You are not authorized to flag requests for this department.",
+          error:
+            "Only authorized Transport Managers can flag requests as unfulfillable.",
+        };
+      }
+
+      if (existing.status !== "APPROVED") {
+        return {
+          ok: false as const,
+          error: `Only APPROVED requests can be marked unfulfillable (current status: ${existing.status}).`,
         };
       }
 
       if (existing.trip && existing.trip.status !== "CANCELLED") {
         return {
           ok: false as const,
-          error: "This request already has an assigned trip.",
+          error: `This request already has a ${existing.trip.status} trip. Cancel or resolve the trip first.`,
         };
       }
 
@@ -595,24 +659,39 @@ export async function flagUnfulfillableRequest(
         transportFlagReason: `${trimmedReason} (by ${ctx.actorName})`,
       });
 
-      await tx.transportationRequest.update({
-        where: { id: existing.id },
-        data: { specialRequirements: updatedMeta },
+      const updated = await tx.transportationRequest.updateMany({
+        where: {
+          id: existing.id,
+          organizationId: ctx.organizationId,
+          status: "APPROVED",
+          deletedAt: null,
+        },
+        data: {
+          status: "UNFULFILLABLE",
+          specialRequirements: updatedMeta,
+        },
       });
 
-      await tx.alert.create({
-        data: {
-          organizationId: ctx.organizationId,
-          alertType: "DISPATCH_UNFULFILLABLE",
-          severity: "WARNING",
-          title: `Cannot Fulfil Approved Request: ${existing.purpose}`.slice(
-            0,
-            200,
-          ),
-          message: `Transport Manager (${ctx.actorName}) flagged approved request (${existing.origin} → ${existing.destination}) as unfulfillable: ${trimmedReason}`,
-          status: "OPEN",
-          occurredAt: new Date(),
-        },
+      if (updated.count !== 1) {
+        return {
+          ok: false as const,
+          error: "Request state changed concurrently. Please refresh and try again.",
+        };
+      }
+
+      await notifyRequestFlaggedUnfulfillable({
+        tx,
+        organizationId: ctx.organizationId,
+        departmentId: existing.departmentId,
+        requestId: existing.id,
+        requestPurpose: existing.purpose,
+        origin: existing.origin,
+        destination: existing.destination,
+        requesterId: existing.requestedById,
+        reviewedById: existing.reviewedById,
+        actorId: ctx.userId,
+        actorName: ctx.actorName,
+        reason: trimmedReason,
       });
 
       return { ok: true as const };
@@ -621,9 +700,16 @@ export async function flagUnfulfillableRequest(
     if (!outcome.ok) return { error: outcome.error };
 
     revalidateReviewPaths(requestId);
+    try {
+      revalidatePath("/transport/trips");
+      revalidatePath(`/transport/trips/schedule/${requestId}`);
+    } catch {
+      // Ignore outside request context
+    }
     return {
       ok: true,
-      message: "Escalated to Organization Administrator for review.",
+      message:
+        "Request marked UNFULFILLABLE and removed from the dispatch queue. Requester and administrators have been notified.",
     };
   } catch (err) {
     console.error("flagUnfulfillableRequest failed:", err);

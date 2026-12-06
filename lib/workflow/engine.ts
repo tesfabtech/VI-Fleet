@@ -1336,6 +1336,89 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
 }
 
 /**
+ * Transitions an APPROVED workflow instance into CHANGES_REQUESTED when a Transport Manager
+ * requests modifications prior to trip start/completion.
+ * Preserves all prior workflow cycles, stage instances, and approval decisions untouched.
+ */
+export async function requestChangesFromApprovedWorkflowInstance(input: {
+  organizationId: string;
+  instanceId: string;
+  actorId: string;
+  actorName: string;
+  reason: string;
+  tx?: Prisma.TransactionClient;
+}) {
+  const { organizationId, instanceId, actorId, actorName, reason, tx: callerTx } =
+    input;
+  const trimmedReason = reason.trim();
+  if (trimmedReason.length < 5) {
+    throw new WorkflowValidationError(
+      "A change-request reason of at least 5 characters is required.",
+    );
+  }
+
+  const run = async (tx: Prisma.TransactionClient) => {
+    await lockWorkflowInstance(tx, organizationId, instanceId);
+
+    const instance = await tx.approvalWorkflowInstance.findFirst({
+      where: { id: instanceId, organizationId },
+    });
+
+    if (!instance) {
+      throw new WorkflowNotFoundError("Workflow instance not found.");
+    }
+
+    if (instance.status !== "APPROVED") {
+      throw new StageNotActiveError(
+        `Cannot request changes on a workflow with status "${instance.status}". Workflow must be APPROVED.`,
+      );
+    }
+
+    const updated = await tx.approvalWorkflowInstance.updateMany({
+      where: {
+        id: instanceId,
+        organizationId,
+        status: "APPROVED",
+      },
+      data: {
+        status: "CHANGES_REQUESTED",
+        completedAt: null,
+        currentStageId: null,
+      },
+    });
+
+    if (updated.count !== 1) {
+      throw new StageNotActiveError(
+        "Workflow instance status changed concurrently. Please refresh and try again.",
+      );
+    }
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        eventType: "CHANGES_REQUESTED",
+        actorId,
+        fromStatus: "APPROVED",
+        toStatus: "CHANGES_REQUESTED",
+        details: {
+          source: "TRANSPORT_MANAGER",
+          actorName,
+          reason: trimmedReason,
+          cycleNumber: instance.currentCycleNumber,
+        },
+      },
+    });
+
+    return tx.approvalWorkflowInstance.findUniqueOrThrow({
+      where: { id: instanceId },
+    });
+  };
+
+  return callerTx ? run(callerTx) : prisma.$transaction(run);
+}
+
+/**
  * Cancels an in-flight workflow instance when permitted.
  */
 export async function cancelWorkflowInstance(input: CancelWorkflowInput) {

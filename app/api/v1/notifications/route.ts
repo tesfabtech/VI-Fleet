@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  getAuthorizationContext,
+  hasTransportDispatchAuthority,
+  PERMISSIONS,
+} from "@/lib/rbac";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -35,7 +40,8 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [notifications, unreadCount] = await Promise.all([
+  const [authContext, rawNotifications, unreadCount] = await Promise.all([
+    getAuthorizationContext(),
     prisma.alert.findMany({
       where: {
         organizationId: actor.organizationId,
@@ -64,6 +70,33 @@ export async function GET() {
       },
     }),
   ]);
+
+  const canDispatch = hasTransportDispatchAuthority(authContext);
+  const canViewOrgRequests = Boolean(
+    authContext?.hasPermission(PERMISSIONS.ORG_VIEW) &&
+      authContext?.hasPermission(PERMISSIONS.REQUESTS_VIEW),
+  );
+
+  const notifications = rawNotifications.map((n) => {
+    if (n.alertType === "REQUEST_APPROVED_FOR_DISPATCH" && !canDispatch) {
+      const targetUrl =
+        n.entityId && canViewOrgRequests
+          ? `/organization/requests/${n.entityId}`
+          : n.entityId
+            ? `/department/requests/${n.entityId}`
+            : "/organization/requests";
+      return {
+        ...n,
+        title: n.title.replace(
+          /^(\[URGENT\]\s*)?Approved for Dispatch:/i,
+          "$1Request Approved — Ready for Scheduling:",
+        ),
+        message: `${n.message} Awaiting Transport Manager driver & vehicle assignment.`,
+        actionUrl: targetUrl,
+      };
+    }
+    return n;
+  });
 
   return NextResponse.json({
     unreadCount,

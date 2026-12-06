@@ -480,7 +480,7 @@ export function CancelRequestCard({
   hasScheduledTrip,
 }: {
   requestId: string;
-  currentStatus: "PENDING" | "CHANGES_REQUESTED" | "APPROVED";
+  currentStatus: "PENDING" | "CHANGES_REQUESTED" | "APPROVED" | "UNFULFILLABLE";
   hasScheduledTrip: boolean;
 }) {
   const router = useRouter();

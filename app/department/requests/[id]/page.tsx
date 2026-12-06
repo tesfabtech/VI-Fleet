@@ -29,6 +29,7 @@ const statusBadge: Record<string, string> = {
   PENDING: "bg-amber-50 text-amber-800 border-amber-200",
   CHANGES_REQUESTED: "bg-amber-100 text-amber-900 border-amber-300",
   APPROVED: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  UNFULFILLABLE: "bg-orange-50 text-orange-800 border-orange-200",
   REJECTED: "bg-rose-50 text-rose-800 border-rose-200",
   CANCELLED: "bg-slate-100 text-slate-700 border-slate-300",
 };
@@ -135,6 +136,18 @@ export default async function DepartmentRequestDetailPage({
             },
           },
         },
+        events: {
+          where: { eventType: "CHANGES_REQUESTED" },
+          orderBy: { createdAt: "desc" },
+          take: 5,
+          select: {
+            createdAt: true,
+            details: true,
+            actor: {
+              select: { firstName: true, lastName: true, email: true },
+            },
+          },
+        },
       },
     }),
     getAuthorizationContext(),
@@ -212,11 +225,25 @@ export default async function DepartmentRequestDetailPage({
     : null;
 
   let latestChangeRequestReason: string | null = null;
-  if (request.status === "CHANGES_REQUESTED" && workflowInstance) {
-    for (const si of workflowInstance.stageInstances) {
-      for (const dec of si.decisions) {
-        if (dec.decisionType === "REQUEST_CHANGES" && dec.comment) {
-          latestChangeRequestReason = dec.comment;
+  if (request.status === "CHANGES_REQUESTED") {
+    if (meta.transportChangeReason) {
+      latestChangeRequestReason = meta.transportChangeReason;
+    } else if (workflowInstance) {
+      const tmChangeEvent = workflowInstance.events.find((ev) => {
+        const details = ev.details as Record<string, unknown> | null;
+        return details && typeof details.reason === "string";
+      });
+      if (tmChangeEvent) {
+        const details = tmChangeEvent.details as Record<string, unknown>;
+        latestChangeRequestReason = String(details.reason ?? "");
+      }
+      if (!latestChangeRequestReason) {
+        for (const si of workflowInstance.stageInstances) {
+          for (const dec of si.decisions) {
+            if (dec.decisionType === "REQUEST_CHANGES" && dec.comment) {
+              latestChangeRequestReason = dec.comment;
+            }
+          }
         }
       }
     }
@@ -634,10 +661,14 @@ export default async function DepartmentRequestDetailPage({
         <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-xs text-amber-950">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
-              <p className="text-sm font-bold text-amber-900">Changes Requested by Approver</p>
+              <p className="text-sm font-bold text-amber-900">
+                {meta.transportChangeReason
+                  ? "Changes Requested by Transport Manager"
+                  : "Changes Requested by Approver"}
+              </p>
               <p className="mt-1 text-amber-800">
                 {latestChangeRequestReason ||
-                  "The reviewer has requested revisions to this transportation request. Please edit and resubmit with the requested updates."}
+                  "Revisions have been requested for this transportation request. Please edit and resubmit with the requested updates."}
               </p>
             </div>
             {canEdit && (
@@ -649,6 +680,23 @@ export default async function DepartmentRequestDetailPage({
               </Link>
             )}
           </div>
+        </section>
+      )}
+
+      {/* Unfulfillable Banner */}
+      {request.status === "UNFULFILLABLE" && (
+        <section className="rounded-2xl border border-orange-300 bg-orange-50 p-5 text-xs text-orange-950">
+          <p className="text-sm font-bold text-orange-900">
+            Request Marked Unfulfillable by Transport Manager
+          </p>
+          <p className="mt-2 rounded-lg bg-white p-3 font-medium text-orange-950">
+            Reason:{" "}
+            {meta.transportFlagReason ||
+              "No suitable vehicle or driver was available to fulfil this request."}
+          </p>
+          <p className="mt-2 text-orange-800">
+            You can cancel this request below or clone it to submit a new request with adjusted dates or passenger requirements.
+          </p>
         </section>
       )}
 
@@ -837,7 +885,13 @@ export default async function DepartmentRequestDetailPage({
       {canCancel && (
         <CancelRequestCard
           requestId={request.id}
-          currentStatus={request.status as "PENDING" | "CHANGES_REQUESTED" | "APPROVED"}
+          currentStatus={
+            request.status as
+              | "PENDING"
+              | "CHANGES_REQUESTED"
+              | "APPROVED"
+              | "UNFULFILLABLE"
+          }
           hasScheduledTrip={Boolean(request.trip && request.trip.status === "SCHEDULED")}
         />
       )}

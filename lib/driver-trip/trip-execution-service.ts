@@ -13,6 +13,11 @@ import { requireDriverRole } from "./auth-context";
 import { validateStartingOdometer, validateEndingOdometer } from "./odometer-service";
 import { recordTripStatusHistory } from "./history-service";
 import { serializeTripForClient, serializeCompletionReport } from "./serializer";
+import {
+  lockTripRow,
+  lockVehicleRows,
+  recalculateVehicleAvailabilityInTx,
+} from "@/lib/trips/scheduling-service";
 
 export async function startTrip(
   tripId: string,
@@ -23,6 +28,8 @@ export async function startTrip(
 
   return await prisma.$transaction(async (tx) => {
     // 1. Lock trip and fetch related entities
+    await lockTripRow(tx, authContext.organizationId, tripId);
+
     const trip = await tx.trip.findFirst({
       where: {
         id: tripId,
@@ -81,6 +88,8 @@ export async function startTrip(
       throw new ConflictError(`Vehicle ${trip.vehicle.registrationNumber} is not marked ACTIVE.`);
     }
 
+    await lockVehicleRows(tx, authContext.organizationId, [trip.vehicle.id]);
+
     // 4. Validate starting odometer
     const odoResult = validateStartingOdometer(
       trip.vehicle.currentOdometer ? Number(trip.vehicle.currentOdometer) : null,
@@ -121,7 +130,7 @@ export async function startTrip(
       },
     });
 
-    // 7. Update Vehicle availability to ASSIGNED and update odometer if forward
+    // 7. Update odometer if forward and recalculate availability
     const vehicleCurrentOdo = trip.vehicle.currentOdometer
       ? Number(trip.vehicle.currentOdometer)
       : 0;
@@ -130,10 +139,15 @@ export async function startTrip(
     await tx.vehicle.update({
       where: { id: trip.vehicle.id },
       data: {
-        availability: "ASSIGNED",
         currentOdometer: new Prisma.Decimal(nextVehicleOdo),
       },
     });
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      authContext.organizationId,
+      trip.vehicle.id,
+      now,
+    );
 
     // 8. Generate Alert
     await tx.alert.create({
@@ -171,7 +185,9 @@ export async function completeTrip(
   }
 
   return await prisma.$transaction(async (tx) => {
-    // 1. Fetch Trip
+    // 1. Lock & Fetch Trip
+    await lockTripRow(tx, authContext.organizationId, tripId);
+
     const trip = await tx.trip.findFirst({
       where: {
         id: tripId,
@@ -271,7 +287,9 @@ export async function completeTrip(
       },
     });
 
-    // 7. Mutate Vehicle: Immediately released to AVAILABLE operationally
+    // 7. Mutate Vehicle: update odometer and recalculate availability consistently
+    await lockVehicleRows(tx, authContext.organizationId, [trip.vehicle.id]);
+
     const vehicleCurrentOdo = trip.vehicle.currentOdometer
       ? Number(trip.vehicle.currentOdometer)
       : 0;
@@ -279,13 +297,20 @@ export async function completeTrip(
       ? Math.max(vehicleCurrentOdo, odoResult.odometer)
       : vehicleCurrentOdo;
 
-    await tx.vehicle.update({
-      where: { id: trip.vehicle.id },
-      data: {
-        availability: "AVAILABLE",
-        ...(odoResult.odometer !== null ? { currentOdometer: new Prisma.Decimal(nextVehicleOdo) } : {}),
-      },
-    });
+    if (odoResult.odometer !== null) {
+      await tx.vehicle.update({
+        where: { id: trip.vehicle.id },
+        data: {
+          currentOdometer: new Prisma.Decimal(nextVehicleOdo),
+        },
+      });
+    }
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      authContext.organizationId,
+      trip.vehicle.id,
+      now,
+    );
 
     // 8. Create TripCompletionReport (reviewStatus = PENDING_REVIEW)
     const completionReport = await tx.tripCompletionReport.create({

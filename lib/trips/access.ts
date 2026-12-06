@@ -1,4 +1,13 @@
-import type { AuthorizationContext } from "@/lib/rbac";
+import {
+  getAuthorizedDispatchDepartmentScope,
+  hasTransportDispatchAuthority,
+} from "@/lib/rbac/permission-eval";
+import { PERMISSIONS, type AuthorizationContext } from "@/lib/rbac";
+
+export {
+  getAuthorizedDispatchDepartmentScope,
+  hasTransportDispatchAuthority,
+};
 
 const EMPTY_UUID_SENTINEL = "00000000-0000-0000-0000-000000000000";
 
@@ -44,10 +53,15 @@ export function hasScopedTripPermission(
 
   const permList = Array.isArray(permissions) ? permissions : [permissions];
   return permList.some((permission) =>
-    authContext.hasPermission(permission, {
-      organizationId,
-      departmentId: departmentId ?? undefined,
-    }),
+    permission === PERMISSIONS.TRIPS_DISPATCH
+      ? hasTransportDispatchAuthority(authContext, {
+          organizationId,
+          departmentId: departmentId ?? undefined,
+        })
+      : authContext.hasPermission(permission, {
+          organizationId,
+          departmentId: departmentId ?? undefined,
+        }),
   );
 }
 

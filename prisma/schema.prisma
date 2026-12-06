@@ -86,12 +86,19 @@ enum DriverStatus {
   SUSPENDED
 }
 
+enum DriverUnavailabilityType {
+  LEAVE
+  SUSPENSION
+  OTHER
+}
+
 enum TransportationRequestStatus {
   PENDING
   APPROVED
   REJECTED
   CANCELLED
   CHANGES_REQUESTED
+  UNFULFILLABLE
 }
 
 enum TripStatus {
@@ -355,6 +362,7 @@ model Organization {
   userRoleAssignments         UserRoleAssignment[]
   vehicles                    Vehicle[]
   drivers                     Driver[]
+  driverUnavailabilities        DriverUnavailability[]
   transportationRequests      TransportationRequest[]
   trips                       Trip[]
   gpsDevices                  GPSDevice[]
@@ -640,6 +648,7 @@ model User {
   approvalWorkflowEvents        ApprovalWorkflowEvent[]    @relation("WorkflowEventActor")
   workflowConfigAuditEvents     WorkflowConfigAuditEvent[] @relation("WorkflowConfigAuditActor")
   receivedAlerts                Alert[]                    @relation("AlertRecipient")
+  createdDriverUnavailabilities DriverUnavailability[]     @relation("DriverUnavailabilityCreatedBy")
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -845,6 +854,7 @@ model Driver {
 
   trips  Trip[]
   alerts Alert[]
+  unavailabilities DriverUnavailability[]
 
   interruptionReports       TripInterruptionReport[]       @relation("TripInterruptionReportedBy")
   completionReports         TripCompletionReport[]         @relation("TripCompletionSubmittedBy")
@@ -856,6 +866,36 @@ model Driver {
   @@index([organizationId, status])
   @@index([organizationId, preferredVehicleId])
   @@map("drivers")
+}
+
+// ============================================================
+// DRIVER UNAVAILABILITY
+// ============================================================
+
+model DriverUnavailability {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  driverId       String @map("driver_id") @db.Uuid
+
+  startAt DateTime                 @map("start_at") @db.Timestamptz(6)
+  endAt   DateTime                 @map("end_at") @db.Timestamptz(6)
+  type    DriverUnavailabilityType @default(LEAVE)
+  reason  String                   @db.Text
+
+  createdById String?   @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  driver       Driver       @relation(fields: [organizationId, driverId], references: [organizationId, id], onDelete: Restrict)
+  createdBy    User?        @relation("DriverUnavailabilityCreatedBy", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, driverId, startAt, endAt])
+  @@index([organizationId, driverId, deletedAt])
+  @@index([createdById])
+  @@map("driver_unavailabilities")
 }
 
 // ============================================================

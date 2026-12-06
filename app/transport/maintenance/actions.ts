@@ -10,6 +10,13 @@ import {
 } from "@/lib/maintenance/validation";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { getAddisDayBounds } from "@/lib/trip-scheduling";
+import {
+  findConflictingTripsForWindow,
+  formatConflictingTripSummary,
+  lockVehicleRows,
+  recalculateVehicleAvailabilityInTx,
+} from "@/lib/trips/scheduling-service";
 
 export type MaintenanceActionState = {
   errors: MaintenanceFieldErrors;
@@ -90,16 +97,48 @@ export async function createMaintenanceRecord(
     return { errors: { vehicleId: "Choose a valid vehicle." } };
   }
 
-  const created = await prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
+    await lockVehicleRows(tx, access.context.organizationId, [
+      result.value.vehicleId,
+    ]);
+
     const vehicle = await tx.vehicle.findFirst({
       where: {
         id: result.value.vehicleId,
         organizationId: access.context.organizationId,
         deletedAt: null,
       },
-      select: { id: true },
+      select: { id: true, registrationNumber: true },
     });
-    if (!vehicle) return false;
+    if (!vehicle) {
+      return {
+        ok: false as const,
+        errors: {
+          vehicleId: "Choose a vehicle in this organization.",
+        } as MaintenanceFieldErrors,
+      };
+    }
+
+    if (result.value.status === "SCHEDULED") {
+      const { dateKey, dayStart, dayEndExclusive } = getAddisDayBounds(
+        result.value.maintenanceDate,
+      );
+      const conflictingTrips = await findConflictingTripsForWindow(tx, {
+        organizationId: access.context.organizationId,
+        vehicleId: vehicle.id,
+        windowStart: dayStart,
+        windowEnd: dayEndExclusive,
+        useTurnaroundBuffer: false,
+      });
+      if (conflictingTrips.length > 0) {
+        return {
+          ok: false as const,
+          errors: {
+            maintenanceDate: `Cannot schedule maintenance on ${dateKey} for ${vehicle.registrationNumber}: conflicts with ${conflictingTrips.length} trip(s): ${formatConflictingTripSummary(conflictingTrips)}. Resolve or reassign those trips first.`,
+          } as MaintenanceFieldErrors,
+        };
+      }
+    }
 
     await tx.maintenanceRecord.create({
       data: {
@@ -107,10 +146,17 @@ export async function createMaintenanceRecord(
         organizationId: access.context.organizationId,
       },
     });
-    return true;
+
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      access.context.organizationId,
+      vehicle.id,
+    );
+
+    return { ok: true as const };
   });
-  if (!created) {
-    return { errors: { vehicleId: "Choose a vehicle in this organization." } };
+  if (!outcome.ok) {
+    return { errors: outcome.errors };
   }
 
   revalidateMaintenance();
@@ -143,16 +189,61 @@ export async function updateMaintenanceRecord(
     return { errors: { vehicleId: "Choose a valid vehicle." } };
   }
 
-  const updateCount = await prisma.$transaction(async (tx) => {
+  const updateOutcome = await prisma.$transaction(async (tx) => {
+    const existingRecord = await tx.maintenanceRecord.findFirst({
+      where: {
+        id,
+        organizationId: access.context.organizationId,
+        deletedAt: null,
+      },
+      select: { id: true, vehicleId: true },
+    });
+    if (!existingRecord) {
+      return { kind: "not-found" as const };
+    }
+
+    await lockVehicleRows(tx, access.context.organizationId, [
+      existingRecord.vehicleId,
+      result.value.vehicleId,
+    ]);
+
     const vehicle = await tx.vehicle.findFirst({
       where: {
         id: result.value.vehicleId,
         organizationId: access.context.organizationId,
         deletedAt: null,
       },
-      select: { id: true },
+      select: { id: true, registrationNumber: true },
     });
-    if (!vehicle) return -1;
+    if (!vehicle) {
+      return {
+        kind: "field-errors" as const,
+        errors: {
+          vehicleId: "Choose a vehicle in this organization.",
+        } as MaintenanceFieldErrors,
+      };
+    }
+
+    if (result.value.status === "SCHEDULED") {
+      const { dateKey, dayStart, dayEndExclusive } = getAddisDayBounds(
+        result.value.maintenanceDate,
+      );
+      const conflictingTrips = await findConflictingTripsForWindow(tx, {
+        organizationId: access.context.organizationId,
+        vehicleId: vehicle.id,
+        windowStart: dayStart,
+        windowEnd: dayEndExclusive,
+        useTurnaroundBuffer: false,
+      });
+      if (conflictingTrips.length > 0) {
+        return {
+          kind: "field-errors" as const,
+          errors: {
+            maintenanceDate: `Cannot schedule maintenance on ${dateKey} for ${vehicle.registrationNumber}: conflicts with ${conflictingTrips.length} trip(s): ${formatConflictingTripSummary(conflictingTrips)}. Resolve or reassign those trips first.`,
+          } as MaintenanceFieldErrors,
+        };
+      }
+    }
 
     const updated = await tx.maintenanceRecord.updateMany({
       where: {
@@ -162,12 +253,31 @@ export async function updateMaintenanceRecord(
       },
       data: result.value,
     });
-    return updated.count;
+    if (!updated.count) {
+      return { kind: "not-found" as const };
+    }
+
+    if (existingRecord.vehicleId !== vehicle.id) {
+      await recalculateVehicleAvailabilityInTx(
+        tx,
+        access.context.organizationId,
+        existingRecord.vehicleId,
+      );
+    }
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      access.context.organizationId,
+      vehicle.id,
+    );
+
+    return { kind: "updated" as const };
   });
-  if (updateCount === -1) {
-    return { errors: { vehicleId: "Choose a vehicle in this organization." } };
+  if (updateOutcome.kind === "field-errors") {
+    return { errors: updateOutcome.errors };
   }
-  if (!updateCount) return { errors: {}, message: "Maintenance record not found." };
+  if (updateOutcome.kind === "not-found") {
+    return { errors: {}, message: "Maintenance record not found." };
+  }
 
   revalidateMaintenance();
   revalidatePath(`/transport/maintenance/records/${id}`);
@@ -193,13 +303,31 @@ export async function deleteMaintenanceRecord(
   const id = readText(formData, "id");
   if (!isUuid(id)) redirect("/transport/maintenance/records");
 
-  await prisma.maintenanceRecord.updateMany({
-    where: {
-      id,
-      organizationId: access.context.organizationId,
-      deletedAt: null,
-    },
-    data: { deletedAt: new Date() },
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.maintenanceRecord.findFirst({
+      where: {
+        id,
+        organizationId: access.context.organizationId,
+        deletedAt: null,
+      },
+      select: { id: true, vehicleId: true },
+    });
+    if (!existing) return;
+
+    await lockVehicleRows(tx, access.context.organizationId, [existing.vehicleId]);
+    await tx.maintenanceRecord.updateMany({
+      where: {
+        id,
+        organizationId: access.context.organizationId,
+        deletedAt: null,
+      },
+      data: { deletedAt: new Date() },
+    });
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      access.context.organizationId,
+      existing.vehicleId,
+    );
   });
   revalidateMaintenance();
   redirect("/transport/maintenance/records?success=deleted");
@@ -245,6 +373,11 @@ export async function createMaintenanceSchedule(
         organizationId: access.context.organizationId,
       },
     });
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      access.context.organizationId,
+      vehicle.id,
+    );
     return true;
   });
   if (!created) {
@@ -300,6 +433,13 @@ export async function updateMaintenanceSchedule(
       },
       data: result.value,
     });
+    if (updated.count > 0) {
+      await recalculateVehicleAvailabilityInTx(
+        tx,
+        access.context.organizationId,
+        vehicle.id,
+      );
+    }
     return updated.count;
   });
   if (updateCount === -1) {
@@ -331,13 +471,31 @@ export async function deleteMaintenanceSchedule(
   const id = readText(formData, "id");
   if (!isUuid(id)) redirect("/transport/maintenance/schedules");
 
-  await prisma.maintenanceSchedule.updateMany({
-    where: {
-      id,
-      organizationId: access.context.organizationId,
-      deletedAt: null,
-    },
-    data: { deletedAt: new Date() },
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.maintenanceSchedule.findFirst({
+      where: {
+        id,
+        organizationId: access.context.organizationId,
+        deletedAt: null,
+      },
+      select: { id: true, vehicleId: true },
+    });
+    if (!existing) return;
+
+    await lockVehicleRows(tx, access.context.organizationId, [existing.vehicleId]);
+    await tx.maintenanceSchedule.updateMany({
+      where: {
+        id,
+        organizationId: access.context.organizationId,
+        deletedAt: null,
+      },
+      data: { deletedAt: new Date() },
+    });
+    await recalculateVehicleAvailabilityInTx(
+      tx,
+      access.context.organizationId,
+      existing.vehicleId,
+    );
   });
   revalidateMaintenance();
   redirect("/transport/maintenance/schedules?success=deleted");

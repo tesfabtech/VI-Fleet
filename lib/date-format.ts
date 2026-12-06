@@ -15,6 +15,10 @@ export const toAddisDateTimeLocalValue = (date: Date | string) => {
   return new Date(d.getTime() + 3 * 3600_000).toISOString().slice(0, 16);
 };
 
+export function getCurrentTimestamp(): Date {
+  return new Date();
+}
+
 export function formatWaitingDuration(createdAt: Date | string, now = new Date()): string {
   const c = typeof createdAt === "string" ? new Date(createdAt) : createdAt;
   const diffMs = Math.max(0, now.getTime() - c.getTime());
