@@ -1,7 +1,11 @@
 import "server-only";
 
 import type { AlertSeverity, Prisma } from "@prisma/client";
-import { PERMISSIONS, resolveAuthorizationContextForUser } from "@/lib/rbac";
+import {
+  hasTransportDispatchAuthority,
+  PERMISSIONS,
+  resolveAuthorizationContextForUser,
+} from "@/lib/rbac";
 import { getEligibleApproverIdsForStage } from "./eligibility";
 
 interface CreateIdempotentAlertInput {
@@ -92,6 +96,10 @@ async function getEligibleTransportManagerUserIds(
       role: {
         status: "ACTIVE",
         deletedAt: null,
+        OR: [
+          { roleType: "CUSTOM" },
+          { slug: { in: ["transport-manager", "vice-transport-manager"] } },
+        ],
         rolePermissions: {
           some: {
             permission: {
@@ -119,7 +127,7 @@ async function getEligibleTransportManagerUserIds(
     const ctx = await resolveAuthorizationContextForUser(userId, tx);
     if (
       ctx &&
-      ctx.hasPermission(PERMISSIONS.TRIPS_DISPATCH, {
+      hasTransportDispatchAuthority(ctx, {
         organizationId,
         departmentId,
       })
@@ -129,6 +137,51 @@ async function getEligibleTransportManagerUserIds(
   }
 
   return eligibleIds;
+}
+
+async function getEligibleOrganizationAdminObserverIds(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  excludeUserIds: string[] = [],
+): Promise<string[]> {
+  const candidates = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+        slug: { in: ["org-admin", "vice-org-admin"] },
+      },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: {
+      userId: true,
+    },
+  });
+
+  const excludeSet = new Set(excludeUserIds);
+  const uniqueIds = Array.from(new Set(candidates.map((c) => c.userId))).filter(
+    (id) => !excludeSet.has(id),
+  );
+
+  const observerIds: string[] = [];
+  for (const userId of uniqueIds) {
+    const ctx = await resolveAuthorizationContextForUser(userId, tx);
+    if (
+      ctx &&
+      ctx.hasPermission(PERMISSIONS.ORG_VIEW) &&
+      ctx.hasPermission(PERMISSIONS.REQUESTS_VIEW)
+    ) {
+      observerIds.push(userId);
+    }
+  }
+
+  return observerIds;
 }
 
 /**
@@ -388,7 +441,7 @@ export async function notifyApprovalCompletedAndTransportHandover(params: {
     idempotencyKey: `wf:${instanceId}:approved:req:${requesterId}`,
   });
 
-  // 2. Notify eligible Transport Managers for dispatch handover
+  // 2. Notify eligible Transport Managers for dispatch handover (links to TM scheduling workspace)
   const tmUserIds = await getEligibleTransportManagerUserIds(
     tx,
     organizationId,
@@ -408,6 +461,299 @@ export async function notifyApprovalCompletedAndTransportHandover(params: {
       entityId: requestEntityId,
       actionUrl: `/transport/trips/schedule/${requestEntityId}`,
       idempotencyKey: `wf:${instanceId}:handover:tm:${tmId}`,
+    });
+  }
+
+  // 3. Send informational approval status alert to Organization Admins (stays in Org Dashboard; cannot schedule)
+  const adminObserverIds = await getEligibleOrganizationAdminObserverIds(
+    tx,
+    organizationId,
+    [requesterId, ...tmUserIds],
+  );
+
+  for (const adminId of adminObserverIds) {
+    await createIdempotentAlert({
+      tx,
+      organizationId,
+      recipientUserId: adminId,
+      alertType: "WORKFLOW_REQUEST_APPROVED",
+      severity: isUrgent ? "WARNING" : "INFO",
+      title: `${isUrgent ? "[URGENT] " : ""}Request Approved — Ready for Scheduling: ${requestPurpose}`,
+      message: `${actorName} completed final approval for ${departmentName} (${origin} → ${destination}, ${passengerCount} pax). Handed over to the Transport Manager for driver & vehicle assignment.${comment ? ` Note: ${comment}` : ""}`,
+      entityType: "TRANSPORTATION_REQUEST",
+      entityId: requestEntityId,
+      actionUrl: `/organization/requests/${requestEntityId}`,
+      idempotencyKey: `wf:${instanceId}:approved:admin:${adminId}`,
+    });
+  }
+}
+
+async function getEligibleRequestAdminRecipientIds(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  departmentId: string | null,
+  extraCandidateIds: Array<string | null | undefined> = [],
+): Promise<string[]> {
+  const candidates = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+        rolePermissions: {
+          some: {
+            permission: {
+              code: { in: [PERMISSIONS.REQUESTS_CANCEL, PERMISSIONS.REQUESTS_APPROVE] },
+              isPlatformOnly: false,
+            },
+          },
+        },
+      },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: { userId: true },
+  });
+
+  const candidateIds = new Set<string>(candidates.map((c) => c.userId));
+  for (const extraId of extraCandidateIds) {
+    if (extraId) candidateIds.add(extraId);
+  }
+
+  const eligibleIds: string[] = [];
+  for (const userId of candidateIds) {
+    const ctx = await resolveAuthorizationContextForUser(userId, tx);
+    if (!ctx) continue;
+    const isAdminOrApprover =
+      ctx.hasPermission(PERMISSIONS.REQUESTS_CANCEL, {
+        organizationId,
+        departmentId,
+      }) ||
+      ctx.hasPermission(PERMISSIONS.REQUESTS_APPROVE, {
+        organizationId,
+        departmentId,
+      });
+    if (isAdminOrApprover) {
+      eligibleIds.push(userId);
+    }
+  }
+  return eligibleIds;
+}
+
+export async function notifyTransportManagerChangesRequested(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  requestId: string;
+  requestPurpose: string;
+  requesterId: string;
+  actorId: string;
+  actorName: string;
+  reason: string;
+  cycleNumber?: number | null;
+  instanceId?: string | null;
+}) {
+  const {
+    tx,
+    organizationId,
+    requestId,
+    requestPurpose,
+    requesterId,
+    actorId,
+    actorName,
+    reason,
+    cycleNumber,
+    instanceId,
+  } = params;
+
+  const eventKey = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  await createIdempotentAlert({
+    tx,
+    organizationId,
+    recipientUserId: requesterId,
+    alertType: "WORKFLOW_CHANGES_REQUESTED",
+    severity: "WARNING",
+    title: `Changes Requested by Transport Manager: ${requestPurpose}`,
+    message: `${actorName} requested changes before dispatch${cycleNumber ? ` (Cycle ${cycleNumber})` : ""}: ${reason}`,
+    entityType: "TRANSPORTATION_REQUEST",
+    entityId: requestId,
+    actionUrl: `/department/requests/${requestId}`,
+    idempotencyKey: `tm:${requestId}:changes:req:${requesterId}:${eventKey}`,
+  });
+
+  if (instanceId) {
+    const priorApprovers = await getPreviousParticipatingApprovers(
+      tx,
+      organizationId,
+      instanceId,
+      [actorId, requesterId],
+    );
+    for (const approverId of priorApprovers) {
+      await createIdempotentAlert({
+        tx,
+        organizationId,
+        recipientUserId: approverId,
+        alertType: "WORKFLOW_CHANGES_REQUESTED",
+        severity: "INFO",
+        title: `Transport Manager Requested Changes: ${requestPurpose}`,
+        message: `${actorName} returned an approved request for revision: ${reason}`,
+        entityType: "TRANSPORTATION_REQUEST",
+        entityId: requestId,
+        actionUrl: `/approvals/${instanceId}`,
+        idempotencyKey: `tm:${requestId}:changes:prev:${approverId}:${eventKey}`,
+      });
+    }
+  }
+}
+
+export async function notifyTransportManagerCancelledRequest(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  requestId: string;
+  requestPurpose: string;
+  origin: string;
+  destination: string;
+  requesterId: string;
+  reviewedById?: string | null;
+  actorId: string;
+  actorName: string;
+  reason: string;
+  hadScheduledTrip: boolean;
+}) {
+  const {
+    tx,
+    organizationId,
+    requestId,
+    requestPurpose,
+    origin,
+    destination,
+    requesterId,
+    reviewedById,
+    actorId,
+    actorName,
+    reason,
+    hadScheduledTrip,
+  } = params;
+
+  const eventKey = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const tripDetail = hadScheduledTrip
+    ? " The scheduled trip was also cancelled and assigned resources released."
+    : "";
+
+  await createIdempotentAlert({
+    tx,
+    organizationId,
+    recipientUserId: requesterId,
+    alertType: "TRANSPORT_MANAGER_CANCELLED_REQUEST",
+    severity: "WARNING",
+    title: `Request Cancelled by Transport Manager: ${requestPurpose}`,
+    message: `${actorName} cancelled your transportation request (${origin} → ${destination}). Reason: ${reason}.${tripDetail}`,
+    entityType: "TRANSPORTATION_REQUEST",
+    entityId: requestId,
+    actionUrl: `/department/requests/${requestId}`,
+    idempotencyKey: `tm:${requestId}:cancel:req:${requesterId}:${eventKey}`,
+  });
+
+  if (reviewedById && reviewedById !== requesterId && reviewedById !== actorId) {
+    const reviewer = await tx.user.findFirst({
+      where: {
+        id: reviewedById,
+        organizationId,
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      select: { id: true },
+    });
+    if (reviewer) {
+      await createIdempotentAlert({
+        tx,
+        organizationId,
+        recipientUserId: reviewer.id,
+        alertType: "TRANSPORT_MANAGER_CANCELLED_REQUEST",
+        severity: "INFO",
+        title: `Approved Request Cancelled: ${requestPurpose}`,
+        message: `${actorName} cancelled approved request (${origin} → ${destination}). Reason: ${reason}.`,
+        entityType: "TRANSPORTATION_REQUEST",
+        entityId: requestId,
+        actionUrl: `/organization/requests/${requestId}`,
+        idempotencyKey: `tm:${requestId}:cancel:rev:${reviewer.id}:${eventKey}`,
+      });
+    }
+  }
+}
+
+export async function notifyRequestFlaggedUnfulfillable(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  departmentId: string;
+  requestId: string;
+  requestPurpose: string;
+  origin: string;
+  destination: string;
+  requesterId: string;
+  reviewedById?: string | null;
+  actorId: string;
+  actorName: string;
+  reason: string;
+}) {
+  const {
+    tx,
+    organizationId,
+    departmentId,
+    requestId,
+    requestPurpose,
+    origin,
+    destination,
+    requesterId,
+    reviewedById,
+    actorId,
+    actorName,
+    reason,
+  } = params;
+
+  const eventKey = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+  // 1. Always notify the requester directly
+  await createIdempotentAlert({
+    tx,
+    organizationId,
+    recipientUserId: requesterId,
+    alertType: "DISPATCH_UNFULFILLABLE",
+    severity: "WARNING",
+    title: `Request Marked Unfulfillable: ${requestPurpose}`,
+    message: `Transport Manager (${actorName}) marked your approved request (${origin} → ${destination}) as unfulfillable: ${reason}`,
+    entityType: "TRANSPORTATION_REQUEST",
+    entityId: requestId,
+    actionUrl: `/department/requests/${requestId}`,
+    idempotencyKey: `tm:${requestId}:unfulfillable:req:${requesterId}:${eventKey}`,
+  });
+
+  // 2. Notify eligible organization/department administrators
+  const adminRecipientIds = await getEligibleRequestAdminRecipientIds(
+    tx,
+    organizationId,
+    departmentId,
+    [reviewedById],
+  );
+
+  for (const adminId of adminRecipientIds) {
+    if (adminId === requesterId || adminId === actorId) continue;
+    await createIdempotentAlert({
+      tx,
+      organizationId,
+      recipientUserId: adminId,
+      alertType: "DISPATCH_UNFULFILLABLE",
+      severity: "WARNING",
+      title: `Cannot Fulfil Approved Request: ${requestPurpose}`,
+      message: `Transport Manager (${actorName}) flagged request (${origin} → ${destination}) as unfulfillable: ${reason}`,
+      entityType: "TRANSPORTATION_REQUEST",
+      entityId: requestId,
+      actionUrl: `/organization/requests/${requestId}`,
+      idempotencyKey: `tm:${requestId}:unfulfillable:admin:${adminId}:${eventKey}`,
     });
   }
 }

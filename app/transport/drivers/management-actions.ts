@@ -1,7 +1,7 @@
 "use server";
 
 import { createHash, randomBytes } from "node:crypto";
-import { DriverStatus, UserStatus } from "@prisma/client";
+import { DriverStatus, DriverUnavailabilityType, UserStatus } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
@@ -9,8 +9,16 @@ import {
   sendEmailVerificationEmail,
   sendTransportManagerInvitationEmail,
 } from "@/lib/gmail-email";
+import { formatAddisDateTime } from "@/lib/date-format";
 import { prisma } from "@/lib/prisma";
 import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { parseAddisDateTime } from "@/lib/request-schedule";
+import {
+  findActiveOrScheduledTripsForDriver,
+  findConflictingTripsForWindow,
+  formatConflictingTripSummary,
+  lockDriverRows,
+} from "@/lib/trips/scheduling-service";
 
 const BASE_PATH = "/transport/drivers";
 const UUID_RE =
@@ -37,12 +45,17 @@ function respond(
   path: string,
   param: "message" | "error",
   code: string,
+  detail?: string,
 ): never {
   if (param === "message") {
     revalidatePath(BASE_PATH);
     revalidatePath(path);
   }
-  redirect(`${path}?${param}=${encodeURIComponent(code)}`);
+  const qs = new URLSearchParams({ [param]: code });
+  if (detail) {
+    qs.set("detail", detail.slice(0, 350));
+  }
+  redirect(`${path}?${qs.toString()}`);
 }
 
 async function requireTransportManager(
@@ -255,26 +268,52 @@ export async function updateDriverStatus(formData: FormData): Promise<void> {
     respond(path, "error", "invalid-status");
   }
 
-  const driver = await prisma.driver.findFirst({
-    where: {
-      id: driverId,
-      organizationId,
-      deletedAt: null,
-    },
-    select: { id: true },
+  const outcome = await prisma.$transaction(async (tx) => {
+    await lockDriverRows(tx, organizationId, [driverId]);
+
+    const driver = await tx.driver.findFirst({
+      where: {
+        id: driverId,
+        organizationId,
+        deletedAt: null,
+      },
+      select: { id: true, firstName: true, lastName: true },
+    });
+
+    if (!driver) {
+      return { ok: false as const, code: "driver-not-found" };
+    }
+
+    if (status !== DriverStatus.ACTIVE) {
+      const activeTrips = await findActiveOrScheduledTripsForDriver(
+        tx,
+        organizationId,
+        driver.id,
+      );
+      if (activeTrips.length > 0) {
+        return {
+          ok: false as const,
+          code: "conflict-active-trips",
+          detail: `Cannot mark ${driver.firstName} ${driver.lastName} as ${status} while assigned to ${activeTrips.length} active/scheduled trip(s): ${formatConflictingTripSummary(activeTrips)}. Reassign or cancel those trips first.`,
+        };
+      }
+    }
+
+    await tx.driver.update({
+      where: { id: driver.id },
+      data: { status },
+    });
+
+    return { ok: true as const };
   });
 
-  if (!driver) {
-    respond(path, "error", "driver-not-found");
+  if (!outcome.ok) {
+    respond(path, "error", outcome.code, outcome.detail);
   }
-
-  await prisma.driver.update({
-    where: { id: driver.id },
-    data: { status },
-  });
 
   revalidatePath(BASE_PATH);
   revalidatePath(`${BASE_PATH}/${driverId}`);
+  revalidatePath("/transport/trips");
   respond(path, "message", "status-updated");
 }
 
@@ -293,47 +332,73 @@ export async function updateDriverAccountStatus(formData: FormData): Promise<voi
     respond(path, "error", "invalid-user-status");
   }
 
-  const driver = await prisma.driver.findFirst({
-    where: {
-      id: driverId,
-      organizationId,
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      userId: true,
-      user: {
-        select: {
-          id: true,
-          email: true,
-          pendingEmail: true,
-          passwordHash: true,
+  const outcome = await prisma.$transaction(async (tx) => {
+    await lockDriverRows(tx, organizationId, [driverId]);
+
+    const driver = await tx.driver.findFirst({
+      where: {
+        id: driverId,
+        organizationId,
+        deletedAt: null,
+      },
+      select: {
+        id: true,
+        firstName: true,
+        lastName: true,
+        userId: true,
+        user: {
+          select: {
+            id: true,
+            email: true,
+            pendingEmail: true,
+            passwordHash: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  if (!driver || !driver.user) {
-    respond(path, "error", "account-not-found");
-  }
-
-  if (userStatus === UserStatus.ACTIVE) {
-    if (
-      !driver.user.passwordHash ||
-      !driver.user.email ||
-      driver.user.pendingEmail
-    ) {
-      respond(path, "error", "setup-incomplete");
+    if (!driver || !driver.user) {
+      return { ok: false as const, code: "account-not-found" };
     }
-  }
 
-  await prisma.user.update({
-    where: { id: driver.user.id },
-    data: { status: userStatus },
+    if (userStatus === UserStatus.ACTIVE) {
+      if (
+        !driver.user.passwordHash ||
+        !driver.user.email ||
+        driver.user.pendingEmail
+      ) {
+        return { ok: false as const, code: "setup-incomplete" };
+      }
+    } else {
+      const activeTrips = await findActiveOrScheduledTripsForDriver(
+        tx,
+        organizationId,
+        driver.id,
+      );
+      if (activeTrips.length > 0) {
+        return {
+          ok: false as const,
+          code: "conflict-active-trips",
+          detail: `Cannot set ${driver.firstName} ${driver.lastName}'s account to ${userStatus} while assigned to ${activeTrips.length} active/scheduled trip(s): ${formatConflictingTripSummary(activeTrips)}. Reassign or cancel those trips first.`,
+        };
+      }
+    }
+
+    await tx.user.update({
+      where: { id: driver.user.id },
+      data: { status: userStatus },
+    });
+
+    return { ok: true as const };
   });
+
+  if (!outcome.ok) {
+    respond(path, "error", outcome.code, outcome.detail);
+  }
 
   revalidatePath(BASE_PATH);
   revalidatePath(`${BASE_PATH}/${driverId}`);
+  revalidatePath("/transport/trips");
   respond(path, "message", "account-status-updated");
 }
 
@@ -660,6 +725,232 @@ export async function removeDriverPreferredVehicle(
   revalidatePath(`${BASE_PATH}/${driverId}`);
   revalidatePath(`${BASE_PATH}/${driverId}/edit`);
   respond(path, "message", "preferred-vehicle-removed");
+}
+
+export type DriverUnavailabilityActionState = {
+  ok?: boolean;
+  error?: string;
+  message?: string;
+};
+
+async function requireDriverManagementApiContext() {
+  const authContext = await getAuthorizationContext();
+  if (!authContext || !authContext.organizationId) {
+    return {
+      ok: false as const,
+      error: "Your session has expired. Please sign in again.",
+    };
+  }
+
+  if (
+    !authContext.isSystemAdministrator &&
+    !authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE, {
+      organizationId: authContext.organizationId,
+    })
+  ) {
+    return {
+      ok: false as const,
+      error: "You are not authorized to manage driver leave or unavailability.",
+    };
+  }
+
+  const organization = await prisma.organization.findFirst({
+    where: {
+      id: authContext.organizationId,
+      status: "ACTIVE",
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+
+  if (!organization) {
+    return {
+      ok: false as const,
+      error: "Your organization is currently unavailable.",
+    };
+  }
+
+  return {
+    ok: true as const,
+    organizationId: authContext.organizationId,
+    userId: authContext.userId,
+  };
+}
+
+export async function createDriverUnavailability(
+  _prev: DriverUnavailabilityActionState,
+  formData: FormData,
+): Promise<DriverUnavailabilityActionState> {
+  try {
+    const authRes = await requireDriverManagementApiContext();
+    if (!authRes.ok) return { error: authRes.error };
+
+    const driverId = normalizeText(formData.get("driverId"));
+    const rawType = normalizeText(formData.get("type"));
+    const startAt = parseAddisDateTime(normalizeText(formData.get("startAt")));
+    const endAt = parseAddisDateTime(normalizeText(formData.get("endAt")));
+    const reason = normalizeText(formData.get("reason")).slice(0, 500);
+
+    if (!UUID_RE.test(driverId)) {
+      return { error: "Invalid driver ID." };
+    }
+    if (
+      ![
+        DriverUnavailabilityType.LEAVE,
+        DriverUnavailabilityType.SUSPENSION,
+        DriverUnavailabilityType.OTHER,
+      ].includes(rawType as DriverUnavailabilityType)
+    ) {
+      return { error: "Please select a valid unavailability type." };
+    }
+    if (!startAt || !endAt) {
+      return {
+        error: "Please provide valid start and end dates/times in Addis Ababa time.",
+      };
+    }
+    if (endAt.getTime() <= startAt.getTime()) {
+      return { error: "End date/time must be later than start date/time." };
+    }
+    if (reason.length < 3) {
+      return { error: "Please provide a clear reason (at least 3 characters)." };
+    }
+
+    const type = rawType as DriverUnavailabilityType;
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      await lockDriverRows(tx, authRes.organizationId, [driverId]);
+
+      const driver = await tx.driver.findFirst({
+        where: {
+          id: driverId,
+          organizationId: authRes.organizationId,
+          deletedAt: null,
+        },
+        select: { id: true, firstName: true, lastName: true },
+      });
+
+      if (!driver) {
+        return {
+          ok: false as const,
+          error: "Driver not found in your organization.",
+        };
+      }
+
+      const conflictingTrips = await findConflictingTripsForWindow(tx, {
+        organizationId: authRes.organizationId,
+        driverId: driver.id,
+        windowStart: startAt,
+        windowEnd: endAt,
+        useTurnaroundBuffer: false,
+      });
+
+      if (conflictingTrips.length > 0) {
+        return {
+          ok: false as const,
+          error: `Cannot schedule ${type.toLowerCase()} for ${driver.firstName} ${driver.lastName}: conflicts with existing trip(s): ${formatConflictingTripSummary(conflictingTrips)}. Resolve or reassign those trips first.`,
+        };
+      }
+
+      const overlappingLeave = await tx.driverUnavailability.findFirst({
+        where: {
+          organizationId: authRes.organizationId,
+          driverId: driver.id,
+          deletedAt: null,
+          startAt: { lt: endAt },
+          endAt: { gt: startAt },
+        },
+        select: {
+          id: true,
+          type: true,
+          startAt: true,
+          endAt: true,
+          reason: true,
+        },
+      });
+
+      if (overlappingLeave) {
+        return {
+          ok: false as const,
+          error: `Overlaps existing ${overlappingLeave.type} record (${formatAddisDateTime(overlappingLeave.startAt)} – ${formatAddisDateTime(overlappingLeave.endAt)}: "${overlappingLeave.reason}"). Cancel the overlapping entry or adjust the dates.`,
+        };
+      }
+
+      await tx.driverUnavailability.create({
+        data: {
+          organizationId: authRes.organizationId,
+          driverId: driver.id,
+          startAt,
+          endAt,
+          type,
+          reason,
+          createdById: authRes.userId,
+        },
+      });
+
+      return { ok: true as const };
+    });
+
+    if (!outcome.ok) return { error: outcome.error };
+
+    revalidatePath(BASE_PATH);
+    revalidatePath(`${BASE_PATH}/${driverId}`);
+    revalidatePath("/transport/trips");
+    return {
+      ok: true,
+      message: "Driver unavailability period recorded.",
+    };
+  } catch (err) {
+    console.error("createDriverUnavailability failed:", err);
+    return {
+      error: "Failed to record unavailability period. Please try again.",
+    };
+  }
+}
+
+export async function cancelDriverUnavailability(
+  _prev: DriverUnavailabilityActionState,
+  formData: FormData,
+): Promise<DriverUnavailabilityActionState> {
+  try {
+    const authRes = await requireDriverManagementApiContext();
+    if (!authRes.ok) return { error: authRes.error };
+
+    const unavailabilityId = normalizeText(formData.get("unavailabilityId"));
+    const driverId = normalizeText(formData.get("driverId"));
+
+    if (!UUID_RE.test(unavailabilityId) || !UUID_RE.test(driverId)) {
+      return { error: "Invalid unavailability or driver ID." };
+    }
+
+    const updated = await prisma.driverUnavailability.updateMany({
+      where: {
+        id: unavailabilityId,
+        driverId,
+        organizationId: authRes.organizationId,
+        deletedAt: null,
+      },
+      data: {
+        deletedAt: new Date(),
+      },
+    });
+
+    if (updated.count === 0) {
+      return {
+        error: "Unavailability record was not found or was already cancelled.",
+      };
+    }
+
+    revalidatePath(BASE_PATH);
+    revalidatePath(`${BASE_PATH}/${driverId}`);
+    revalidatePath("/transport/trips");
+    return {
+      ok: true,
+      message: "Unavailability period cancelled (historical record preserved).",
+    };
+  } catch (err) {
+    console.error("cancelDriverUnavailability failed:", err);
+    return { error: "Failed to cancel unavailability period." };
+  }
 }
 
 

@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import type { TransportationRequestStatus, TripStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   cancelWorkflowInstance,
@@ -12,13 +11,23 @@ import {
   startWorkflowInstance,
 } from "@/lib/workflow";
 import {
+  canCancelTransportationRequest,
   canDirectUpdateTransportationRequest,
+  canSoftDeleteTransportationRequest,
+  decodeSpecialRequirements,
   encodeSpecialRequirements,
   requireDepartmentActionContext,
   type PriorityOption,
   type TripTypeOption,
   type VehiclePreferenceOption,
 } from "@/lib/department-auth";
+import {
+  lockTransportationRequestRow,
+  lockTripRow,
+  lockVehicleRows,
+  recalculateVehicleAvailabilityInTx,
+} from "@/lib/trips/scheduling-service";
+import { recordTripStatusHistory } from "@/lib/driver-trip/history-service";
 import {
   getAuthorizationContext,
   requirePermission,
@@ -52,30 +61,8 @@ function getActionErrorMessage(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
-const canCancelStatus = (
-  status: TransportationRequestStatus,
-  tripStatus?: TripStatus | null,
-  deletedAt?: Date | null,
-) =>
-  !deletedAt &&
-  (status === "PENDING" ||
-    status === "CHANGES_REQUESTED" ||
-    (status === "APPROVED" && (!tripStatus || tripStatus === "SCHEDULED")));
-
-const canSoftDeleteStatus = (
-  status: TransportationRequestStatus,
-  tripStatus?: TripStatus | null,
-  deletedAt?: Date | null,
-) => {
-  if (deletedAt) return false;
-  if (status === "PENDING" || status === "REJECTED" || status === "CANCELLED") {
-    return !tripStatus || tripStatus === "CANCELLED" || tripStatus === "COMPLETED";
-  }
-  if (status === "APPROVED") {
-    return tripStatus === "CANCELLED" || tripStatus === "COMPLETED";
-  }
-  return false;
-};
+const canCancelStatus = canCancelTransportationRequest;
+const canSoftDeleteStatus = canSoftDeleteTransportationRequest;
 
 function revalidateDepartmentPaths(requestId?: string) {
   try {
@@ -523,6 +510,8 @@ export async function cancelTransportationRequest(
     }
 
     const res = await prisma.$transaction(async (tx) => {
+      await lockTransportationRequestRow(tx, ctx.organizationId, requestId);
+
       const req = await tx.transportationRequest.findFirst({
         where: {
           id: requestId,
@@ -532,7 +521,7 @@ export async function cancelTransportationRequest(
           deletedAt: null,
         },
         include: {
-          trip: { select: { id: true, status: true, vehicleId: true } },
+          trip: { select: { id: true, status: true, vehicleId: true, notes: true } },
         },
       });
 
@@ -542,6 +531,11 @@ export async function cancelTransportationRequest(
           ok: false as const,
           error: `Cannot cancel request when status is ${req.status}${req.trip ? ` (Trip: ${req.trip.status})` : ""}.`,
         };
+      }
+
+      if (req.trip) {
+        await lockTripRow(tx, ctx.organizationId, req.trip.id);
+        await lockVehicleRows(tx, ctx.organizationId, [req.trip.vehicleId]);
       }
 
       const updated = await tx.transportationRequest.updateMany({
@@ -588,21 +582,32 @@ export async function cancelTransportationRequest(
       }
 
       if (req.trip?.status === "SCHEDULED") {
+        const updatedNotes = await recordTripStatusHistory({
+          tx,
+          organizationId: ctx.organizationId,
+          tripId: req.trip.id,
+          changedById: ctx.userId,
+          actorName: ctx.userName,
+          previousStatus: "SCHEDULED",
+          newStatus: "CANCELLED",
+          actionLabel: "CANCELLED_BY_REQUESTER",
+          detail: `Request cancelled by ${ctx.userName}: ${cancellationReason}`,
+          reason: cancellationReason,
+          existingNotes: req.trip.notes,
+        });
+
         await tx.trip.update({
           where: { id: req.trip.id },
           data: {
             status: "CANCELLED",
-            notes: `Cancelled by ${ctx.userName}: ${cancellationReason}`,
+            notes: updatedNotes,
           },
         });
-        await tx.vehicle.updateMany({
-          where: {
-            id: req.trip.vehicleId,
-            organizationId: ctx.organizationId,
-            availability: "ASSIGNED",
-          },
-          data: { availability: "AVAILABLE" },
-        });
+        await recalculateVehicleAvailabilityInTx(
+          tx,
+          ctx.organizationId,
+          req.trip.vehicleId,
+        );
         await tx.alert.create({
           data: {
             organizationId: ctx.organizationId,
@@ -726,6 +731,15 @@ export async function resubmitTransportationRequest(
         };
       }
 
+      const existingMeta = decodeSpecialRequirements(existing.specialRequirements);
+      const nextMeta = decodeSpecialRequirements(data.specialRequirements);
+      const mergedSpecialRequirements = encodeSpecialRequirements({
+        ...nextMeta,
+        adminReviewNote: existingMeta.adminReviewNote || "",
+        transportFlagReason: "",
+        transportChangeReason: "",
+      });
+
       // Category remains locked to existing.category during resubmission
       await tx.transportationRequest.update({
         where: { id: requestId },
@@ -737,7 +751,7 @@ export async function resubmitTransportationRequest(
           passengerCount: data.passengerCount,
           requestedStart: data.requestedStart,
           requestedEnd: data.requestedEnd,
-          specialRequirements: data.specialRequirements,
+          specialRequirements: mergedSpecialRequirements,
           notes: data.notes,
           status: "PENDING",
         },

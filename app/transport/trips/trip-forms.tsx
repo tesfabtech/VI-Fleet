@@ -1,77 +1,45 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  cancelApprovedRequestByManager,
+  evaluateSchedulingCandidatesAction,
+  requestChangesOnApprovedRequest,
   scheduleOrReassignTrip,
   updateTripLifecycleStatus,
   type TripActionState,
 } from "./actions";
-import type {
-  EvaluatedDriverCandidate as BaseDriverCandidate,
-  EvaluatedVehicleCandidate,
+import {
+  flagUnfulfillableRequest,
+  type ReviewActionState,
+} from "@/app/organization/requests/actions";
+import {
+  resolveRecommendedVehicleForDriver,
+  validateTripScheduleWindow,
+  type EvaluatedDriverCandidate,
+  type EvaluatedVehicleCandidate,
 } from "@/lib/trip-scheduling";
-
-type EvaluatedDriverCandidate = BaseDriverCandidate & {
-  preferredVehicleId?: string | null;
-  preferredVehicleLabel?: string | null;
-};
-
-function resolveRecommendedVehicleForDriver(
-  driver: EvaluatedDriverCandidate | undefined,
-  vehicles: EvaluatedVehicleCandidate[],
-): {
-  suggestedVehicleId: string;
-  status: "PREFERRED_AVAILABLE" | "PREFERRED_UNAVAILABLE" | "NO_PREFERENCE";
-  message: string | null;
-} {
-  const bestAvailableId = vehicles.find((v) => v.eligible)?.id ?? "";
-
-  if (!driver || !driver.preferredVehicleId) {
-    return {
-      suggestedVehicleId: bestAvailableId,
-      status: "NO_PREFERENCE",
-      message: null,
-    };
-  }
-
-  const preferred = vehicles.find((v) => v.id === driver.preferredVehicleId);
-  if (!preferred) {
-    return {
-      suggestedVehicleId: bestAvailableId,
-      status: "PREFERRED_UNAVAILABLE",
-      message: `Driver's preferred vehicle (${driver.preferredVehicleLabel || "assigned vehicle"}) is no longer active in the fleet. Suggested best available vehicle instead.`,
-    };
-  }
-
-  if (preferred.eligible) {
-    return {
-      suggestedVehicleId: preferred.id,
-      status: "PREFERRED_AVAILABLE",
-      message: `Auto-suggested ${driver.label.split(" (")[0]}'s preferred vehicle: ${preferred.label}. You can keep this suggestion or choose another available vehicle.`,
-    };
-  }
-
-  return {
-    suggestedVehicleId: bestAvailableId,
-    status: "PREFERRED_UNAVAILABLE",
-    message: `Driver's preferred vehicle (${preferred.label}) cannot be assigned for this trip (${preferred.reasons.join("; ")}). Suggested best available vehicle instead.`,
-  };
-}
 
 export function ScheduleOrReassignTripForm({
   mode,
   requestId,
+  tripId,
+  expectedUpdatedAt = "",
+  expectedTripUpdatedAt = "",
   initialVehicleId = "",
   initialDriverId = "",
   initialScheduledStart,
   initialScheduledEnd,
   initialNotes = "",
-  vehicles,
-  drivers,
+  vehicles: initialVehicles,
+  drivers: initialDrivers,
 }: {
   mode: "schedule" | "reassign";
   requestId: string;
+  tripId?: string;
+  expectedUpdatedAt?: string;
+  expectedTripUpdatedAt?: string;
   initialVehicleId?: string;
   initialDriverId?: string;
   initialScheduledStart: string;
@@ -85,6 +53,38 @@ export function ScheduleOrReassignTripForm({
     TripActionState,
     FormData
   >(scheduleOrReassignTrip, {});
+
+  const [scheduledStart, setScheduledStart] = useState(initialScheduledStart);
+  const [scheduledEnd, setScheduledEnd] = useState(initialScheduledEnd);
+  const [dynamicCandidates, setDynamicCandidates] = useState<{
+    windowKey: string;
+    vehicles: EvaluatedVehicleCandidate[];
+    drivers: EvaluatedDriverCandidate[];
+  } | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [isRefreshingCandidates, startRefreshTransition] = useTransition();
+  const hasMountedRef = useRef(false);
+  const currentWindowKey = `${scheduledStart}|${scheduledEnd}`;
+  const initialWindowKey = `${initialScheduledStart}|${initialScheduledEnd}`;
+  const lastFetchedWindowRef = useRef(initialWindowKey);
+
+  const vehicles =
+    dynamicCandidates && dynamicCandidates.windowKey === currentWindowKey
+      ? dynamicCandidates.vehicles
+      : initialVehicles;
+  const drivers =
+    dynamicCandidates && dynamicCandidates.windowKey === currentWindowKey
+      ? dynamicCandidates.drivers
+      : initialDrivers;
+
+  const dateCheck = validateTripScheduleWindow({
+    scheduledStart,
+    scheduledEnd,
+    mode,
+  });
+  const dateValidationError = dateCheck.ok
+    ? null
+    : (dateCheck.error ?? "Invalid schedule start or end date/time.");
 
   const eligibleVehicles = vehicles.filter((v) => v.eligible);
   const ineligibleVehicles = vehicles.filter((v) => !v.eligible);
@@ -113,6 +113,86 @@ export function ScheduleOrReassignTripForm({
     message: initialRecommendation.message,
   });
 
+  // Dynamically re-evaluate driver and vehicle eligibility when schedule dates change
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+
+    if (currentWindowKey === lastFetchedWindowRef.current) {
+      return;
+    }
+
+    if (!dateCheck.ok) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      startRefreshTransition(async () => {
+        setRefreshError(null);
+        const res = await evaluateSchedulingCandidatesAction({
+          requestId,
+          tripId: tripId ?? null,
+          scheduledStart,
+          scheduledEnd,
+          mode,
+        });
+        if (!res.ok || !res.vehicles || !res.drivers) {
+          setRefreshError(
+            res.error ?? "Could not refresh resource eligibility.",
+          );
+          return;
+        }
+
+        lastFetchedWindowRef.current = currentWindowKey;
+        setDynamicCandidates({
+          windowKey: currentWindowKey,
+          vehicles: res.vehicles,
+          drivers: res.drivers,
+        });
+
+        const nextEligibleDrivers = res.drivers.filter((d) => d.eligible);
+        const nextEligibleVehicles = res.vehicles.filter((v) => v.eligible);
+
+        const currentDriverStillEligible = nextEligibleDrivers.some(
+          (d) => d.id === selectedDriverId,
+        );
+        const nextDriverId = currentDriverStillEligible
+          ? selectedDriverId
+          : nextEligibleDrivers[0]?.id ?? "";
+        if (nextDriverId !== selectedDriverId) {
+          setSelectedDriverId(nextDriverId);
+        }
+
+        const nextDriver = res.drivers.find((d) => d.id === nextDriverId);
+        const rec = resolveRecommendedVehicleForDriver(nextDriver, res.vehicles);
+        setRecommendationNotice({ status: rec.status, message: rec.message });
+
+        const currentVehicleStillEligible = nextEligibleVehicles.some(
+          (v) => v.id === selectedVehicleId,
+        );
+        if (!currentVehicleStillEligible) {
+          setSelectedVehicleId(
+            rec.suggestedVehicleId || nextEligibleVehicles[0]?.id || "",
+          );
+        }
+      });
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [
+    currentWindowKey,
+    dateCheck.ok,
+    scheduledStart,
+    scheduledEnd,
+    mode,
+    requestId,
+    tripId,
+    selectedDriverId,
+    selectedVehicleId,
+  ]);
+
   const handleDriverChange = (nextDriverId: string) => {
     setSelectedDriverId(nextDriverId);
     const nextDriver = drivers.find((d) => d.id === nextDriverId);
@@ -132,11 +212,22 @@ export function ScheduleOrReassignTripForm({
     }
   }, [state.ok, state.tripId, mode, router]);
 
+  useEffect(() => {
+    if (state.staleConflict) {
+      router.refresh();
+    }
+  }, [state.staleConflict, router]);
+
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId);
   const selectedDriver = drivers.find((d) => d.id === selectedDriverId);
   const isSelectedVehicleDriverPreferred =
     Boolean(selectedDriver?.preferredVehicleId) &&
     selectedDriver?.preferredVehicleId === selectedVehicleId;
+
+  const isSelectedDriverIneligible =
+    Boolean(selectedDriver) && !selectedDriver?.eligible;
+  const isSelectedVehicleIneligible =
+    Boolean(selectedVehicle) && !selectedVehicle?.eligible;
 
   return (
     <form
@@ -144,6 +235,16 @@ export function ScheduleOrReassignTripForm({
       className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-5"
     >
       <input type="hidden" name="requestId" value={requestId} />
+      {expectedUpdatedAt && (
+        <input type="hidden" name="expectedUpdatedAt" value={expectedUpdatedAt} />
+      )}
+      {expectedTripUpdatedAt && (
+        <input
+          type="hidden"
+          name="expectedTripUpdatedAt"
+          value={expectedTripUpdatedAt}
+        />
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
         <div>
@@ -153,7 +254,7 @@ export function ScheduleOrReassignTripForm({
               : "Reassign Driver, Vehicle or Adjust Schedule"}
           </h2>
           <p className="text-xs text-slate-500">
-            Selecting a driver automatically suggests their preferred vehicle if it is active and available for this trip window. You can accept the suggestion or select any other available vehicle.
+            Eligibility automatically refreshes when dates change. The server revalidates all rules before saving.
           </p>
         </div>
         <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
@@ -167,6 +268,24 @@ export function ScheduleOrReassignTripForm({
           className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
         >
           {state.error}
+        </div>
+      )}
+
+      {dateValidationError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900"
+        >
+          {dateValidationError}
+        </div>
+      )}
+
+      {refreshError && (
+        <div
+          role="alert"
+          className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-semibold text-amber-900"
+        >
+          {refreshError}
         </div>
       )}
 
@@ -188,7 +307,8 @@ export function ScheduleOrReassignTripForm({
             type="datetime-local"
             name="scheduledStart"
             required
-            defaultValue={initialScheduledStart}
+            value={scheduledStart}
+            onChange={(e) => setScheduledStart(e.target.value)}
             className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
           />
         </div>
@@ -201,11 +321,18 @@ export function ScheduleOrReassignTripForm({
             type="datetime-local"
             name="scheduledEnd"
             required
-            defaultValue={initialScheduledEnd}
+            value={scheduledEnd}
+            onChange={(e) => setScheduledEnd(e.target.value)}
             className="mt-1 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
           />
         </div>
       </div>
+
+      {isRefreshingCandidates && (
+        <p className="text-xs font-medium text-blue-700">
+          Re-evaluating vehicle and driver availability for the selected window...
+        </p>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
@@ -243,10 +370,21 @@ export function ScheduleOrReassignTripForm({
 
           {selectedDriver && (
             <div className="mt-2 rounded-lg bg-slate-50 p-2.5 text-xs text-slate-700">
-              <p className="font-semibold text-emerald-800">
+              <p
+                className={`font-semibold ${
+                  isSelectedDriverIneligible
+                    ? "text-rose-700"
+                    : "text-emerald-800"
+                }`}
+              >
                 {selectedDriver.workloadBadge}
                 {selectedDriver.phone ? ` • Tel: ${selectedDriver.phone}` : ""}
               </p>
+              {isSelectedDriverIneligible && (
+                <p className="mt-1 font-semibold text-rose-700">
+                  Unavailable: {selectedDriver.reasons.join("; ")}
+                </p>
+              )}
               {selectedDriver.warnings.map((w) => (
                 <p key={w} className="mt-0.5 text-amber-700">
                   ⚠ {w} (notify driver via phone/SMS)
@@ -263,7 +401,7 @@ export function ScheduleOrReassignTripForm({
             </label>
             {isSelectedVehicleDriverPreferred && (
               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                ★ Driver's Preferred Vehicle
+                ★ Driver&apos;s Preferred Vehicle
               </span>
             )}
           </div>
@@ -343,6 +481,11 @@ export function ScheduleOrReassignTripForm({
               <p className="font-semibold text-slate-800">
                 {selectedVehicle.fitBadge}
               </p>
+              {isSelectedVehicleIneligible && (
+                <p className="mt-1 font-semibold text-rose-700">
+                  Unavailable: {selectedVehicle.reasons.join("; ")}
+                </p>
+              )}
               {selectedVehicle.warnings.map((w) => (
                 <p key={w} className="mt-0.5 text-amber-700">
                   Note: {w}
@@ -372,8 +515,14 @@ export function ScheduleOrReassignTripForm({
           type="submit"
           disabled={
             isPending ||
+            isRefreshingCandidates ||
+            Boolean(dateValidationError) ||
             eligibleVehicles.length === 0 ||
-            eligibleDrivers.length === 0
+            eligibleDrivers.length === 0 ||
+            !selectedDriverId ||
+            !selectedVehicleId ||
+            isSelectedDriverIneligible ||
+            isSelectedVehicleIneligible
           }
           className="rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
         >
@@ -387,6 +536,319 @@ export function ScheduleOrReassignTripForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Consequential Transport Manager request lifecycle actions:
+ * - Request Changes (returns approved request to CHANGES_REQUESTED, cancels scheduled trip if present)
+ * - Cancel Request (cancels approved request & scheduled trip, requires trips:cancel)
+ * - Flag Unfulfillable (marks request UNFULFILLABLE when no trip is scheduled, notifies requester & admins)
+ */
+export function TransportManagerRequestActionsPanel({
+  requestId,
+  expectedUpdatedAt,
+  hasScheduledTrip,
+  hasInProgressOrCompletedTrip,
+  canDispatch,
+  canCancel,
+}: {
+  requestId: string;
+  expectedUpdatedAt: string;
+  hasScheduledTrip: boolean;
+  hasInProgressOrCompletedTrip: boolean;
+  canDispatch: boolean;
+  canCancel: boolean;
+}) {
+  const router = useRouter();
+  const [activePanel, setActivePanel] = useState<
+    "changes" | "cancel" | "unfulfillable" | null
+  >(null);
+
+  const [changesState, changesAction, isChanging] = useActionState<
+    TripActionState,
+    FormData
+  >(requestChangesOnApprovedRequest, {});
+
+  const [cancelState, cancelAction, isCancelling] = useActionState<
+    TripActionState,
+    FormData
+  >(cancelApprovedRequestByManager, {});
+
+  const [unfulfillableReason, setUnfulfillableReason] = useState("");
+  const [unfulfillableState, setUnfulfillableState] =
+    useState<ReviewActionState>({});
+  const [isFlagging, startFlagTransition] = useTransition();
+
+  useEffect(() => {
+    if (changesState.ok || cancelState.ok) {
+      router.push("/transport/trips");
+      router.refresh();
+    }
+  }, [changesState.ok, cancelState.ok, router]);
+
+  useEffect(() => {
+    if (changesState.staleConflict || cancelState.staleConflict) {
+      router.refresh();
+    }
+  }, [changesState.staleConflict, cancelState.staleConflict, router]);
+
+  if (hasInProgressOrCompletedTrip || (!canDispatch && !canCancel)) {
+    return null;
+  }
+
+  const handleUnfulfillableSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setUnfulfillableState({});
+    startFlagTransition(async () => {
+      const res = await flagUnfulfillableRequest(
+        requestId,
+        unfulfillableReason,
+      );
+      setUnfulfillableState(res);
+      if (res.ok) {
+        setActivePanel(null);
+        router.push("/transport/trips");
+        router.refresh();
+      }
+    });
+  };
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">
+            Request Lifecycle Actions (Transport Manager)
+          </h2>
+          <p className="text-xs text-slate-500">
+            {hasScheduledTrip
+              ? "Requesting changes or cancelling will safely cancel the scheduled trip and recalculate vehicle availability while preserving all history."
+              : "Return this request for requester changes, flag it as unfulfillable, or cancel it within your authorized scope."}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {canDispatch && (
+            <button
+              type="button"
+              onClick={() =>
+                setActivePanel(activePanel === "changes" ? null : "changes")
+              }
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+            >
+              Request Changes
+            </button>
+          )}
+          {canDispatch && !hasScheduledTrip && (
+            <button
+              type="button"
+              onClick={() =>
+                setActivePanel(
+                  activePanel === "unfulfillable" ? null : "unfulfillable",
+                )
+              }
+              className="rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2 text-xs font-semibold text-orange-900 hover:bg-orange-100"
+            >
+              Flag Unfulfillable
+            </button>
+          )}
+          {canCancel && (
+            <button
+              type="button"
+              onClick={() =>
+                setActivePanel(activePanel === "cancel" ? null : "cancel")
+              }
+              className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+            >
+              Cancel Request
+            </button>
+          )}
+        </div>
+      </div>
+
+      {activePanel === "changes" && canDispatch && (
+        <form
+          action={changesAction}
+          className="rounded-xl border border-amber-200 bg-amber-50/50 p-4 space-y-3"
+        >
+          <input type="hidden" name="requestId" value={requestId} />
+          <input
+            type="hidden"
+            name="expectedUpdatedAt"
+            value={expectedUpdatedAt}
+          />
+          <div>
+            <h3 className="text-xs font-bold text-amber-950">
+              Confirm Request Changes
+            </h3>
+            <p className="mt-0.5 text-xs text-amber-800">
+              {hasScheduledTrip
+                ? "This will cancel the scheduled trip assignment, release resources, set the request to CHANGES_REQUESTED, and notify the requester to revise and resubmit for a fresh approval cycle."
+                : "This will set the request to CHANGES_REQUESTED and notify the requester to revise and resubmit for a fresh approval cycle."}
+            </p>
+          </div>
+          {changesState.error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-300 bg-white p-2.5 text-xs font-semibold text-rose-700"
+            >
+              {changesState.error}
+            </p>
+          )}
+          <div>
+            <label className="block text-xs font-semibold text-amber-950">
+              Required Changes / Reason *
+            </label>
+            <textarea
+              name="reason"
+              required
+              minLength={5}
+              maxLength={500}
+              rows={2}
+              placeholder="Explain what the requester needs to adjust (e.g., departure window, passenger count, pickup location)..."
+              className="mt-1 w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-amber-600 focus:outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              disabled={isChanging}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700"
+            >
+              Dismiss
+            </button>
+            <button
+              type="submit"
+              disabled={isChanging}
+              className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
+            >
+              {isChanging ? "Submitting..." : "Confirm Request Changes"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {activePanel === "unfulfillable" && canDispatch && !hasScheduledTrip && (
+        <form
+          onSubmit={handleUnfulfillableSubmit}
+          className="rounded-xl border border-orange-200 bg-orange-50/50 p-4 space-y-3"
+        >
+          <div>
+            <h3 className="text-xs font-bold text-orange-950">
+              Confirm Mark Request Unfulfillable
+            </h3>
+            <p className="mt-0.5 text-xs text-orange-800">
+              Marks the request as UNFULFILLABLE, removes it from the active scheduling queue, preserves approval history, and notifies both the requester and administrators.
+            </p>
+          </div>
+          {unfulfillableState.error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-300 bg-white p-2.5 text-xs font-semibold text-rose-700"
+            >
+              {unfulfillableState.error}
+            </p>
+          )}
+          <div>
+            <label className="block text-xs font-semibold text-orange-950">
+              Reason Request Cannot Be Fulfilled *
+            </label>
+            <textarea
+              required
+              minLength={5}
+              maxLength={300}
+              rows={2}
+              value={unfulfillableReason}
+              onChange={(e) => setUnfulfillableReason(e.target.value)}
+              placeholder="e.g., No vehicle with 30-passenger capacity is available or serviceable for this window..."
+              className="mt-1 w-full rounded-xl border border-orange-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-orange-600 focus:outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              disabled={isFlagging}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700"
+            >
+              Dismiss
+            </button>
+            <button
+              type="submit"
+              disabled={isFlagging}
+              className="rounded-xl bg-orange-600 px-4 py-2 text-xs font-bold text-white hover:bg-orange-700 disabled:opacity-50"
+            >
+              {isFlagging ? "Submitting..." : "Confirm Mark Unfulfillable"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {activePanel === "cancel" && canCancel && (
+        <form
+          action={cancelAction}
+          className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3"
+        >
+          <input type="hidden" name="requestId" value={requestId} />
+          <input
+            type="hidden"
+            name="expectedUpdatedAt"
+            value={expectedUpdatedAt}
+          />
+          <div>
+            <h3 className="text-xs font-bold text-rose-950">
+              Confirm Request Cancellation
+            </h3>
+            <p className="mt-0.5 text-xs text-rose-800">
+              {hasScheduledTrip
+                ? "This will permanently cancel the transportation request and its scheduled trip, recalculate vehicle availability, preserve all history, and notify the requester."
+                : "This will permanently cancel the approved transportation request, preserve approval history, and notify the requester."}
+            </p>
+          </div>
+          {cancelState.error && (
+            <p
+              role="alert"
+              className="rounded-lg border border-rose-300 bg-white p-2.5 text-xs font-semibold text-rose-700"
+            >
+              {cancelState.error}
+            </p>
+          )}
+          <div>
+            <label className="block text-xs font-semibold text-rose-950">
+              Cancellation Reason *
+            </label>
+            <textarea
+              name="cancellationReason"
+              required
+              minLength={5}
+              maxLength={500}
+              rows={2}
+              placeholder="State the reason for cancelling this transportation request..."
+              className="mt-1 w-full rounded-xl border border-rose-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-rose-600 focus:outline-none"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setActivePanel(null)}
+              disabled={isCancelling}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700"
+            >
+              Dismiss
+            </button>
+            <button
+              type="submit"
+              disabled={isCancelling}
+              className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+            >
+              {isCancelling ? "Cancelling..." : "Confirm Request Cancellation"}
+            </button>
+          </div>
+        </form>
+      )}
+    </section>
   );
 }
 
@@ -467,7 +929,7 @@ export function TripLifecycleControls({
             <p className="text-xs text-emerald-800">
               {currentStatus === "SCHEDULED"
                 ? "Marks the trip IN_PROGRESS, records actual departure time and starting odometer, and marks the vehicle ASSIGNED."
-                : "Marks the trip COMPLETED, calculates distance traveled from ending odometer, and releases the vehicle to AVAILABLE."}
+                : "Marks the trip COMPLETED, calculates distance traveled from ending odometer, and recalculates vehicle availability."}
             </p>
 
             <div>
@@ -533,7 +995,7 @@ export function TripLifecycleControls({
           <p className="text-xs text-rose-800">
             {currentStatus === "IN_PROGRESS"
               ? "Aborts this in-progress trip, releases the assignment, and sends a CRITICAL breakdown alert to the Transport Office."
-              : "Cancels this scheduled trip, releases the vehicle, and returns the approved request to Awaiting Dispatch so another vehicle/driver can be assigned."}
+              : "Cancels this scheduled trip, recalculates vehicle availability, and returns the approved request to Awaiting Dispatch so another vehicle/driver can be assigned."}
           </p>
 
           <div>

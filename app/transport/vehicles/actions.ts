@@ -9,8 +9,13 @@ import {
   setVehicleOrganization,
 } from "@/lib/vehicles/access";
 import { validateVehicleForm } from "@/lib/vehicles/validation";
+import { decodeSpecialRequirements } from "@/lib/department-auth";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, PERMISSIONS } from "@/lib/rbac";
+import {
+  findActiveOrScheduledTripsForVehicle,
+  lockVehicleRows,
+} from "@/lib/trips/scheduling-service";
 
 export type VehicleActionState = {
   errors: Record<string, string>;
@@ -184,6 +189,8 @@ export async function updateVehicle(
 
   const updateResult = await prisma.$transaction(
     async (tx): Promise<VehicleUpdateResult> => {
+      await lockVehicleRows(tx, organizationId, [id]);
+
       const vehicle = await tx.vehicle.findFirst({
         where: { id, organizationId, deletedAt: null },
         select: { id: true },
@@ -208,19 +215,32 @@ export async function updateVehicle(
         };
       }
 
-      const activeTripCount = await tx.trip.count({
-        where: {
-          organizationId,
-          vehicleId: id,
-          deletedAt: null,
-          status: { in: ["SCHEDULED", "IN_PROGRESS"] },
-        },
-      });
+      const activeTrips = await findActiveOrScheduledTripsForVehicle(
+        tx,
+        organizationId,
+        id,
+      );
       const tripErrors = validateVehicleTripState(
         result.value.status,
         result.value.availability,
-        activeTripCount,
+        activeTrips.length,
       );
+
+      if (result.value.seatingCapacity !== null) {
+        const capacityConflict = activeTrips.find((t) => {
+          const meta = decodeSpecialRequirements(
+            t.transportationRequest.specialRequirements,
+          );
+          return (
+            meta.vehiclePreference !== "PICKUP_CARGO" &&
+            t.transportationRequest.passengerCount > result.value.seatingCapacity!
+          );
+        });
+        if (capacityConflict) {
+          tripErrors.seatingCapacity = `Cannot lower seating capacity below ${capacityConflict.transportationRequest.passengerCount} while assigned to "${capacityConflict.transportationRequest.purpose}" (${capacityConflict.status}).`;
+        }
+      }
+
       if (Object.keys(tripErrors).length) {
         return {
           kind: "field-errors",

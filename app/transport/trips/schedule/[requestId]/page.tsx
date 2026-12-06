@@ -2,8 +2,11 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
-import { hasScopedTripPermission } from "@/lib/trips/access";
-import { formatVehicleLabel } from "@/lib/drivers/preferred-vehicle";
+import {
+  hasScopedTripPermission,
+  hasTransportDispatchAuthority,
+} from "@/lib/trips/access";
+import { getSchedulingCandidatesForWindow } from "@/lib/trips/scheduling-service";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -11,12 +14,9 @@ import {
   toAddisDateTimeLocalValue,
 } from "@/lib/department-auth";
 import {
-  evaluateDriverCandidate,
-  evaluateVehicleCandidate,
-  getBufferedWindow,
-  TURNAROUND_BUFFER_MINUTES,
-} from "@/lib/trip-scheduling";
-import { ScheduleOrReassignTripForm } from "../../trip-forms";
+  ScheduleOrReassignTripForm,
+  TransportManagerRequestActionsPanel,
+} from "../../trip-forms";
 
 type PageProps = {
   params: Promise<{ requestId: string }>;
@@ -29,14 +29,20 @@ export default async function ScheduleApprovedRequestPage({
   if (!authContext) redirect("/login");
   if (!authContext.organizationId) notFound();
 
-  const hasAccess =
-    authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.TRIPS_DISPATCH);
-
-  if (!hasAccess) notFound();
-
   const { requestId } = await params;
   if (!isUuid(requestId)) notFound();
+
+  const hasAccess = hasTransportDispatchAuthority(authContext);
+
+  if (!hasAccess) {
+    if (
+      authContext.hasPermission(PERMISSIONS.ORG_VIEW) &&
+      authContext.hasPermission(PERMISSIONS.REQUESTS_VIEW)
+    ) {
+      redirect(`/organization/requests/${requestId}`);
+    }
+    notFound();
+  }
 
   const organizationId = authContext.organizationId;
 
@@ -74,191 +80,22 @@ export default async function ScheduleApprovedRequestPage({
     redirect(`/transport/trips/${request.trip.id}`);
   }
 
-  const { bufferedStart, bufferedEnd } = getBufferedWindow(
-    request.requestedStart,
-    request.requestedEnd,
-    TURNAROUND_BUFFER_MINUTES,
-  );
-  const weekStart = new Date(Date.now() - 7 * 86_400_000);
-
-  // Two-query batch fetch for all vehicles and drivers (including Driver.preferredVehicle from PR #34)
-  const [rawVehicles, rawDrivers] = await Promise.all([
-    prisma.vehicle.findMany({
-      where: { organizationId, deletedAt: null },
-      include: {
-        trips: {
-          where: {
-            deletedAt: null,
-            status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED"] },
-            scheduledEnd: { gte: weekStart },
-          },
-          select: {
-            id: true,
-            status: true,
-            scheduledStart: true,
-            scheduledEnd: true,
-            transportationRequest: { select: { destination: true } },
-          },
-        },
-        maintenanceRecords: {
-          where: {
-            deletedAt: null,
-            status: "SCHEDULED",
-            maintenanceDate: {
-              gte: new Date(
-                Date.UTC(
-                  request.requestedStart.getUTCFullYear(),
-                  request.requestedStart.getUTCMonth(),
-                  request.requestedStart.getUTCDate(),
-                ),
-              ),
-              lte: new Date(
-                Date.UTC(
-                  request.requestedEnd.getUTCFullYear(),
-                  request.requestedEnd.getUTCMonth(),
-                  request.requestedEnd.getUTCDate(),
-                  23,
-                  59,
-                  59,
-                ),
-              ),
-            },
-          },
-          select: { title: true, maintenanceDate: true },
-        },
-        maintenanceSchedules: {
-          where: { deletedAt: null, status: "SCHEDULED" },
-          select: {
-            title: true,
-            nextServiceDate: true,
-            nextServiceOdometer: true,
-          },
-        },
-      },
-      orderBy: { registrationNumber: "asc" },
-    }),
-    prisma.driver.findMany({
-      where: { organizationId, deletedAt: null },
-      include: {
-        preferredVehicle: {
-          select: {
-            id: true,
-            registrationNumber: true,
-            make: true,
-            model: true,
-            vehicleType: true,
-          },
-        },
-        trips: {
-          where: {
-            deletedAt: null,
-            status: { in: ["SCHEDULED", "IN_PROGRESS", "COMPLETED"] },
-            scheduledEnd: { gte: weekStart },
-          },
-          select: {
-            id: true,
-            status: true,
-            scheduledStart: true,
-            scheduledEnd: true,
-            transportationRequest: { select: { destination: true } },
-          },
-        },
-      },
-      orderBy: [{ firstName: "asc" }, { lastName: "asc" }],
-    }),
-  ]);
-
   const meta = decodeSpecialRequirements(request.specialRequirements);
+  const canCancel = hasScopedTripPermission(
+    authContext,
+    PERMISSIONS.TRIPS_CANCEL,
+    organizationId,
+    request.departmentId,
+  );
 
-  const evaluatedVehicles = rawVehicles
-    .map((v) => {
-      const overlappingTrips = v.trips
-        .filter(
-          (t) =>
-            (t.status === "SCHEDULED" || t.status === "IN_PROGRESS") &&
-            t.scheduledStart < bufferedEnd &&
-            t.scheduledEnd > bufferedStart,
-        )
-        .map((t) => ({
-          id: t.id,
-          scheduledStart: t.scheduledStart,
-          scheduledEnd: t.scheduledEnd,
-          destination: t.transportationRequest.destination,
-        }));
-
-      const scheduledMaintenances = [
-        ...v.maintenanceRecords.map((m) => ({
-          title: m.title,
-          date: m.maintenanceDate,
-          nextOdometer: null,
-        })),
-        ...v.maintenanceSchedules.map((s) => ({
-          title: s.title,
-          date: null,
-          nextOdometer: s.nextServiceOdometer
-            ? Number(s.nextServiceOdometer)
-            : null,
-        })),
-      ];
-
-      return evaluateVehicleCandidate(
-        {
-          id: v.id,
-          registrationNumber: v.registrationNumber,
-          make: v.make,
-          model: v.model,
-          vehicleType: v.vehicleType,
-          status: v.status,
-          availability: v.availability,
-          seatingCapacity: v.seatingCapacity,
-          currentOdometer: v.currentOdometer ? Number(v.currentOdometer) : null,
-          overlappingTrips,
-          scheduledMaintenances,
-          weeklyTripCount: v.trips.length,
-        },
-        request.passengerCount,
-        meta.vehiclePreference,
-      );
-    })
-    .sort((a, b) => a.score - b.score);
-
-  const evaluatedDrivers = rawDrivers
-    .map((d) => {
-      const overlappingTrips = d.trips
-        .filter(
-          (t) =>
-            (t.status === "SCHEDULED" || t.status === "IN_PROGRESS") &&
-            t.scheduledStart < bufferedEnd &&
-            t.scheduledEnd > bufferedStart,
-        )
-        .map((t) => ({
-          id: t.id,
-          scheduledStart: t.scheduledStart,
-          scheduledEnd: t.scheduledEnd,
-          destination: t.transportationRequest.destination,
-        }));
-
-      return evaluateDriverCandidate(
-        {
-          id: d.id,
-          firstName: d.firstName,
-          lastName: d.lastName,
-          phone: d.phone,
-          licenseNumber: d.licenseNumber,
-          licenseExpiryDate: d.licenseExpiryDate,
-          status: d.status,
-          userId: d.userId,
-          preferredVehicleId: d.preferredVehicleId,
-          preferredVehicleLabel: d.preferredVehicle
-            ? formatVehicleLabel(d.preferredVehicle)
-            : null,
-          overlappingTrips,
-          weeklyTripCount: d.trips.length,
-        },
-        request.requestedEnd,
-      );
-    })
-    .sort((a, b) => a.score - b.score);
+  const { vehicles: evaluatedVehicles, drivers: evaluatedDrivers } =
+    await getSchedulingCandidatesForWindow({
+      organizationId,
+      scheduledStart: request.requestedStart,
+      scheduledEnd: request.requestedEnd,
+      passengerCount: request.passengerCount,
+      vehiclePreference: meta.vehiclePreference,
+    });
 
   const requesterName =
     [request.requestedBy.firstName, request.requestedBy.lastName]
@@ -347,6 +184,7 @@ export default async function ScheduleApprovedRequestPage({
       <ScheduleOrReassignTripForm
         mode="schedule"
         requestId={request.id}
+        expectedUpdatedAt={request.updatedAt.toISOString()}
         initialScheduledStart={toAddisDateTimeLocalValue(
           request.requestedStart,
         )}
@@ -354,6 +192,15 @@ export default async function ScheduleApprovedRequestPage({
         initialNotes={meta.adminReviewNote || ""}
         vehicles={evaluatedVehicles}
         drivers={evaluatedDrivers}
+      />
+
+      <TransportManagerRequestActionsPanel
+        requestId={request.id}
+        expectedUpdatedAt={request.updatedAt.toISOString()}
+        hasScheduledTrip={false}
+        hasInProgressOrCompletedTrip={false}
+        canDispatch={true}
+        canCancel={canCancel}
       />
     </div>
   );

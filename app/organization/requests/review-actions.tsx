@@ -73,7 +73,7 @@ export function ReviewDecisionCard({
           </span>
         </div>
         <p className="mt-1 text-xs text-emerald-800">
-          Approving records your decision and timestamp, notifies the requester, and places this request in the Transport Manager's vehicle & driver dispatch queue.
+          Approving records your decision and timestamp, notifies the requester, and places this request in the Transport Manager&apos;s vehicle &amp; driver dispatch queue.
         </p>
 
         {isExpired && (
@@ -319,7 +319,9 @@ export function TransportCannotFulfilButton({
         onClick={() => setOpen(true)}
         className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900 hover:bg-amber-100"
       >
-        {existingFlag ? "Update Escalation" : "Can't Fulfil → Alert Admin"}
+        <span className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+          {existingFlag ? "Update Unfulfillable Flag" : "Flag Unfulfillable"}
+        </span>
       </button>
     );
   }
@@ -338,10 +340,10 @@ export function TransportCannotFulfilButton({
         <button
           type="button"
           onClick={handleSubmit}
-          disabled={isPending}
+          disabled={isPending || reason.trim().length < 5}
           className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-50"
         >
-          {isPending ? "Sending..." : "Send Alert to Org Admin"}
+          {isPending ? "Flagging..." : "Confirm Mark Unfulfillable"}
         </button>
         <button
           type="button"

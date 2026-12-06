@@ -9,6 +9,7 @@ type DriversPageProps = {
     created?: string;
     invitation?: string;
     error?: string;
+    detail?: string;
     message?: string;
     q?: string;
     status?: string;
@@ -136,6 +137,7 @@ function getNotice(searchParams: {
   created?: string;
   invitation?: string;
   error?: string;
+  detail?: string;
   message?: string;
 }) {
   if (searchParams.created === "1") {
@@ -195,12 +197,14 @@ function getNotice(searchParams: {
     "vehicle-not-found": "Vehicle not found in your organization.",
     "vehicle-not-active":
       "Only active vehicles can be assigned as a preferred vehicle.",
+    "conflict-active-trips":
+      "Cannot change driver status while the driver has scheduled or in-progress trips.",
   };
 
   if (searchParams.error && errorMessages[searchParams.error]) {
     return {
       type: "error" as const,
-      message: errorMessages[searchParams.error],
+      message: searchParams.detail || errorMessages[searchParams.error],
     };
   }
 

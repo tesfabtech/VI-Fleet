@@ -14,10 +14,13 @@ import {
   AdminCancelApprovedCard,
   ReviewDecisionCard,
 } from "../review-actions";
+import { getSchedulingCandidatesForWindow } from "@/lib/trips/scheduling-service";
 
 const statusBadge: Record<string, string> = {
   PENDING: "bg-amber-50 text-amber-800 border-amber-200",
+  CHANGES_REQUESTED: "bg-amber-100 text-amber-900 border-amber-300",
   APPROVED: "bg-emerald-50 text-emerald-800 border-emerald-200",
+  UNFULFILLABLE: "bg-orange-50 text-orange-800 border-orange-200",
   REJECTED: "bg-rose-50 text-rose-800 border-rose-200",
   CANCELLED: "bg-slate-100 text-slate-700 border-slate-300",
 };
@@ -106,35 +109,25 @@ export default async function OrganizationRequestDetailPage({
     notFound();
   }
 
-  // Advisory Window-Based Fleet Feasibility Check in [requestedStart, requestedEnd]
+  const meta = decodeSpecialRequirements(request.specialRequirements);
+
+  // Advisory Window-Based Fleet Feasibility Check using the shared scheduling validation rules
   const [
-    windowFreeVehicles,
+    candidates,
     totalActiveVehicles,
     overlappingApprovedRequests,
     workflowInstance,
   ] = await Promise.all([
-    prisma.vehicle.findMany({
-      where: {
-        organizationId,
-        status: "ACTIVE",
-        deletedAt: null,
-        trips: {
-          none: {
-            deletedAt: null,
-            status: { in: ["SCHEDULED", "IN_PROGRESS"] },
-            scheduledStart: { lt: request.requestedEnd },
-            scheduledEnd: { gt: request.requestedStart },
-          },
-        },
-      },
-      select: {
-        id: true,
-        registrationNumber: true,
-        make: true,
-        model: true,
-        vehicleType: true,
-        seatingCapacity: true,
-      },
+    getSchedulingCandidatesForWindow({
+      organizationId,
+      scheduledStart: request.requestedStart,
+      scheduledEnd: request.requestedEnd,
+      passengerCount: 1, // Evaluate fleet-wide availability/maintenance/trip overlaps first
+      vehiclePreference: meta.vehiclePreference,
+      excludeTripId:
+        request.trip && request.trip.status !== "CANCELLED"
+          ? request.trip.id
+          : null,
     }),
     prisma.vehicle.count({
       where: { organizationId, status: "ACTIVE", deletedAt: null },
@@ -172,6 +165,13 @@ export default async function OrganizationRequestDetailPage({
     }),
   ]);
 
+  const windowFreeVehicles = candidates.vehicles.filter((v) => v.eligible);
+  const windowSuitableVehicles = windowFreeVehicles.filter(
+    (v) =>
+      meta.vehiclePreference === "PICKUP_CARGO" ||
+      v.seatingCapacity === null ||
+      v.seatingCapacity >= request.passengerCount,
+  );
   const maxWindowSeats = windowFreeVehicles.reduce(
     (max, v) => Math.max(max, v.seatingCapacity ?? 0),
     0,
@@ -181,7 +181,6 @@ export default async function OrganizationRequestDetailPage({
     0,
   );
 
-  const meta = decodeSpecialRequirements(request.specialRequirements);
   const resourceScope = {
     organizationId: request.organizationId,
     departmentId: request.departmentId,
@@ -199,7 +198,7 @@ export default async function OrganizationRequestDetailPage({
     request.requestedStart.getTime() < getCurrentTimestampMs();
   const canAdminCancel =
     authContext.hasPermission(PERMISSIONS.REQUESTS_CANCEL, resourceScope) &&
-    request.status === "APPROVED" &&
+    (request.status === "APPROVED" || request.status === "UNFULFILLABLE") &&
     (!request.trip ||
       (request.trip.status !== "IN_PROGRESS" &&
         request.trip.status !== "COMPLETED"));
@@ -271,16 +270,17 @@ export default async function OrganizationRequestDetailPage({
       </div>
 
       {/* Transport Manager Unfulfillable Flag Banner */}
-      {meta.transportFlagReason && request.status === "APPROVED" && (
-        <section className="rounded-2xl border border-amber-300 bg-amber-50 p-5">
-          <h2 className="text-sm font-bold text-amber-950">
-            ⚠ Escalated by Transport Manager (Cannot Fulfil Dispatch)
+      {(request.status === "UNFULFILLABLE" ||
+        (meta.transportFlagReason && request.status === "APPROVED")) && (
+        <section className="rounded-2xl border border-orange-300 bg-orange-50 p-5">
+          <h2 className="text-sm font-bold text-orange-950">
+            ⚠ Flagged Unfulfillable by Transport Manager
           </h2>
-          <p className="mt-1 text-xs text-amber-900">
-            The Transport Manager reported that this approved request cannot be fulfilled with current fleet availability:
+          <p className="mt-1 text-xs text-orange-900">
+            The Transport Manager reported that this request cannot be fulfilled with current fleet/driver availability or maintenance constraints:
           </p>
-          <p className="mt-2 rounded-lg bg-white p-3 text-xs font-semibold text-amber-950">
-            {meta.transportFlagReason}
+          <p className="mt-2 rounded-lg bg-white p-3 text-xs font-semibold text-orange-950">
+            {meta.transportFlagReason || "Marked unfulfillable by Transport Manager."}
           </p>
         </section>
       )}
@@ -314,7 +314,7 @@ export default async function OrganizationRequestDetailPage({
               </span>
             </p>
             <p className="mt-0.5 text-slate-500">
-              No overlapping scheduled/in-progress trips
+              No overlapping trips (30m buffer), maintenance, or unavailability ({windowSuitableVehicles.length} fit capacity)
             </p>
           </div>
 
@@ -431,6 +431,15 @@ export default async function OrganizationRequestDetailPage({
               {meta.adminReviewNote}
             </p>
           )}
+
+          {request.status === "APPROVED" &&
+            (!request.trip || request.trip.status === "CANCELLED") && (
+              <p className="mt-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs font-medium text-blue-950">
+                <strong>Ready for Scheduling &amp; Assignment:</strong> This
+                approved request is waiting in the Transport Manager dispatch
+                queue for driver and vehicle assignment.
+              </p>
+            )}
         </section>
       )}
 

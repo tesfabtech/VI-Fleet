@@ -8,8 +8,15 @@ import {
 } from "./types";
 import { requireTransportManagerRole } from "./auth-context";
 import { recordTripStatusHistory } from "./history-service";
-import { getBufferedWindow, TURNAROUND_BUFFER_MINUTES } from "@/lib/trip-scheduling";
-import { isUuid } from "@/lib/department-auth";
+import { decodeSpecialRequirements, isUuid } from "@/lib/department-auth";
+import {
+  lockDriverRows,
+  lockInterruptionReportRow,
+  lockTripRow,
+  lockVehicleRows,
+  recalculateVehicleAvailabilityInTx,
+  validateTripAssignmentInTx,
+} from "@/lib/trips/scheduling-service";
 
 export async function decideInterruptionReport(
   reportId: string,
@@ -23,7 +30,20 @@ export async function decideInterruptionReport(
   }
 
   return await prisma.$transaction(async (tx) => {
-    // 1. Fetch report and associated trip
+    if (!isUuid(reportId)) {
+      throw new ValidationError("Invalid interruption report ID.");
+    }
+
+    // 1. Acquire row lock on interruption report first (deterministic global lock order)
+    const locked = await lockInterruptionReportRow(
+      tx,
+      authContext.organizationId,
+      reportId,
+    );
+    if (!locked) {
+      throw new NotFoundError("Interruption report not found.");
+    }
+
     const report = await tx.tripInterruptionReport.findFirst({
       where: {
         id: reportId,
@@ -58,6 +78,14 @@ export async function decideInterruptionReport(
 
     const now = new Date();
     const trip = report.trip;
+
+    if (trip.status === "COMPLETED" || trip.status === "CANCELLED") {
+      throw new ConflictError(
+        `Cannot apply decision ${input.decision} because the trip is already ${trip.status}.`,
+      );
+    }
+
+    await lockTripRow(tx, authContext.organizationId, trip.id);
 
     // 2. Execute Decision
     if (input.decision === "RESUME") {
@@ -102,9 +130,15 @@ export async function decideInterruptionReport(
         throw new ValidationError("A cancellation reason of at least 5 characters is required to cancel this trip.");
       }
 
-      // Mark report resolved
-      const updatedReport = await tx.tripInterruptionReport.update({
-        where: { id: report.id },
+      await lockVehicleRows(tx, authContext.organizationId, [trip.vehicle.id]);
+
+      // Conditional update prevents double resolution under concurrency
+      const claimed = await tx.tripInterruptionReport.updateMany({
+        where: {
+          id: report.id,
+          organizationId: authContext.organizationId,
+          status: { not: "RESOLVED" },
+        },
         data: {
           status: "RESOLVED",
           managerDecision: "CANCEL",
@@ -114,8 +148,14 @@ export async function decideInterruptionReport(
           resolvedAt: now,
         },
       });
+      if (claimed.count === 0) {
+        throw new ConflictError("This interruption report was already resolved concurrently.");
+      }
+      const updatedReport = await tx.tripInterruptionReport.findUniqueOrThrow({
+        where: { id: report.id },
+      });
 
-      // Update Trip to CANCELLED and release vehicle
+      // Update Trip to CANCELLED and recalculate vehicle availability
       const updatedNotes = await recordTripStatusHistory({
         tx,
         organizationId: authContext.organizationId,
@@ -138,10 +178,12 @@ export async function decideInterruptionReport(
         },
       });
 
-      await tx.vehicle.update({
-        where: { id: trip.vehicle.id },
-        data: { availability: "AVAILABLE" },
-      });
+      const nextAvailability = await recalculateVehicleAvailabilityInTx(
+        tx,
+        authContext.organizationId,
+        trip.vehicle.id,
+        now,
+      );
 
       await tx.alert.create({
         data: {
@@ -152,7 +194,7 @@ export async function decideInterruptionReport(
           alertType: "TRIP_CANCELLED",
           severity: "CRITICAL",
           title: `Trip Cancelled: ${trip.transportationRequest.purpose}`.slice(0, 200),
-          message: `Manager ${authContext.userName} cancelled trip for ${trip.transportationRequest.department.name} following an interruption (${report.category}). Reason: ${reason}. Vehicle released to AVAILABLE.`,
+          message: `Manager ${authContext.userName} cancelled trip for ${trip.transportationRequest.department.name} following an interruption (${report.category}). Reason: ${reason}. Vehicle availability: ${nextAvailability ?? "updated"}.`,
           status: "OPEN",
           occurredAt: now,
         },
@@ -162,9 +204,15 @@ export async function decideInterruptionReport(
     }
 
     if (input.decision === "COMPLETE") {
+      await lockVehicleRows(tx, authContext.organizationId, [trip.vehicle.id]);
+
       const notes = (input.resolutionNotes || "").trim();
-      const updatedReport = await tx.tripInterruptionReport.update({
-        where: { id: report.id },
+      const claimed = await tx.tripInterruptionReport.updateMany({
+        where: {
+          id: report.id,
+          organizationId: authContext.organizationId,
+          status: { not: "RESOLVED" },
+        },
         data: {
           status: "RESOLVED",
           managerDecision: "COMPLETE",
@@ -173,6 +221,12 @@ export async function decideInterruptionReport(
           reviewedAt: now,
           resolvedAt: now,
         },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictError("This interruption report was already resolved concurrently.");
+      }
+      const updatedReport = await tx.tripInterruptionReport.findUniqueOrThrow({
+        where: { id: report.id },
       });
 
       const updatedNotes = await recordTripStatusHistory({
@@ -198,10 +252,12 @@ export async function decideInterruptionReport(
         },
       });
 
-      await tx.vehicle.update({
-        where: { id: trip.vehicle.id },
-        data: { availability: "AVAILABLE" },
-      });
+      await recalculateVehicleAvailabilityInTx(
+        tx,
+        authContext.organizationId,
+        trip.vehicle.id,
+        now,
+      );
 
       return { report: updatedReport, trip: updatedTrip };
     }
@@ -213,85 +269,62 @@ export async function decideInterruptionReport(
       if (!newVehicleId && !newDriverId) {
         throw new ValidationError("Please specify a new vehicle, a new driver, or both for reassignment.");
       }
-
-      let targetVehicleId = trip.vehicleId;
-      let targetDriverId = trip.driverId;
-
-      if (newVehicleId && newVehicleId !== trip.vehicleId) {
-        if (!isUuid(newVehicleId)) throw new ValidationError("Invalid new vehicle ID.");
-        const nextVehicle = await tx.vehicle.findFirst({
-          where: { id: newVehicleId, organizationId: authContext.organizationId, deletedAt: null },
-        });
-        if (!nextVehicle || nextVehicle.status !== "ACTIVE") {
-          throw new ConflictError("Selected replacement vehicle is not active.");
-        }
-        targetVehicleId = nextVehicle.id;
+      if (newVehicleId && !isUuid(newVehicleId)) {
+        throw new ValidationError("Invalid new vehicle ID.");
+      }
+      if (newDriverId && !isUuid(newDriverId)) {
+        throw new ValidationError("Invalid new driver ID.");
       }
 
-      if (newDriverId && newDriverId !== trip.driverId) {
-        if (!isUuid(newDriverId)) throw new ValidationError("Invalid new driver ID.");
-        const nextDriver = await tx.driver.findFirst({
-          where: { id: newDriverId, organizationId: authContext.organizationId, deletedAt: null },
-        });
-        if (!nextDriver || nextDriver.status !== "ACTIVE") {
-          throw new ConflictError("Selected replacement driver is not active.");
-        }
-        targetDriverId = nextDriver.id;
+      const targetVehicleId = newVehicleId || trip.vehicleId;
+      const targetDriverId = newDriverId || trip.driverId;
+
+      if (targetVehicleId === trip.vehicleId && targetDriverId === trip.driverId) {
+        throw new ValidationError("Please choose a different replacement vehicle or driver.");
       }
 
-      // Check conflicting trips for the new vehicle/driver in buffered window
-      const { bufferedStart, bufferedEnd } = getBufferedWindow(
-        trip.scheduledStart,
-        trip.scheduledEnd,
-        TURNAROUND_BUFFER_MINUTES,
-      );
-
-      const [conflictVehicle, conflictDriver] = await Promise.all([
-        tx.trip.findFirst({
-          where: {
-            organizationId: authContext.organizationId,
-            vehicleId: targetVehicleId,
-            id: { not: trip.id },
-            status: { in: ["SCHEDULED", "IN_PROGRESS"] },
-            scheduledStart: { lt: bufferedEnd },
-            scheduledEnd: { gt: bufferedStart },
-            deletedAt: null,
-          },
-        }),
-        tx.trip.findFirst({
-          where: {
-            organizationId: authContext.organizationId,
-            driverId: targetDriverId,
-            id: { not: trip.id },
-            status: { in: ["SCHEDULED", "IN_PROGRESS"] },
-            scheduledStart: { lt: bufferedEnd },
-            scheduledEnd: { gt: bufferedStart },
-            deletedAt: null,
-          },
-        }),
+      // Deterministic locking: vehicles sorted by UUID, then drivers sorted by UUID
+      await lockVehicleRows(tx, authContext.organizationId, [
+        trip.vehicleId,
+        targetVehicleId,
+      ]);
+      await lockDriverRows(tx, authContext.organizationId, [
+        trip.driverId,
+        targetDriverId,
       ]);
 
-      if (conflictVehicle) {
-        throw new ConflictError("The replacement vehicle has a conflicting trip schedule.");
-      }
-      if (conflictDriver) {
-        throw new ConflictError("The replacement driver has a conflicting trip schedule.");
+      const meta = decodeSpecialRequirements(
+        trip.transportationRequest.specialRequirements,
+      );
+      const effectiveTripEnd = new Date(
+        Math.max(trip.scheduledEnd.getTime(), now.getTime()),
+      );
+
+      const validation = await validateTripAssignmentInTx(tx, {
+        organizationId: authContext.organizationId,
+        vehicleId: targetVehicleId,
+        driverId: targetDriverId,
+        scheduledStart: trip.scheduledStart,
+        scheduledEnd: effectiveTripEnd,
+        passengerCount: trip.transportationRequest.passengerCount,
+        vehiclePreference: meta.vehiclePreference,
+        excludeTripId: trip.id,
+        now,
+      });
+
+      if (!validation.ok) {
+        if (validation.code === "NOT_FOUND") {
+          throw new NotFoundError(validation.error);
+        }
+        throw new ConflictError(validation.error);
       }
 
-      // Update vehicle availabilities if vehicle changed
-      if (targetVehicleId !== trip.vehicleId) {
-        await tx.vehicle.update({
-          where: { id: trip.vehicleId },
-          data: { availability: "AVAILABLE" },
-        });
-        await tx.vehicle.update({
-          where: { id: targetVehicleId },
-          data: { availability: "ASSIGNED" },
-        });
-      }
-
-      const updatedReport = await tx.tripInterruptionReport.update({
-        where: { id: report.id },
+      const claimed = await tx.tripInterruptionReport.updateMany({
+        where: {
+          id: report.id,
+          organizationId: authContext.organizationId,
+          status: { not: "RESOLVED" },
+        },
         data: {
           status: "RESOLVED",
           managerDecision: "REASSIGN",
@@ -300,6 +333,12 @@ export async function decideInterruptionReport(
           reviewedAt: now,
           resolvedAt: now,
         },
+      });
+      if (claimed.count === 0) {
+        throw new ConflictError("This interruption report was already resolved concurrently.");
+      }
+      const updatedReport = await tx.tripInterruptionReport.findUniqueOrThrow({
+        where: { id: report.id },
       });
 
       const updatedNotes = await recordTripStatusHistory({
@@ -311,7 +350,7 @@ export async function decideInterruptionReport(
         previousStatus: trip.status,
         newStatus: trip.status,
         actionLabel: "REASSIGNED_AFTER_INTERRUPTION",
-        detail: `Reassigned by manager ${authContext.userName}. New vehicle: ${targetVehicleId}, New driver: ${targetDriverId}.${input.resolutionNotes ? ` Detail: ${input.resolutionNotes}` : ""}`,
+        detail: `Reassigned by manager ${authContext.userName}. Vehicle: ${validation.vehicle.registrationNumber}, Driver: ${validation.driver.firstName} ${validation.driver.lastName}.${input.resolutionNotes ? ` Detail: ${input.resolutionNotes}` : ""}`,
         reason: input.resolutionNotes || "Reassigned after interruption",
         existingNotes: trip.notes,
       });
@@ -324,6 +363,22 @@ export async function decideInterruptionReport(
           notes: updatedNotes,
         },
       });
+
+      // Recalculate availability for both previous and replacement vehicles
+      if (targetVehicleId !== trip.vehicleId) {
+        await recalculateVehicleAvailabilityInTx(
+          tx,
+          authContext.organizationId,
+          trip.vehicleId,
+          now,
+        );
+      }
+      await recalculateVehicleAvailabilityInTx(
+        tx,
+        authContext.organizationId,
+        targetVehicleId,
+        now,
+      );
 
       return { report: updatedReport, trip: updatedTrip };
     }

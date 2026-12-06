@@ -5,6 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
+  buildTripDepartmentScopeFilter,
+  buildTripRequestScopeFilter,
+  getAuthorizedTripDepartmentScope,
+  hasScopedTripPermission,
+} from "@/lib/trips/access";
+import {
   decodeSpecialRequirements,
   formatAddisDateTime,
 } from "@/lib/department-auth";
@@ -45,6 +51,20 @@ export default async function TransportDashboardPage() {
     authContext.isSystemAdministrator ||
     authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW);
 
+  const tripViewScope = getAuthorizedTripDepartmentScope(authContext, [
+    PERMISSIONS.TRIPS_VIEW,
+    PERMISSIONS.TRIPS_DISPATCH,
+  ]);
+  const requestScopeWhere = buildTripRequestScopeFilter(
+    organizationId,
+    tripViewScope,
+  );
+  const tripScopeWhere = buildTripDepartmentScopeFilter(
+    organizationId,
+    tripViewScope,
+    "direct",
+  );
+
   const [
     awaitingDispatchRequests,
     scheduledTripsCount,
@@ -54,7 +74,7 @@ export default async function TransportDashboardPage() {
     canViewTrips
       ? prisma.transportationRequest.findMany({
           where: {
-            organizationId,
+            ...requestScopeWhere,
             status: "APPROVED",
             deletedAt: null,
             OR: [{ trip: { is: null } }, { trip: { status: "CANCELLED" } }],
@@ -74,7 +94,7 @@ export default async function TransportDashboardPage() {
     canViewTrips
       ? prisma.trip.count({
           where: {
-            organizationId,
+            ...tripScopeWhere,
             status: { in: ["SCHEDULED", "IN_PROGRESS"] },
             deletedAt: null,
           },
@@ -279,13 +299,26 @@ export default async function TransportDashboardPage() {
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <Link
-                        href={`/transport/trips/schedule/${req.id}`}
-                        className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
-                      >
-                        Schedule & Assign
-                      </Link>
-                      <TransportCannotFulfilButton requestId={req.id} />
+                      {hasScopedTripPermission(
+                        authContext,
+                        PERMISSIONS.TRIPS_DISPATCH,
+                        organizationId,
+                        req.departmentId,
+                      ) ? (
+                        <>
+                          <Link
+                            href={`/transport/trips/schedule/${req.id}`}
+                            className="rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
+                          >
+                            Schedule & Assign
+                          </Link>
+                          <TransportCannotFulfilButton requestId={req.id} />
+                        </>
+                      ) : (
+                        <span className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-600">
+                          Awaiting Transport Manager
+                        </span>
+                      )}
                     </div>
                   </div>
                 );

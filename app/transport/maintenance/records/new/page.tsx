@@ -32,7 +32,7 @@ export default async function NewMaintenanceRecordPage() {
     where: {
       organizationId: access.context.organizationId,
       deletedAt: null,
-      status: "MAINTENANCE",
+      status: { in: ["ACTIVE", "MAINTENANCE"] },
     },
     orderBy: { registrationNumber: "asc" },
     select: { id: true, registrationNumber: true },
@@ -62,7 +62,7 @@ export default async function NewMaintenanceRecordPage() {
       </header>
       {!vehicles.length ? (
         <section className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
-          Set a vehicle’s status to Maintenance before recording maintenance.
+          Add an active or maintenance vehicle before recording maintenance.
         </section>
       ) : (
         <MaintenanceRecordForm
