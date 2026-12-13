@@ -41,7 +41,8 @@ export default async function OrganizationLayout({
       currentContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) ||
       currentContext.hasPermission(PERMISSIONS.ORG_DEPARTMENTS_MANAGE) ||
       currentContext.hasPermission(PERMISSIONS.REQUESTS_VIEW) ||
-      currentContext.hasPermission(PERMISSIONS.ORG_ARCHIVE_VIEW);
+      currentContext.hasPermission(PERMISSIONS.ORG_ARCHIVE_VIEW) ||
+      currentContext.hasPermission(PERMISSIONS.GPS_REPORTS_VIEW);
 
     if (!hasOrgAreaAccess) {
       notFound();

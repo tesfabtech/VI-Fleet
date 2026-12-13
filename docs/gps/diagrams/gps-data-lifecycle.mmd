@@ -1,0 +1,21 @@
+flowchart TD
+    IN["Incoming Ping<br/>(HARDWARE / OEM / SIMULATOR / SMARTPHONE)"] --> VAL["1. validateRawPingInput()<br/>WGS84 bounds, ISO-8601 TZ, 5m future / 35d history"]
+    VAL -->|Invalid| REJ["Outcome: rejected (HTTP 422 if all invalid)"]
+    VAL -->|Valid| TX["2. Transaction Lock<br/>vehicles -> vehicle_tracking_states"]
+    TX --> TRIP["3. resolveTripIdForPingInTx()<br/>Attach active IN_PROGRESS tripId (or historical window) or NULL"]
+    TRIP --> MOV["4. detectMovementStatus()<br/>Speed >= 3 km/h, 25m/2x accuracy displacement, 45s hysteresis"]
+    MOV --> INS["5. INSERT gps_locations ON CONFLICT DO NOTHING<br/>Preserve raw stream per source"]
+    INS -->|Conflict| DEDUP["Outcome: deduplicated"]
+    INS -->|Inserted| HEALTH["6. Update gps_devices (lastSeenAt, ONLINE, lastLat/Lng)<br/>or smartphone_tracking_sessions.lastPingAt"]
+    HEALTH --> AUTH["7. evaluateSourceAuthorityInTx()<br/>Update vehicle_tracking_states if authoritative & newer"]
+    AUTH --> PUB["8. publishVehicleTrackingUpdate() -> SSE snapshot / delta"]
+
+    subgraph Retention["Lifecycle & Cleanup Policy"]
+        RAW["gps_locations: 35 days<br/>(retained until completed TripTrackingSummary exists)"]
+        SUM["trip_tracking_summaries: 70 days<br/>(RDP simplified GeoJSON LineString + distance/speed metrics)"]
+        ST["vehicle_tracking_states: retained until replaced<br/>gps_device_audit_events: exempt from 35d purge"]
+    end
+
+    INS -.-> RAW
+    TRIP -.->|"finalizeTripTrackingSummary()"| SUM
+    AUTH -.-> ST

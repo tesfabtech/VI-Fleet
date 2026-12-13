@@ -1,0 +1,11 @@
+flowchart LR
+    SIM["scripts/gps-simulator.mjs<br/>Node.js 24 CLI (--lat/--lng/--route)"]
+    TOK["GPS_SIMULATOR_TOKEN or --token<br/>(Bearer vf_gps_... registered SIMULATOR/HARDWARE)"]
+    ING["POST /api/v1/gps/ingest<br/>(app/api/v1/gps/ingest/route.ts)"]
+    AUTH["authenticatePersistentGpsDevice()<br/>SHA-256 hash lookup on gps_devices"]
+    PIPE["processNormalizedGpsBatch()<br/>validate -> movement -> tripId -> store -> failover"]
+    SSE["SSE /api/v1/transport/tracking/stream<br/>-> /transport/tracking Live Map"]
+
+    SIM -->|"JSON Ping + Bearer Header"| ING
+    TOK -.-> SIM
+    ING --> AUTH --> PIPE --> SSE

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { formatAddisDateTime } from "@/lib/date-format";
 import { StartTripModal, CompleteTripModal, InterruptionModal } from "./driver-modals";
+import { TripGpsTracker } from "./trip-gps-tracker";
 
 export interface ActiveTripCardData {
   id: string;
@@ -204,6 +205,9 @@ export function ActiveTripCard({
               )}
             </div>
           )}
+
+          {/* Active Trip Smartphone GPS Telemetry */}
+          {isInProgress && <TripGpsTracker key={trip.id} tripId={trip.id} />}
 
           {/* Operational Action Buttons */}
           <div className="pt-2 flex flex-col sm:flex-row gap-3">

@@ -1,0 +1,19 @@
+stateDiagram-v2
+    [*] --> PrimaryActive: Primary ACTIVE device reporting<br/>(isFallbackActive = false)
+
+    PrimaryActive --> ManualOverride: Manager sets Force Override<br/>(POST /api/v1/transport/gps/overrides)
+    ManualOverride --> PrimaryActive: Manager clears Override
+
+    PrimaryActive --> FallbackActive: Primary STALE (> staleThresholdSeconds) or DISCONNECTED<br/>+ autoFailoverEnabled + fresh ACTIVE backup reports<br/>(AUTO_FAILOVER audit + alert)
+
+    PrimaryActive --> StaleOrDisconnected: Primary unhealthy & no eligible backup<br/>(Last known coordinates retained; trackingStatus = STALE/DISCONNECTED)
+
+    FallbackActive --> PrimaryRecoveredPending: Primary resumes pings under recoveryPolicy = MANUAL<br/>(primaryRecoveredPending = true; alert raised)
+    PrimaryRecoveredPending --> PrimaryActive: Manager approves Restore Primary Authority<br/>(action = approveRecovery)
+
+    FallbackActive --> PrimaryActive: Primary achieves HEALTHY_PINGS_FOR_RECOVERY (3)<br/>under recoveryPolicy = AUTO_AFTER_HEALTHY
+
+    note right of PrimaryActive
+      Smartphone GPS (SMARTPHONE) is strictly supplementary
+      and NEVER becomes Primary or Backup on VehicleTrackingState.
+    end note

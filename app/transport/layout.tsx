@@ -1,6 +1,10 @@
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  getAuthorizationContext,
+  hasOperationalGpsAuthority,
+  PERMISSIONS,
+} from "@/lib/rbac";
 import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
   buildCustomRoleNavigation,
@@ -33,7 +37,8 @@ export default async function TransportLayout({
     authContext.hasPermission(PERMISSIONS.VEHICLES_VIEW) ||
     authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW) ||
     authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW) ||
-    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE);
+    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE) ||
+    hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_VIEW);
 
   if (!hasTransportAccess) {
     notFound();

@@ -17,12 +17,16 @@ import { isPlatformOnlyPermission } from "./permissions";
 import {
   evaluateAssignmentPermission,
   getAuthorizedDispatchDepartmentScope,
+  hasGpsReportsAuthority,
+  hasOperationalGpsAuthority,
   hasTransportDispatchAuthority,
 } from "./permission-eval";
 
 export {
   evaluateAssignmentPermission,
   getAuthorizedDispatchDepartmentScope,
+  hasGpsReportsAuthority,
+  hasOperationalGpsAuthority,
   hasTransportDispatchAuthority,
 };
 

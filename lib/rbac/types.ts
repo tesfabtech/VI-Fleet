@@ -47,7 +47,12 @@ export type OrganizationPermissionCode =
   | "maintenance:update"
   | "maintenance:delete"
   // Fuel & Expenses
-  | "fuel:manage";
+  | "fuel:manage"
+  // GPS & Live Tracking
+  | "gps:view"
+  | "gps:manage"
+  | "gps:override"
+  | "gps:reports:view";
 
 export type PlatformPermissionCode =
   | "platform:organizations:manage"

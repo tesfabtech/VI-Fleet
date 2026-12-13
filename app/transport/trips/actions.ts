@@ -22,14 +22,22 @@ import {
 } from "@/lib/trip-scheduling";
 import { parseAddisDateTime } from "@/lib/request-schedule";
 import {
+  assertNoOtherActiveTripInTx,
   getSchedulingCandidatesForWindow,
   lockDriverRows,
   lockTransportationRequestRow,
   lockTripRow,
   lockVehicleRows,
   recalculateVehicleAvailabilityInTx,
+  syncVehicleTrackingActiveTripInTx,
   validateTripAssignmentInTx,
 } from "@/lib/trips/scheduling-service";
+import {
+  closeSmartphoneSessionsForTripInTx,
+  ensureActiveSmartphoneSessionInTx,
+} from "@/lib/gps/smartphone-session-service";
+import { finalizeTripTrackingSummary } from "@/lib/gps/trip-summary-service";
+import { publishVehicleTrackingUpdate } from "@/lib/gps/realtime-hub";
 import { recordTripStatusHistory } from "@/lib/driver-trip/history-service";
 import {
   notifyTransportManagerCancelledRequest,
@@ -672,10 +680,20 @@ export async function updateTripLifecycleStatus(
       }
 
       await lockVehicleRows(tx, organizationId, [trip.vehicle.id]);
+      await lockDriverRows(tx, organizationId, [trip.driver.id]);
 
       const now = new Date();
 
       if (targetStatus === "IN_PROGRESS") {
+        const activeCheck = await assertNoOtherActiveTripInTx(tx, {
+          organizationId,
+          vehicleId: trip.vehicle.id,
+          driverId: trip.driver.id,
+          excludeTripId: trip.id,
+        });
+        if (!activeCheck.ok) {
+          return { ok: false as const, error: activeCheck.error };
+        }
         const startOdo = rawOdometer ? Number(rawOdometer) : null;
         if (
           startOdo !== null &&
@@ -726,8 +744,25 @@ export async function updateTripLifecycleStatus(
           now,
         );
 
+        if (trip.driver.userId) {
+          await ensureActiveSmartphoneSessionInTx(tx, {
+            organizationId,
+            tripId: trip.id,
+            driverId: trip.driver.id,
+            vehicleId: trip.vehicle.id,
+            userId: trip.driver.userId,
+            now,
+          });
+        }
+        await syncVehicleTrackingActiveTripInTx(tx, {
+          organizationId,
+          vehicleId: trip.vehicle.id,
+          activeTripId: trip.id,
+        });
+
         return {
           ok: true as const,
+          vehicleId: trip.vehicle.id,
           requestId: trip.transportationRequest.id,
           message: "Trip marked IN_PROGRESS and vehicle marked ASSIGNED.",
         };
@@ -800,8 +835,22 @@ export async function updateTripLifecycleStatus(
           now,
         );
 
+        await closeSmartphoneSessionsForTripInTx(tx, {
+          organizationId,
+          tripId: trip.id,
+          endReason: "TRIP_COMPLETED",
+          now,
+        });
+        await syncVehicleTrackingActiveTripInTx(tx, {
+          organizationId,
+          vehicleId: trip.vehicle.id,
+          activeTripId: null,
+        });
+        await finalizeTripTrackingSummary(tx, organizationId, trip.id, now);
+
         return {
           ok: true as const,
+          vehicleId: trip.vehicle.id,
           requestId: trip.transportationRequest.id,
           message: `Trip marked COMPLETED and vehicle availability updated to ${nextAvailability ?? "recalculated"}.`,
         };
@@ -837,6 +886,7 @@ export async function updateTripLifecycleStatus(
         where: { id: trip.id },
         data: {
           status: "CANCELLED",
+          ...(wasInProgress && !trip.actualEnd ? { actualEnd: now } : {}),
           notes: updatedNotes,
         },
       });
@@ -847,6 +897,21 @@ export async function updateTripLifecycleStatus(
         trip.vehicle.id,
         now,
       );
+
+      await closeSmartphoneSessionsForTripInTx(tx, {
+        organizationId,
+        tripId: trip.id,
+        endReason: "TRIP_CANCELLED",
+        now,
+      });
+      if (wasInProgress) {
+        await syncVehicleTrackingActiveTripInTx(tx, {
+          organizationId,
+          vehicleId: trip.vehicle.id,
+          activeTripId: null,
+        });
+        await finalizeTripTrackingSummary(tx, organizationId, trip.id, now);
+      }
 
       await tx.alert.createMany({
         data: [
@@ -878,6 +943,7 @@ export async function updateTripLifecycleStatus(
 
       return {
         ok: true as const,
+        vehicleId: trip.vehicle.id,
         requestId: trip.transportationRequest.id,
         message:
           "Trip cancelled, vehicle availability recalculated, and request returned to Awaiting Dispatch.",
@@ -885,6 +951,14 @@ export async function updateTripLifecycleStatus(
     });
 
     if (!outcome.ok) return { error: outcome.error };
+
+    if (outcome.vehicleId) {
+      await publishVehicleTrackingUpdate({
+        organizationId,
+        vehicleId: outcome.vehicleId,
+        updatedAt: new Date().toISOString(),
+      });
+    }
 
     revalidateTripPaths(tripId, outcome.requestId);
     return {

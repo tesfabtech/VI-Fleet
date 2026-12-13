@@ -66,6 +66,12 @@ export const PERMISSIONS = {
   // Fuel & Expenses
   FUEL_MANAGE: "fuel:manage" as OrganizationPermissionCode,
 
+  // GPS & Live Tracking
+  GPS_VIEW: "gps:view" as OrganizationPermissionCode,
+  GPS_MANAGE: "gps:manage" as OrganizationPermissionCode,
+  GPS_OVERRIDE: "gps:override" as OrganizationPermissionCode,
+  GPS_REPORTS_VIEW: "gps:reports:view" as OrganizationPermissionCode,
+
   // Platform Administration (Platform-Only)
   PLATFORM_ORGS_MANAGE: "platform:organizations:manage" as PlatformPermissionCode,
   PLATFORM_USERS_MANAGE: "platform:users:manage" as PlatformPermissionCode,

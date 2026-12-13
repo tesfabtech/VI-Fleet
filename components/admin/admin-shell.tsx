@@ -14,6 +14,10 @@ const adminNavigation: DashboardNavItem[] = [
     href: "/admin/applications",
   },
   {
+    label: "GPS Diagnostics",
+    href: "/admin/gps-diagnostics",
+  },
+  {
     label: "Organizations",
   },
   {

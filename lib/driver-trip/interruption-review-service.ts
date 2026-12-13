@@ -10,13 +10,18 @@ import { requireTransportManagerRole } from "./auth-context";
 import { recordTripStatusHistory } from "./history-service";
 import { decodeSpecialRequirements, isUuid } from "@/lib/department-auth";
 import {
+  assertNoOtherActiveTripInTx,
   lockDriverRows,
   lockInterruptionReportRow,
   lockTripRow,
   lockVehicleRows,
   recalculateVehicleAvailabilityInTx,
+  syncVehicleTrackingActiveTripInTx,
   validateTripAssignmentInTx,
 } from "@/lib/trips/scheduling-service";
+import { closeSmartphoneSessionsForTripInTx } from "@/lib/gps/smartphone-session-service";
+import { finalizeTripTrackingSummary } from "@/lib/gps/trip-summary-service";
+import { publishVehicleTrackingUpdate } from "@/lib/gps/realtime-hub";
 
 export async function decideInterruptionReport(
   reportId: string,
@@ -29,7 +34,9 @@ export async function decideInterruptionReport(
     throw new ValidationError(`Invalid decision: ${input.decision}. Valid decisions: RESUME, REASSIGN, CANCEL, COMPLETE.`);
   }
 
-  return await prisma.$transaction(async (tx) => {
+  const vehicleIdsToNotify = new Set<string>();
+
+  const result = await prisma.$transaction(async (tx) => {
     if (!isUuid(reportId)) {
       throw new ValidationError("Invalid interruption report ID.");
     }
@@ -170,10 +177,12 @@ export async function decideInterruptionReport(
         existingNotes: trip.notes,
       });
 
+      const wasInProgress = trip.status === "IN_PROGRESS";
       const updatedTrip = await tx.trip.update({
         where: { id: trip.id },
         data: {
           status: "CANCELLED",
+          ...(wasInProgress && !trip.actualEnd ? { actualEnd: now } : {}),
           notes: updatedNotes,
         },
       });
@@ -184,6 +193,22 @@ export async function decideInterruptionReport(
         trip.vehicle.id,
         now,
       );
+
+      await closeSmartphoneSessionsForTripInTx(tx, {
+        organizationId: authContext.organizationId,
+        tripId: trip.id,
+        endReason: "TRIP_CANCELLED",
+        now,
+      });
+      if (wasInProgress) {
+        await syncVehicleTrackingActiveTripInTx(tx, {
+          organizationId: authContext.organizationId,
+          vehicleId: trip.vehicle.id,
+          activeTripId: null,
+        });
+        await finalizeTripTrackingSummary(tx, authContext.organizationId, trip.id, now);
+      }
+      vehicleIdsToNotify.add(trip.vehicle.id);
 
       await tx.alert.create({
         data: {
@@ -259,6 +284,20 @@ export async function decideInterruptionReport(
         now,
       );
 
+      await closeSmartphoneSessionsForTripInTx(tx, {
+        organizationId: authContext.organizationId,
+        tripId: trip.id,
+        endReason: "TRIP_COMPLETED",
+        now,
+      });
+      await syncVehicleTrackingActiveTripInTx(tx, {
+        organizationId: authContext.organizationId,
+        vehicleId: trip.vehicle.id,
+        activeTripId: null,
+      });
+      await finalizeTripTrackingSummary(tx, authContext.organizationId, trip.id, now);
+      vehicleIdsToNotify.add(trip.vehicle.id);
+
       return { report: updatedReport, trip: updatedTrip };
     }
 
@@ -317,6 +356,18 @@ export async function decideInterruptionReport(
           throw new NotFoundError(validation.error);
         }
         throw new ConflictError(validation.error);
+      }
+
+      if (trip.status === "IN_PROGRESS") {
+        const activeCheck = await assertNoOtherActiveTripInTx(tx, {
+          organizationId: authContext.organizationId,
+          vehicleId: targetVehicleId,
+          driverId: targetDriverId,
+          excludeTripId: trip.id,
+        });
+        if (!activeCheck.ok) {
+          throw new ConflictError(activeCheck.error);
+        }
       }
 
       const claimed = await tx.tripInterruptionReport.updateMany({
@@ -380,9 +431,44 @@ export async function decideInterruptionReport(
         now,
       );
 
+      if (trip.status === "IN_PROGRESS") {
+        if (targetDriverId !== trip.driverId || targetVehicleId !== trip.vehicleId) {
+          await closeSmartphoneSessionsForTripInTx(tx, {
+            organizationId: authContext.organizationId,
+            tripId: trip.id,
+            endReason: "TRIP_REASSIGNED",
+            now,
+          });
+        }
+        if (targetVehicleId !== trip.vehicleId) {
+          await syncVehicleTrackingActiveTripInTx(tx, {
+            organizationId: authContext.organizationId,
+            vehicleId: trip.vehicleId,
+            activeTripId: null,
+          });
+          await syncVehicleTrackingActiveTripInTx(tx, {
+            organizationId: authContext.organizationId,
+            vehicleId: targetVehicleId,
+            activeTripId: trip.id,
+          });
+        }
+      }
+      vehicleIdsToNotify.add(trip.vehicleId);
+      vehicleIdsToNotify.add(targetVehicleId);
+
       return { report: updatedReport, trip: updatedTrip };
     }
 
     throw new ValidationError(`Unhandled decision: ${input.decision}`);
   });
+
+  for (const vid of vehicleIdsToNotify) {
+    await publishVehicleTrackingUpdate({
+      organizationId: authContext.organizationId,
+      vehicleId: vid,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  return result;
 }

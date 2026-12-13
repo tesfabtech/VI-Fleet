@@ -1,7 +1,12 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
-import { PERMISSIONS, type AuthorizationContext } from "@/lib/rbac";
+import {
+  hasGpsReportsAuthority,
+  hasOperationalGpsAuthority,
+  PERMISSIONS,
+  type AuthorizationContext,
+} from "@/lib/rbac";
 import { evaluateApproverEligibility } from "@/lib/workflow";
 import { canAccessApprovalsInbox } from "@/lib/navigation";
 import type { DashboardNavItem } from "@/components/dashboard/dashboard-sidebar";
@@ -179,7 +184,19 @@ export function buildCustomRoleNavigation(
     PERMISSIONS.MAINTENANCE_VIEW,
   );
   const canExecuteTrips = authContext.hasPermission(PERMISSIONS.TRIPS_EXECUTE);
+  const canViewLiveTracking = hasOperationalGpsAuthority(
+    authContext,
+    PERMISSIONS.GPS_VIEW,
+  );
+  const canViewGpsReports = hasGpsReportsAuthority(authContext);
 
+  if (canViewLiveTracking) {
+    items.push({
+      label: "Live Tracking",
+      href: "/transport/tracking",
+      group: "Fleet & Operations",
+    });
+  }
   if (canViewTrips) {
     items.push({
       label: "Trips & Dispatch",
@@ -208,6 +225,13 @@ export function buildCustomRoleNavigation(
     items.push({
       label: "Maintenance",
       href: "/transport/maintenance",
+      group: "Fleet & Operations",
+    });
+  }
+  if (canViewGpsReports) {
+    items.push({
+      label: "Tracking Reports",
+      href: "/organization/reports",
       group: "Fleet & Operations",
     });
   }

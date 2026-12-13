@@ -1,0 +1,19 @@
+sequenceDiagram
+    autonumber
+    participant OSM as Addis Ababa OSM GeoJSON<br/>(apps/simulator/data/maps/addis-ababa)
+    participant SIM as Moveet Simulator (:5010)<br/>Node.js 26+
+    participant UI as Moveet UI (:5012)<br/>deck.gl / WebGL
+    participant BRG as moveet-gps-bridge.mjs<br/>Node.js 24 + moveet-tokens.local.json
+    participant API as VI-Fleet POST /api/v1/gps/ingest<br/>Node.js 24 (:3000)
+    participant DB as PostgreSQL + SSE Stream
+
+    OSM->>SIM: Load road graph & spawn fleet vehicles
+    SIM-->>UI: Live WebSocket vehicles/map frames
+    SIM-->>BRG: WebSocket frame { type: "vehicles", data: [...] }
+    BRG->>BRG: extractMoveetVehiclesFromFrame()<br/>throttle (MOVEET_MIN_INTERVAL_MS)<br/>match v.id / v.name -> SIMULATOR Bearer token
+    BRG->>BRG: convertMoveetVehicleToViFleetPing()<br/>position[0,1] -> lat/lng, speed -> speedKmh
+    BRG->>API: POST /api/v1/gps/ingest<br/>Authorization: Bearer vf_gps_...
+    API->>API: authenticatePersistentGpsDevice() + Zod/rate-limit
+    API->>DB: processNormalizedGpsBatch() -> gps_locations + vehicle_tracking_states
+    DB-->>API: Committed + publishVehicleTrackingUpdate()
+    API-->>BRG: 200 OK { accepted, deduplicated, outOfOrder }
