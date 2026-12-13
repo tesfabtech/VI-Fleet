@@ -1,6 +1,11 @@
 import type { DashboardNavItem } from "@/components/dashboard/dashboard-sidebar";
 import { isCustomRoleDashboardUser } from "@/lib/dashboard";
-import { PERMISSIONS, type AuthorizationContext } from "@/lib/rbac";
+import {
+  hasGpsReportsAuthority,
+  hasOperationalGpsAuthority,
+  PERMISSIONS,
+  type AuthorizationContext,
+} from "@/lib/rbac";
 
 /**
  * Shared pure navigation and Approvals Inbox authorization rules.
@@ -64,6 +69,7 @@ export function buildOrganizationNavigation(
   );
   const canManageSettings = authContext.hasPermission(PERMISSIONS.ORG_UPDATE);
   const canViewApprovals = canAccessApprovalsInbox(authContext, options);
+  const canViewReports = hasGpsReportsAuthority(authContext);
 
   return [
     { label: "Overview", href: "/organization" },
@@ -102,7 +108,9 @@ export function buildOrganizationNavigation(
       ? [{ label: "Archive", href: "/organization/archive" }]
       : []),
     { label: "Fleet" },
-    { label: "Reports" },
+    ...(canViewReports
+      ? [{ label: "Reports", href: "/organization/reports" }]
+      : [{ label: "Reports" }]),
     ...(canManageSettings
       ? [{ label: "Settings", href: "/organization/settings" }]
       : []),
@@ -130,11 +138,19 @@ export function buildTransportNavigation(
   const canViewFuel =
     authContext.isSystemAdministrator ||
     authContext.hasPermission(PERMISSIONS.FUEL_MANAGE);
+  const canViewLiveTracking = hasOperationalGpsAuthority(
+    authContext,
+    PERMISSIONS.GPS_VIEW,
+  );
+  const canViewReports = hasGpsReportsAuthority(authContext);
 
   return [
     { label: "Overview", href: "/transport" },
     ...(canViewApprovals
       ? [{ label: "Approvals Inbox", href: "/approvals" }]
+      : []),
+    ...(canViewLiveTracking
+      ? [{ label: "Live Tracking", href: "/transport/tracking" }]
       : []),
     ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
     ...(canViewVehicles
@@ -147,7 +163,9 @@ export function buildTransportNavigation(
       ? [{ label: "Maintenance", href: "/transport/maintenance" }]
       : []),
     ...(canViewFuel ? [{ label: "Fuel Records" }] : []),
-    { label: "Reports" },
+    ...(canViewReports
+      ? [{ label: "Reports", href: "/organization/reports" }]
+      : [{ label: "Reports" }]),
   ];
 }
 

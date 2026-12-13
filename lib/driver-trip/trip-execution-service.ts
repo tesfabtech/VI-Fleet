@@ -14,10 +14,19 @@ import { validateStartingOdometer, validateEndingOdometer } from "./odometer-ser
 import { recordTripStatusHistory } from "./history-service";
 import { serializeTripForClient, serializeCompletionReport } from "./serializer";
 import {
+  assertNoOtherActiveTripInTx,
+  lockDriverRows,
   lockTripRow,
   lockVehicleRows,
   recalculateVehicleAvailabilityInTx,
+  syncVehicleTrackingActiveTripInTx,
 } from "@/lib/trips/scheduling-service";
+import {
+  closeSmartphoneSessionsForTripInTx,
+  ensureActiveSmartphoneSessionInTx,
+} from "@/lib/gps/smartphone-session-service";
+import { finalizeTripTrackingSummary } from "@/lib/gps/trip-summary-service";
+import { publishVehicleTrackingUpdate } from "@/lib/gps/realtime-hub";
 
 export async function startTrip(
   tripId: string,
@@ -26,7 +35,7 @@ export async function startTrip(
 ) {
   const driver = requireDriverRole(authContext);
 
-  return await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // 1. Lock trip and fetch related entities
     await lockTripRow(tx, authContext.organizationId, tripId);
 
@@ -71,7 +80,11 @@ export async function startTrip(
     if (trip.status === "IN_PROGRESS") {
       const existingOdo = trip.startOdometer ? Number(trip.startOdometer) : null;
       if (existingOdo === input.startOdometer) {
-        return { alreadyStarted: true, trip: serializeTripForClient(trip) };
+        return {
+          alreadyStarted: true,
+          vehicleId: trip.vehicle.id,
+          trip: serializeTripForClient(trip),
+        };
       }
       throw new ConflictError("This trip is already in progress.");
     }
@@ -89,6 +102,17 @@ export async function startTrip(
     }
 
     await lockVehicleRows(tx, authContext.organizationId, [trip.vehicle.id]);
+    await lockDriverRows(tx, authContext.organizationId, [driver.id]);
+
+    const activeCheck = await assertNoOtherActiveTripInTx(tx, {
+      organizationId: authContext.organizationId,
+      vehicleId: trip.vehicle.id,
+      driverId: driver.id,
+      excludeTripId: trip.id,
+    });
+    if (!activeCheck.ok) {
+      throw new ConflictError(activeCheck.error);
+    }
 
     // 4. Validate starting odometer
     const odoResult = validateStartingOdometer(
@@ -149,6 +173,21 @@ export async function startTrip(
       now,
     );
 
+    // 7b. Open smartphone tracking session and attach activeTripId to VehicleTrackingState
+    await ensureActiveSmartphoneSessionInTx(tx, {
+      organizationId: authContext.organizationId,
+      tripId: trip.id,
+      driverId: driver.id,
+      vehicleId: trip.vehicle.id,
+      userId: authContext.userId,
+      now,
+    });
+    await syncVehicleTrackingActiveTripInTx(tx, {
+      organizationId: authContext.organizationId,
+      vehicleId: trip.vehicle.id,
+      activeTripId: trip.id,
+    });
+
     // 8. Generate Alert
     await tx.alert.create({
       data: {
@@ -165,8 +204,22 @@ export async function startTrip(
       },
     });
 
-    return { alreadyStarted: false, trip: serializeTripForClient(updatedTrip) };
+    return {
+      alreadyStarted: false,
+      vehicleId: trip.vehicle.id,
+      trip: serializeTripForClient(updatedTrip),
+    };
   });
+
+  if (!result.alreadyStarted) {
+    await publishVehicleTrackingUpdate({
+      organizationId: authContext.organizationId,
+      vehicleId: result.vehicleId,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  return { alreadyStarted: result.alreadyStarted, trip: result.trip };
 }
 
 export async function completeTrip(
@@ -184,7 +237,7 @@ export async function completeTrip(
     throw new ValidationError("Please provide a description (at least 5 characters) explaining the issues or reason for non-completion.");
   }
 
-  return await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     // 1. Lock & Fetch Trip
     await lockTripRow(tx, authContext.organizationId, tripId);
 
@@ -229,6 +282,7 @@ export async function completeTrip(
       if (trip.completionReport) {
         return {
           alreadyCompleted: true,
+          vehicleId: trip.vehicle.id,
           trip: serializeTripForClient(trip),
           completionReport: serializeCompletionReport(trip.completionReport),
         };
@@ -312,6 +366,20 @@ export async function completeTrip(
       now,
     );
 
+    // 7b. Close smartphone tracking sessions, clear activeTripId, and finalize 70-day summary
+    await closeSmartphoneSessionsForTripInTx(tx, {
+      organizationId: authContext.organizationId,
+      tripId: trip.id,
+      endReason: "TRIP_COMPLETED",
+      now,
+    });
+    await syncVehicleTrackingActiveTripInTx(tx, {
+      organizationId: authContext.organizationId,
+      vehicleId: trip.vehicle.id,
+      activeTripId: null,
+    });
+    await finalizeTripTrackingSummary(tx, authContext.organizationId, trip.id, now);
+
     // 8. Create TripCompletionReport (reviewStatus = PENDING_REVIEW)
     const completionReport = await tx.tripCompletionReport.create({
       data: {
@@ -350,8 +418,23 @@ export async function completeTrip(
 
     return {
       alreadyCompleted: false,
+      vehicleId: trip.vehicle.id,
       trip: serializeTripForClient(updatedTrip),
       completionReport: serializeCompletionReport(completionReport),
     };
   });
+
+  if (!result.alreadyCompleted) {
+    await publishVehicleTrackingUpdate({
+      organizationId: authContext.organizationId,
+      vehicleId: result.vehicleId,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  return {
+    alreadyCompleted: result.alreadyCompleted,
+    trip: result.trip,
+    completionReport: result.completionReport,
+  };
 }

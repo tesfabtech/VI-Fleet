@@ -6,6 +6,7 @@ import type { VehiclePreferenceOption } from "@/lib/department-auth";
 import { formatAddisDateTime } from "@/lib/date-format";
 import { formatVehicleLabel } from "@/lib/drivers/preferred-vehicle";
 import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
+import { lockOrInitVehicleTrackingStateInTx } from "@/lib/gps/failover-service";
 import {
   computeNextVehicleAvailability,
   doesTripOverlapWindowWithBuffer,
@@ -958,4 +959,88 @@ export function formatConflictingTripSummary(
     )
     .join("; ");
   return trips.length > 2 ? `${preview} (+${trips.length - 2} more)` : preview;
+}
+
+/**
+ * Verifies that neither the target vehicle nor driver currently has another
+ * active IN_PROGRESS trip. Caller should hold row locks on vehicles and drivers.
+ */
+export async function assertNoOtherActiveTripInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    organizationId: string;
+    vehicleId: string;
+    driverId: string;
+    excludeTripId?: string | null;
+  },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [activeVehicleTrip, activeDriverTrip] = await Promise.all([
+    tx.trip.findFirst({
+      where: {
+        organizationId: params.organizationId,
+        vehicleId: params.vehicleId,
+        status: "IN_PROGRESS",
+        deletedAt: null,
+        ...(params.excludeTripId ? { id: { not: params.excludeTripId } } : {}),
+      },
+      select: {
+        id: true,
+        transportationRequest: { select: { purpose: true } },
+      },
+    }),
+    tx.trip.findFirst({
+      where: {
+        organizationId: params.organizationId,
+        driverId: params.driverId,
+        status: "IN_PROGRESS",
+        deletedAt: null,
+        ...(params.excludeTripId ? { id: { not: params.excludeTripId } } : {}),
+      },
+      select: {
+        id: true,
+        transportationRequest: { select: { purpose: true } },
+      },
+    }),
+  ]);
+
+  if (activeVehicleTrip) {
+    return {
+      ok: false,
+      error: `This vehicle already has an active IN_PROGRESS trip ("${activeVehicleTrip.transportationRequest.purpose}"). Complete or cancel it before starting another trip.`,
+    };
+  }
+
+  if (activeDriverTrip) {
+    return {
+      ok: false,
+      error: `This driver already has an active IN_PROGRESS trip ("${activeDriverTrip.transportationRequest.purpose}"). Complete or cancel it before starting another trip.`,
+    };
+  }
+
+  return { ok: true };
+}
+
+/**
+ * Synchronizes `VehicleTrackingState.activeTripId` when a trip starts, ends,
+ * cancels, or is reassigned. Must be called after `lockVehicleRows`.
+ */
+export async function syncVehicleTrackingActiveTripInTx(
+  tx: Prisma.TransactionClient,
+  params: {
+    organizationId: string;
+    vehicleId: string;
+    activeTripId: string | null;
+  },
+): Promise<void> {
+  const state = await lockOrInitVehicleTrackingStateInTx(
+    tx,
+    params.organizationId,
+    params.vehicleId,
+  );
+  if (state.activeTripId !== params.activeTripId) {
+    await tx.vehicleTrackingState.update({
+      where: { id: state.id },
+      data: { activeTripId: params.activeTripId },
+    });
+  }
 }

@@ -8,7 +8,11 @@ import VehicleTable from "@/components/vehicles/vehicle-table";
 import VehicleOrganizationPicker from "@/components/vehicles/vehicle-organization-picker";
 import { getVehiclePageState } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  getAuthorizationContext,
+  hasOperationalGpsAuthority,
+  PERMISSIONS,
+} from "@/lib/rbac";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -86,6 +90,14 @@ export default async function VehiclesPage({
   const canCreate =
     context.isSystemAdministrator ||
     (authContext?.hasPermission(PERMISSIONS.VEHICLES_CREATE) ?? false);
+  const canEdit =
+    context.isSystemAdministrator ||
+    (authContext?.hasPermission(PERMISSIONS.VEHICLES_UPDATE) ?? false);
+  const canViewGps = Boolean(
+    !context.isSystemAdministrator &&
+      authContext &&
+      hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_VIEW),
+  );
   const search = value(params.q).trim().slice(0, 100);
   const statusInput = value(params.status);
   const availabilityInput = value(params.availability);
@@ -164,6 +176,21 @@ export default async function VehiclesPage({
       availability: true,
       currentOdometer: true,
       seatingCapacity: true,
+      ...(canViewGps
+        ? {
+            gpsDevices: {
+              where: { deletedAt: null },
+              orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
+              select: {
+                id: true,
+                deviceIdentifier: true,
+                sourceType: true,
+                status: true,
+                isPrimary: true,
+              },
+            },
+          }
+        : {}),
     },
   });
   const notice = value(params.success);
@@ -295,7 +322,12 @@ export default async function VehiclesPage({
         <p className="text-sm text-slate-600">
           {total} {total === 1 ? "vehicle" : "vehicles"}
         </p>
-        <VehicleTable vehicles={vehicles} canCreate={canCreate} />
+        <VehicleTable
+          vehicles={vehicles}
+          canCreate={canCreate}
+          canEdit={canEdit}
+          canViewGps={canViewGps}
+        />
       </section>
 
       {pageCount > 1 && (

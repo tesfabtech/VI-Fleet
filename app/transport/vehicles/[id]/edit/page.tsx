@@ -2,21 +2,31 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { updateVehicle } from "@/app/transport/vehicles/actions";
 import VehicleForm from "@/components/vehicles/vehicle-form";
+import { listOrganizationGpsDevices } from "@/lib/gps/device-service";
 import { requireVehicleContext } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
-import { requirePermission, PERMISSIONS } from "@/lib/rbac";
+import {
+  getAuthorizationContext,
+  hasOperationalGpsAuthority,
+  requirePermission,
+  PERMISSIONS,
+} from "@/lib/rbac";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export default async function EditVehiclePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const [{ id }, context] = await Promise.all([
+  const [{ id }, query, context, authContext] = await Promise.all([
     params,
+    searchParams,
     requireVehicleContext(),
+    getAuthorizationContext(),
   ]);
   if (!context.isSystemAdministrator) {
     await requirePermission(PERMISSIONS.VEHICLES_UPDATE);
@@ -32,20 +42,56 @@ export default async function EditVehiclePage({
   });
   if (!vehicle) notFound();
 
+  const canManageGps = Boolean(
+    !context.isSystemAdministrator &&
+      authContext &&
+      hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_MANAGE),
+  );
+
+  const organizationDevices = canManageGps
+    ? await listOrganizationGpsDevices(context.organizationId)
+    : [];
+
+  const toOption = (d: (typeof organizationDevices)[number]) => ({
+    id: d.id,
+    deviceIdentifier: d.deviceIdentifier,
+    deviceModel: d.deviceModel,
+    sourceType: d.sourceType,
+    status: d.status,
+    effectiveConnectionStatus: d.effectiveConnectionStatus,
+    isPrimary: d.isPrimary,
+    vehicleId: d.vehicleId,
+    vehicleRegistrationNumber: d.vehicleRegistrationNumber,
+    lastSeenAt: d.lastSeenAt,
+  });
+
+  const assignedDevices = organizationDevices
+    .filter((d) => d.vehicleId === vehicle.id)
+    .map(toOption);
+
+  const returnFrom = typeof query.from === "string" ? query.from : undefined;
+  const cancelHref =
+    returnFrom === "list"
+      ? "/transport/vehicles"
+      : `/transport/vehicles/${vehicle.id}`;
+  const backLabel =
+    returnFrom === "list" ? "← Back to vehicles" : "← Back to vehicle";
+
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
       <header>
         <Link
-          href={`/transport/vehicles/${vehicle.id}`}
+          href={cancelHref}
           className="text-sm font-semibold text-blue-700 hover:underline"
         >
-          ← Back to vehicle
+          {backLabel}
         </Link>
         <h1 className="mt-4 text-2xl font-bold text-slate-950">
           Edit {vehicle.registrationNumber}
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Update vehicle details and operational availability.
+          Update vehicle details, operational availability, and GPS device
+          assignment.
         </p>
       </header>
       <VehicleForm
@@ -66,8 +112,17 @@ export default async function EditVehiclePage({
           currentOdometer: vehicle.currentOdometer?.toString(),
           notes: vehicle.notes,
         }}
-        cancelHref={`/transport/vehicles/${vehicle.id}`}
+        cancelHref={cancelHref}
         submitLabel="Save vehicle"
+        canManageGps={canManageGps}
+        gpsPermissionNote={
+          context.isSystemAdministrator
+            ? "System Administrators cannot modify operational GPS devices. Sign in as a Transport Manager to change GPS assignments."
+            : undefined
+        }
+        assignedDevices={assignedDevices}
+        organizationDevices={organizationDevices.map(toOption)}
+        returnFrom={returnFrom}
       />
     </main>
   );

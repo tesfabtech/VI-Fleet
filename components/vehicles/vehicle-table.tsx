@@ -1,8 +1,18 @@
 import Link from "next/link";
 import type {
+  GPSDeviceStatus,
+  GPSSourceType,
   VehicleAvailability,
   VehicleStatus,
 } from "@prisma/client";
+
+export type VehicleListGpsDevice = {
+  id: string;
+  deviceIdentifier: string;
+  sourceType: GPSSourceType;
+  status: GPSDeviceStatus;
+  isPrimary: boolean;
+};
 
 export type VehicleListItem = {
   id: string;
@@ -15,6 +25,7 @@ export type VehicleListItem = {
   availability: VehicleAvailability;
   currentOdometer: { toString(): string } | null;
   seatingCapacity: number | null;
+  gpsDevices?: VehicleListGpsDevice[];
 };
 
 const statusStyles: Record<VehicleStatus, string> = {
@@ -34,17 +45,46 @@ function badgeStyle(style: string) {
 }
 
 function title(vehicle: VehicleListItem) {
-  return [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(" ") ||
+  return (
+    [vehicle.year, vehicle.make, vehicle.model].filter(Boolean).join(" ") ||
     vehicle.vehicleType ||
-    "Vehicle details not provided";
+    "Vehicle details not provided"
+  );
+}
+
+function renderGpsSummary(devices?: VehicleListGpsDevice[]) {
+  if (!devices || devices.length === 0) {
+    return <span className="text-xs text-slate-400">No GPS assigned</span>;
+  }
+  const primary = devices.find((d) => d.isPrimary) ?? devices[0];
+  const extraCount = devices.length - 1;
+  return (
+    <div className="space-y-0.5">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-medium text-slate-800">
+          {primary.deviceIdentifier}
+        </span>
+        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+          {primary.sourceType}
+        </span>
+      </div>
+      {extraCount > 0 ? (
+        <p className="text-[11px] text-slate-500">+{extraCount} more bound</p>
+      ) : null}
+    </div>
+  );
 }
 
 export default function VehicleTable({
   vehicles,
   canCreate = true,
+  canEdit = false,
+  canViewGps = false,
 }: {
   vehicles: VehicleListItem[];
   canCreate?: boolean;
+  canEdit?: boolean;
+  canViewGps?: boolean;
 }) {
   if (!vehicles.length) {
     return (
@@ -87,7 +127,7 @@ export default function VehicleTable({
                 {vehicle.status.replaceAll("_", " ")}
               </span>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className={badgeStyle(availabilityStyles[vehicle.availability])}
               >
@@ -104,6 +144,28 @@ export default function VehicleTable({
                 </span>
               )}
             </div>
+            {canViewGps ? (
+              <div className="border-t border-slate-100 pt-2 text-xs">
+                <span className="font-medium text-slate-500">GPS: </span>
+                {renderGpsSummary(vehicle.gpsDevices)}
+              </div>
+            ) : null}
+            <div className="flex items-center justify-end gap-4 border-t border-slate-100 pt-2.5 text-sm">
+              <Link
+                href={`/transport/vehicles/${vehicle.id}`}
+                className="font-medium text-blue-700 hover:underline"
+              >
+                View
+              </Link>
+              {canEdit ? (
+                <Link
+                  href={`/transport/vehicles/${vehicle.id}/edit?from=list`}
+                  className="font-medium text-slate-700 hover:text-slate-950 hover:underline"
+                >
+                  Edit
+                </Link>
+              ) : null}
+            </div>
           </article>
         ))}
       </div>
@@ -118,6 +180,8 @@ export default function VehicleTable({
               <th className="px-4 py-3">Odometer</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3">Availability</th>
+              {canViewGps ? <th className="px-4 py-3">GPS Device</th> : null}
+              <th className="px-4 py-3 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -154,6 +218,29 @@ export default function VehicleTable({
                   >
                     {vehicle.availability.replaceAll("_", " ")}
                   </span>
+                </td>
+                {canViewGps ? (
+                  <td className="px-4 py-3">
+                    {renderGpsSummary(vehicle.gpsDevices)}
+                  </td>
+                ) : null}
+                <td className="whitespace-nowrap px-4 py-3 text-right">
+                  <div className="flex items-center justify-end gap-3">
+                    <Link
+                      href={`/transport/vehicles/${vehicle.id}`}
+                      className="font-medium text-blue-700 hover:underline"
+                    >
+                      View
+                    </Link>
+                    {canEdit ? (
+                      <Link
+                        href={`/transport/vehicles/${vehicle.id}/edit?from=list`}
+                        className="font-medium text-slate-700 hover:text-slate-950 hover:underline"
+                      >
+                        Edit
+                      </Link>
+                    ) : null}
+                  </div>
                 </td>
               </tr>
             ))}

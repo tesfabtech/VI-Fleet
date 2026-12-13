@@ -1,9 +1,27 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { VehicleAvailability, VehicleStatus } from "@prisma/client";
+import {
+  VehicleAvailability,
+  VehicleStatus,
+  type VehicleTrackingStatus,
+} from "@prisma/client";
 import { requireVehicleContext } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  getAuthorizationContext,
+  hasOperationalGpsAuthority,
+  PERMISSIONS,
+} from "@/lib/rbac";
+import { listOrganizationGpsDevices } from "@/lib/gps/device-service";
+import { computeVehicleTrackingStatus } from "@/lib/gps/failover-service";
+import {
+  formatCoordinatePair,
+  formatHeadingDisplay,
+  formatRelativeAge,
+  formatSpeedDisplay,
+} from "@/lib/gps/live-map-helpers";
+import { listGpsDeviceAuditEvents } from "@/lib/gps/query-service";
+import DeviceManagementPanel from "@/components/tracking/device-management-panel";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -25,11 +43,19 @@ const availabilityStyles: Record<VehicleAvailability, string> = {
   UNAVAILABLE: "bg-slate-100 text-slate-700",
 };
 
+const trackingBadgeStyles: Record<VehicleTrackingStatus, string> = {
+  LIVE: "bg-emerald-100 text-emerald-800",
+  STALE: "bg-orange-100 text-orange-800",
+  DISCONNECTED: "bg-red-100 text-red-800",
+  UNTRACKED: "bg-slate-100 text-slate-700",
+};
+
 function badge(style: string) {
   return `inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${style}`;
 }
 
-function formatDate(date: Date) {
+function formatDate(date: Date | null | undefined) {
+  if (!date) return "—";
   return new Intl.DateTimeFormat("en", {
     dateStyle: "medium",
     timeStyle: "short",
@@ -56,6 +82,21 @@ export default async function VehicleDetailsPage({
   const canEdit =
     context.isSystemAdministrator ||
     (authContext?.hasPermission(PERMISSIONS.VEHICLES_UPDATE) ?? false);
+  const canViewGps = Boolean(
+    !context.isSystemAdministrator &&
+      authContext &&
+      hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_VIEW),
+  );
+  const canManageGps = Boolean(
+    !context.isSystemAdministrator &&
+      authContext &&
+      hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_MANAGE),
+  );
+  const canOverrideGps = Boolean(
+    !context.isSystemAdministrator &&
+      authContext &&
+      hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_OVERRIDE),
+  );
 
   const vehicle = await prisma.vehicle.findFirst({
     where: {
@@ -64,16 +105,27 @@ export default async function VehicleDetailsPage({
       deletedAt: null,
     },
     include: {
+      organization: { select: { name: true, code: true } },
+      trackingState: {
+        include: {
+          activeGpsDevice: true,
+        },
+      },
+      gpsDevices: {
+        where: { deletedAt: null },
+        orderBy: [{ isPrimary: "desc" }, { priority: "asc" }, { createdAt: "asc" }],
+      },
       trips: {
         where: {
           organizationId: context.organizationId,
           deletedAt: null,
-          status: { in: ["SCHEDULED", "IN_PROGRESS"] },
         },
-        orderBy: { scheduledStart: "asc" },
+        orderBy: [{ scheduledStart: "desc" }, { createdAt: "desc" }],
         take: 10,
         include: {
-          driver: { select: { firstName: true, lastName: true } },
+          driver: {
+            select: { id: true, firstName: true, lastName: true, phone: true },
+          },
           transportationRequest: {
             select: { purpose: true, origin: true, destination: true },
           },
@@ -83,18 +135,78 @@ export default async function VehicleDetailsPage({
   });
   if (!vehicle) notFound();
 
+  const [gpsDevices, gpsAudits] = canViewGps
+    ? await Promise.all([
+        listOrganizationGpsDevices(context.organizationId, {
+          vehicleId: vehicle.id,
+        }),
+        listGpsDeviceAuditEvents(context.organizationId, {
+          vehicleId: vehicle.id,
+          limit: 20,
+        }),
+      ])
+    : [[], []];
+
+  const activeTrip =
+    vehicle.trips.find((t) => t.status === "IN_PROGRESS") ?? null;
+  const scheduledTrips = vehicle.trips.filter((t) => t.status === "SCHEDULED");
+  const recentTrips = vehicle.trips.filter(
+    (t) => t.status !== "IN_PROGRESS" && t.status !== "SCHEDULED",
+  );
+  const currentDriver =
+    activeTrip?.driver ?? scheduledTrips[0]?.driver ?? null;
+
+  const activeDeviceRow =
+    vehicle.trackingState?.activeGpsDevice ??
+    vehicle.gpsDevices.find(
+      (d) => d.id === vehicle.trackingState?.activeGpsDeviceId,
+    ) ??
+    null;
+
+  const computedTracking = computeVehicleTrackingStatus({
+    state: vehicle.trackingState,
+    activeDevice: activeDeviceRow,
+    now: new Date(),
+  });
+
+  const lastLat =
+    vehicle.trackingState?.latitude !== null &&
+    vehicle.trackingState?.latitude !== undefined
+      ? Number(vehicle.trackingState.latitude)
+      : null;
+  const lastLon =
+    vehicle.trackingState?.longitude !== null &&
+    vehicle.trackingState?.longitude !== undefined
+      ? Number(vehicle.trackingState.longitude)
+      : null;
+  const lastSpeed =
+    vehicle.trackingState?.speed !== null &&
+    vehicle.trackingState?.speed !== undefined
+      ? Number(vehicle.trackingState.speed)
+      : null;
+  const lastHeading =
+    vehicle.trackingState?.heading !== null &&
+    vehicle.trackingState?.heading !== undefined
+      ? Number(vehicle.trackingState.heading)
+      : null;
+
   const success = value(query.success);
+  const fromList = value(query.from) === "list";
+
   const details = [
     ["Registration number", vehicle.registrationNumber],
+    ["Organization", vehicle.organization.name],
     ["VIN", vehicle.vin ?? "—"],
     ["Make", vehicle.make ?? "—"],
     ["Model", vehicle.model ?? "—"],
     ["Year", vehicle.year?.toString() ?? "—"],
     ["Color", vehicle.color ?? "—"],
-    ["Vehicle type", vehicle.vehicleType ?? "—"],
+    ["Vehicle type / category", vehicle.vehicleType ?? "—"],
+    ["Operational status", vehicle.status.replaceAll("_", " ")],
+    ["Availability", vehicle.availability.replaceAll("_", " ")],
     ["Fuel type", vehicle.fuelType ?? "—"],
     ["Seating capacity", vehicle.seatingCapacity?.toString() ?? "—"],
-    ["Current odometer", vehicle.currentOdometer?.toString() ?? "Not recorded"],
+    ["Current odometer", vehicle.currentOdometer ? `${vehicle.currentOdometer.toString()} km` : "Not recorded"],
     ["Created", formatDate(vehicle.createdAt)],
     ["Last updated", formatDate(vehicle.updatedAt)],
   ];
@@ -117,6 +229,7 @@ export default async function VehicleDetailsPage({
           Vehicle information updated.
         </p>
       )}
+
       <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
         <div>
           <Link
@@ -135,6 +248,15 @@ export default async function VehicleDetailsPage({
             <span className={badge(availabilityStyles[vehicle.availability])}>
               {vehicle.availability.replaceAll("_", " ")}
             </span>
+            {canViewGps ? (
+              <span
+                className={badge(
+                  trackingBadgeStyles[computedTracking.trackingStatus],
+                )}
+              >
+                GPS: {computedTracking.trackingStatus}
+              </span>
+            ) : null}
           </div>
           <p className="mt-1 text-sm text-slate-600">
             {[vehicle.year, vehicle.make, vehicle.model, vehicle.vehicleType]
@@ -142,19 +264,31 @@ export default async function VehicleDetailsPage({
               .join(" ") || "Vehicle details"}
           </p>
         </div>
-        {canEdit && (
-          <Link
-            href={`/transport/vehicles/${vehicle.id}/edit`}
-            className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-          >
-            Edit vehicle
-          </Link>
-        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {canViewGps ? (
+            <Link
+              href={`/transport/tracking?vehicleId=${vehicle.id}`}
+              className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Open Live Tracking
+            </Link>
+          ) : null}
+          {canEdit && (
+            <Link
+              href={`/transport/vehicles/${vehicle.id}/edit${fromList ? "?from=list" : ""}`}
+              className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+            >
+              Edit vehicle
+            </Link>
+          )}
+        </div>
       </header>
 
+      {/* 1. Vehicle information */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <h2 className="font-semibold text-slate-950">Vehicle information</h2>
-        <dl className="mt-5 grid gap-5 sm:grid-cols-2">
+        <dl className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {details.map(([label, detail]) => (
             <div key={label}>
               <dt className="text-sm text-slate-500">{label}</dt>
@@ -163,7 +297,7 @@ export default async function VehicleDetailsPage({
               </dd>
             </div>
           ))}
-          <div className="sm:col-span-2">
+          <div className="sm:col-span-2 lg:col-span-3">
             <dt className="text-sm text-slate-500">Notes</dt>
             <dd className="mt-1 whitespace-pre-wrap text-sm text-slate-900">
               {vehicle.notes || "—"}
@@ -172,52 +306,224 @@ export default async function VehicleDetailsPage({
         </dl>
       </section>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
-          <div>
-            <h2 className="font-semibold text-slate-950">Active trip assignments</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              Scheduled and in-progress trips affect vehicle availability.
+      {/* 2. Tracking information */}
+      {canViewGps ? (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-semibold text-slate-950">
+                Tracking information
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-600">
+                Official latest GPS state for {vehicle.registrationNumber}.
+              </p>
+            </div>
+            <span
+              className={badge(
+                trackingBadgeStyles[computedTracking.trackingStatus],
+              )}
+            >
+              {computedTracking.trackingStatus}
+            </span>
+          </div>
+
+          {lastLat === null || lastLon === null ? (
+            <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">
+              No GPS data received for this vehicle yet.
             </p>
+          ) : (
+            <dl className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <div>
+                <dt className="text-sm text-slate-500">Last GPS coordinates</dt>
+                <dd className="mt-1 font-mono text-sm font-medium text-slate-900">
+                  {formatCoordinatePair(lastLat, lastLon)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">Last GPS update time</dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {formatDate(vehicle.trackingState?.lastRecordedAt)} (
+                  {formatRelativeAge(
+                    vehicle.trackingState?.lastRecordedAt?.toISOString() ?? null,
+                  )}
+                  )
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">GPS source</dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {vehicle.trackingState?.activeSourceType ?? "None"}
+                  {activeDeviceRow
+                    ? ` (${activeDeviceRow.deviceIdentifier})`
+                    : ""}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">Speed</dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {formatSpeedDisplay(lastSpeed)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">Heading</dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {formatHeadingDisplay(lastHeading)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-sm text-slate-500">Movement status</dt>
+                <dd className="mt-1 text-sm font-medium text-slate-900">
+                  {vehicle.trackingState?.movementStatus ?? "UNKNOWN"}
+                </dd>
+              </div>
+            </dl>
+          )}
+        </section>
+      ) : null}
+
+      {/* 3. Driver and trip information */}
+      <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h2 className="font-semibold text-slate-950">
+          Driver and trip information
+        </h2>
+
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Current assigned driver
+            </p>
+            {currentDriver ? (
+              <div className="mt-2 space-y-1 text-sm">
+                <p className="font-semibold text-slate-900">
+                  {currentDriver.firstName} {currentDriver.lastName}
+                </p>
+                <p className="text-slate-600">
+                  Phone: {currentDriver.phone || "—"}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {activeTrip ? "Currently executing trip" : "Scheduled next trip"}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-slate-600">No driver assigned.</p>
+            )}
           </div>
-          <span className="text-sm text-slate-600">
-            {vehicle.trips.length} active{" "}
-            {vehicle.trips.length === 1 ? "trip" : "trips"}
-          </span>
+
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+              Current active trip
+            </p>
+            {activeTrip ? (
+              <div className="mt-2 space-y-1 text-sm">
+                <p className="font-semibold text-slate-900">
+                  {activeTrip.transportationRequest.purpose}
+                </p>
+                <p className="text-slate-700">
+                  {activeTrip.transportationRequest.origin} →{" "}
+                  {activeTrip.transportationRequest.destination}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Started: {formatDate(activeTrip.actualStart)}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-slate-600">No active trip.</p>
+            )}
+          </div>
         </div>
-        {vehicle.trips.length ? (
-          <div className="mt-4 divide-y divide-slate-100">
-            {vehicle.trips.map((trip) => (
-              <article
-                key={trip.id}
-                className="flex flex-col justify-between gap-2 py-4 sm:flex-row sm:items-center"
-              >
-                <div>
-                  <p className="font-medium text-slate-900">
-                    {trip.transportationRequest.purpose}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    {trip.transportationRequest.origin} →{" "}
-                    {trip.transportationRequest.destination}
-                  </p>
-                  <p className="mt-1 text-sm text-slate-600">
-                    Driver: {trip.driver.firstName} {trip.driver.lastName}
-                  </p>
-                </div>
-                <div className="text-sm text-slate-600 sm:text-right">
-                  <p>{trip.status.replaceAll("_", " ")}</p>
-                  <p className="mt-1">{formatDate(trip.scheduledStart)}</p>
-                  <p>to {formatDate(trip.scheduledEnd)}</p>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-4 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
-            No scheduled or in-progress trips are assigned to this vehicle.
-          </p>
-        )}
+
+        <div className="mt-5">
+          <h3 className="text-sm font-semibold text-slate-900">
+            Scheduled &amp; recent trips
+          </h3>
+          {scheduledTrips.length === 0 && recentTrips.length === 0 ? (
+            <p className="mt-2 rounded-lg bg-slate-50 p-4 text-sm text-slate-600">
+              No scheduled or recent trips recorded for this vehicle.
+            </p>
+          ) : (
+            <div className="mt-3 divide-y divide-slate-100">
+              {[...scheduledTrips, ...recentTrips].map((trip) => (
+                <article
+                  key={trip.id}
+                  className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">
+                      {trip.transportationRequest.purpose}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      {trip.transportationRequest.origin} →{" "}
+                      {trip.transportationRequest.destination} • Driver:{" "}
+                      {trip.driver.firstName} {trip.driver.lastName}
+                    </p>
+                  </div>
+                  <div className="text-xs text-slate-600 sm:text-right">
+                    <p className="font-semibold text-slate-800">
+                      {trip.status.replaceAll("_", " ")}
+                    </p>
+                    <p className="mt-0.5">{formatDate(trip.scheduledStart)}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
+
+      {/* 4. GPS device information & management */}
+      {canViewGps ? (
+        <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+            <div>
+              <h2 className="font-semibold text-slate-950">
+                GPS device information
+              </h2>
+              <p className="mt-0.5 text-sm text-slate-600">
+                {gpsDevices.length > 0
+                  ? `${gpsDevices.length} persistent GPS ${gpsDevices.length === 1 ? "device" : "devices"} assigned to ${vehicle.registrationNumber}.`
+                  : "No GPS device assigned."}
+              </p>
+            </div>
+            {canEdit && canManageGps ? (
+              <Link
+                href={`/transport/vehicles/${vehicle.id}/edit${fromList ? "?from=list" : ""}`}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Manage Assignment in Edit
+              </Link>
+            ) : null}
+          </div>
+
+          <DeviceManagementPanel
+            vehicleId={vehicle.id}
+            vehicleRegistrationNumber={vehicle.registrationNumber}
+            devices={gpsDevices}
+            activeGpsDeviceId={vehicle.trackingState?.activeGpsDeviceId ?? null}
+            activeSourceType={vehicle.trackingState?.activeSourceType ?? null}
+            isFallbackActive={vehicle.trackingState?.isFallbackActive ?? false}
+            primaryRecoveredPending={
+              vehicle.trackingState?.primaryRecoveredPending ?? false
+            }
+            manualOverrideDeviceId={
+              vehicle.trackingState?.manualOverrideDeviceId ?? null
+            }
+            manualOverrideReason={
+              vehicle.trackingState?.manualOverrideReason ?? null
+            }
+            audits={gpsAudits.map((a) => ({
+              id: a.id,
+              action: a.action,
+              actorLabel: a.actorLabel,
+              reason: a.reason,
+              createdAt: a.createdAt.toISOString(),
+              deviceIdentifier: a.gpsDevice?.deviceIdentifier ?? null,
+              vehicleRegistrationNumber: a.vehicle?.registrationNumber ?? null,
+            }))}
+            canManage={canManageGps}
+            canOverride={canOverrideGps}
+          />
+        </section>
+      ) : null}
     </main>
   );
 }

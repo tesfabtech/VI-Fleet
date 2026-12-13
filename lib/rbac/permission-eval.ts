@@ -13,6 +13,11 @@ import type {
  */
 const NON_DISPATCH_ORG_ADMIN_SLUGS = new Set(["org-admin", "vice-org-admin"]);
 
+export type OperationalGpsPermission =
+  | typeof PERMISSIONS.GPS_VIEW
+  | typeof PERMISSIONS.GPS_MANAGE
+  | typeof PERMISSIONS.GPS_OVERRIDE;
+
 /**
  * Evaluates whether a single eligible assignment independently grants the permission
  * within the required resource scope.
@@ -129,4 +134,60 @@ export function getAuthorizedDispatchDepartmentScope(
   }
 
   return Array.from(departmentIds);
+}
+
+/**
+ * Checks whether an assignment grants operational GPS tracking authority
+ * (`gps:view`, `gps:manage`, `gps:override`).
+ * Built-in `org-admin` and `vice-org-admin` roles are strictly restricted to
+ * reports-only access unless the user also holds an operational transport role
+ * or custom role granting the permission.
+ * Note: Vehicles are organization-wide (not department-scoped), so department-scoped
+ * custom roles cannot grant fleet-wide operational GPS access unless organization-wide.
+ */
+export function hasOperationalGpsAuthority(
+  authContext: AuthorizationContext | null | undefined,
+  permissionCode: OperationalGpsPermission = PERMISSIONS.GPS_VIEW,
+  resourceContext?: ResourceContext | null,
+): boolean {
+  if (!authContext || authContext.isSystemAdministrator || !authContext.organizationId) {
+    return false;
+  }
+
+  return authContext.assignments.some(
+    (assignment) =>
+      !NON_DISPATCH_ORG_ADMIN_SLUGS.has(assignment.roleSlug) &&
+      assignment.scope.type === "ORGANIZATION" &&
+      evaluateAssignmentPermission(
+        assignment,
+        permissionCode,
+        resourceContext,
+        authContext.organizationId,
+      ),
+  );
+}
+
+/**
+ * Checks whether the user may view read-only GPS tracking summary reports.
+ * Organization Administrators, Vice Organization Administrators, Transport Managers,
+ * Vice Transport Managers, and authorized custom roles with organization scope may access reports.
+ */
+export function hasGpsReportsAuthority(
+  authContext: AuthorizationContext | null | undefined,
+  resourceContext?: ResourceContext | null,
+): boolean {
+  if (!authContext || authContext.isSystemAdministrator || !authContext.organizationId) {
+    return false;
+  }
+
+  return authContext.assignments.some(
+    (assignment) =>
+      assignment.scope.type === "ORGANIZATION" &&
+      evaluateAssignmentPermission(
+        assignment,
+        PERMISSIONS.GPS_REPORTS_VIEW,
+        resourceContext,
+        authContext.organizationId,
+      ),
+  );
 }

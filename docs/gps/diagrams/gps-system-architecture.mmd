@@ -1,0 +1,51 @@
+flowchart LR
+    subgraph Sources["GPS Sources (Provider-Independent)"]
+        HW["Physical Hardware<br/>(GPSDevice: HARDWARE)"]
+        OEM["Factory OEM Cloud<br/>(GPSDevice: OEM)"]
+        MOV["Moveet Simulator<br/>(:5010 -> moveet-gps-bridge.mjs)"]
+        CLI["CLI Script Simulator<br/>(scripts/gps-simulator.mjs)"]
+        PHN["Driver Browser Smartphone<br/>(TripGpsTracker -> SMARTPHONE)"]
+    end
+
+    subgraph AuthAndAPI["Authentication & Ingestion API"]
+        ING["POST /api/v1/gps/ingest<br/>Bearer Device Token -> SHA-256"]
+        DRV["POST /api/v1/driver/tracking/locations<br/>Auth.js Session + Driver Guard"]
+    end
+
+    subgraph CorePipeline["Unified Core Pipeline (lib/gps/)"]
+        VAL["validateRawPingInput<br/>(validation.ts)"]
+        PROC["processNormalizedGpsBatch<br/>(ingestion-service.ts)"]
+        FAIL["evaluateSourceAuthorityInTx<br/>(failover-service.ts)"]
+        HUB["publishVehicleTrackingUpdate<br/>(realtime-hub.ts)"]
+    end
+
+    subgraph Persistence["PostgreSQL (Prisma 7)"]
+        LOC[("gps_locations<br/>35-day raw retention")]
+        DEV[("gps_devices<br/>health + lastSeenAt")]
+        STATE[("vehicle_tracking_states<br/>1:1 live official state")]
+        TRIP[("trips + trip_tracking_summaries<br/>70-day summary retention")]
+    end
+
+    subgraph LiveUI["Authorized Dashboards"]
+        SSE["GET /api/v1/transport/tracking/stream<br/>(SSE + 10s polling fallback)"]
+        MAP["/transport/tracking<br/>LiveTrackingWorkspace + LiveFleetMap"]
+        RPT["/organization/reports<br/>TripTrackingSummary (Reports-Only)"]
+        ADM["/admin/gps-diagnostics<br/>System Admin Support (Audited)"]
+    end
+
+    HW & OEM & MOV & CLI --> ING
+    PHN --> DRV
+    ING --> VAL
+    DRV --> VAL
+    VAL --> PROC
+    PROC --> FAIL
+    PROC --> LOC
+    PROC --> DEV
+    FAIL --> STATE
+    PROC --> TRIP
+    PROC --> HUB
+    HUB --> SSE
+    STATE --> SSE
+    SSE --> MAP
+    TRIP --> RPT
+    DEV & STATE --> ADM

@@ -1,0 +1,22 @@
+sequenceDiagram
+    autonumber
+    participant DRV as Driver Browser UI<br/>(TripGpsTracker.tsx)
+    participant GEO as navigator.geolocation.watchPosition<br/>(Browser Geolocation API)
+    participant HB as POST /api/v1/driver/tracking/heartbeat
+    participant LOC as POST /api/v1/driver/tracking/locations
+    participant SES as resolveDriverActiveTrackingSession()
+    participant PIPE as processNormalizedGpsBatch()
+    participant DB as SmartphoneTrackingSession + GPSLocation
+
+    Note over DRV,DB: Precondition: Trip transitioned to IN_PROGRESS via startTrip()
+    DRV->>GEO: Start watchPosition (enableHighAccuracy: true)
+    DRV->>HB: Heartbeat / PAUSE / STOP / PERMISSION_DENIED
+    GEO-->>DRV: Position sample (lat, lng, speed, heading, accuracy)
+    DRV->>LOC: Batch up to 50 pings (buffered offline in localStorage)
+    LOC->>SES: Derive driver, active IN_PROGRESS trip, vehicleId from Auth.js session
+    Note over SES: Never trusts client vehicleId/tripId/driverId
+    SES->>DB: Ensure single ACTIVE SmartphoneTrackingSession (supersede if new clientSessionKey)
+    LOC->>PIPE: sourceType="SMARTPHONE", gpsDeviceId=null
+    PIPE->>DB: Insert GPSLocation rows linked to tripId & trackingSessionId
+    Note over PIPE,DB: Smartphone NEVER promoted to official VehicleTrackingState source
+    Note over DRV,DB: On trip complete/cancel/reassign -> closeSmartphoneSessionsForTripInTx() + stop watchPosition

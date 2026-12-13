@@ -1,0 +1,24 @@
+flowchart LR
+    subgraph Vehicle["Physical Vehicle"]
+        GNSS["GPS / GNSS Receiver"]
+        CELL["Cellular Modem + SIM<br/>(2G/3G/4G LTE)"]
+        IGN["Ignition Wire + Backup Battery<br/>+ Offline Flash Buffer"]
+        TRK["Aftermarket GPS Tracker<br/>(IMEI -> deviceIdentifier)"]
+        GNSS & IGN --> TRK --> CELL
+    end
+
+    subgraph FutureAdapter["FUTURE WORK: Hardware Protocol Gateway"]
+        TCP["TCP / UDP / MQTT Listener<br/>(Vendor Binary/ASCII Parser)"]
+        NORM["Provider Normalization Adapter<br/>-> NormalizedGPSPing JSON"]
+        TCP --> NORM
+    end
+
+    subgraph VIFleet["IMPLEMENTED: VI-Fleet Core"]
+        API["POST /api/v1/gps/ingest<br/>Authorization: Bearer vf_gps_...<br/>GPSDevice (sourceType: HARDWARE)"]
+        CORE["processNormalizedGpsBatch()<br/>gps_locations + vehicle_tracking_states"]
+    end
+
+    CELL -->|"Binary/TCP/MQTT or Direct HTTPS"| TCP
+    CELL -.->|"If tracker supports HTTPS JSON + Bearer"| API
+    NORM -->|"HTTPS POST + Device Bearer Token"| API
+    API --> CORE

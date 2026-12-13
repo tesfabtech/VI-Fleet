@@ -30,6 +30,12 @@ Vehicles with scheduled or in-progress trips must remain active and assigned;
 inactive and maintenance vehicles are unavailable. Vehicle updates also
 refresh the maintenance views that use vehicle odometer and status information.
 
+## GPS Infrastructure & Live Tracking Documentation
+
+For the full technical handbook covering VI-Fleet's provider-independent GPS pipeline, device management, Moveet simulator (configured for Addis Ababa, Ethiopia), standalone CLI script (`scripts/gps-simulator.mjs`), physical hardware / OEM integration plans, failover, and security, see:
+
+- [VI-Fleet GPS Infrastructure & Integration Handbook](docs/gps/README.md)
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

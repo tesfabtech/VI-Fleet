@@ -1,0 +1,23 @@
+flowchart LR
+    subgraph VehicleOEM["Factory-Equipped Vehicle"]
+        TCU["Embedded Telematics Unit<br/>(VIN-linked Factory Modem)"]
+    end
+
+    subgraph OEMCloud["Manufacturer Cloud Platform (EXTERNAL)"]
+        API_O["OEM Cloud API / Webhook<br/>(OAuth2 / API Key per OEM)"]
+    end
+
+    subgraph FutureAdapter["FUTURE WORK: OEM Normalization Adapter"]
+        HOOK["Webhook Receiver or Poller<br/>Map VIN -> Registered GPSDevice"]
+        MAP["Normalize OEM JSON<br/>-> NormalizedGPSPing"]
+        HOOK --> MAP
+    end
+
+    subgraph VIFleet["IMPLEMENTED: VI-Fleet Ingestion"]
+        ING["POST /api/v1/gps/ingest<br/>GPSDevice (sourceType: OEM)"]
+        PIPE["processNormalizedGpsBatch()<br/>Server-resolved vehicleId & tripId"]
+    end
+
+    TCU --> API_O
+    API_O -->|"Push Webhook or Scheduled Poll"| HOOK
+    MAP -->|"Authorization: Bearer vf_gps_..."| ING --> PIPE

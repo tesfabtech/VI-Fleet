@@ -1030,192 +1030,237 @@ test("E2. Permission-driven workspace builds union navigation, enforces departme
 
 test("F1. Department-scoped custom role isolates trips, approved requests, and interruption reports by department", async () => {
   const org = await createTestOrg("Trip Scope Isolation Org");
-  const deptA = await createTestDept(org.id, "Dept Alpha");
-  const deptB = await createTestDept(org.id, "Dept Beta");
-  const { user: admin } = await createOrgAdminActor(org.id);
+  try {
+    const deptA = await createTestDept(org.id, "Dept Alpha");
+    const deptB = await createTestDept(org.id, "Dept Beta");
+    const { user: admin } = await createOrgAdminActor(org.id);
 
-  const vehicle = await prisma.vehicle.create({
-    data: {
-      organizationId: org.id,
-      registrationNumber: `TRP-${uniqueSuffix()}`.slice(0, 20),
-      status: "ACTIVE",
-      availability: "AVAILABLE",
-    },
-  });
-  const driver = await prisma.driver.create({
-    data: {
-      organizationId: org.id,
-      firstName: "Abebe",
-      lastName: "Tola",
-      licenseNumber: `LIC-${uniqueSuffix()}`.slice(0, 30),
-      status: "ACTIVE",
-    },
-  });
+    const vehicleA = await prisma.vehicle.create({
+      data: {
+        organizationId: org.id,
+        registrationNumber: `TRPA-${uniqueSuffix()}`.slice(0, 20),
+        status: "ACTIVE",
+        availability: "AVAILABLE",
+      },
+    });
+    const vehicleB = await prisma.vehicle.create({
+      data: {
+        organizationId: org.id,
+        registrationNumber: `TRPB-${uniqueSuffix()}`.slice(0, 20),
+        status: "ACTIVE",
+        availability: "AVAILABLE",
+      },
+    });
+    const driverA = await prisma.driver.create({
+      data: {
+        organizationId: org.id,
+        firstName: "Abebe",
+        lastName: "Tola",
+        licenseNumber: `LICA-${uniqueSuffix()}`.slice(0, 30),
+        status: "ACTIVE",
+      },
+    });
+    const driverB = await prisma.driver.create({
+      data: {
+        organizationId: org.id,
+        firstName: "Bekele",
+        lastName: "Mamo",
+        licenseNumber: `LICB-${uniqueSuffix()}`.slice(0, 30),
+        status: "ACTIVE",
+      },
+    });
 
-  const reqA = await prisma.transportationRequest.create({
-    data: {
-      organizationId: org.id,
-      departmentId: deptA.id,
-      requestedById: admin.id,
-      purpose: "Alpha Dispatch",
-      description: "Approved request in Dept Alpha",
-      origin: "HQ",
-      destination: "Alpha Site",
-      passengerCount: 2,
-      requestedStart: new Date(Date.now() + 3600_000),
-      requestedEnd: new Date(Date.now() + 7200_000),
-      status: "APPROVED",
-    },
-  });
-  const reqB = await prisma.transportationRequest.create({
-    data: {
-      organizationId: org.id,
-      departmentId: deptB.id,
-      requestedById: admin.id,
-      purpose: "Beta Dispatch",
-      description: "Approved request in Dept Beta",
-      origin: "HQ",
-      destination: "Beta Site",
-      passengerCount: 2,
-      requestedStart: new Date(Date.now() + 3600_000),
-      requestedEnd: new Date(Date.now() + 7200_000),
-      status: "APPROVED",
-    },
-  });
+    const reqA = await prisma.transportationRequest.create({
+      data: {
+        organizationId: org.id,
+        departmentId: deptA.id,
+        requestedById: admin.id,
+        purpose: "Alpha Dispatch",
+        description: "Approved request in Dept Alpha",
+        origin: "HQ",
+        destination: "Alpha Site",
+        passengerCount: 2,
+        requestedStart: new Date(Date.now() + 3600_000),
+        requestedEnd: new Date(Date.now() + 7200_000),
+        status: "APPROVED",
+      },
+    });
+    const reqB = await prisma.transportationRequest.create({
+      data: {
+        organizationId: org.id,
+        departmentId: deptB.id,
+        requestedById: admin.id,
+        purpose: "Beta Dispatch",
+        description: "Approved request in Dept Beta",
+        origin: "HQ",
+        destination: "Beta Site",
+        passengerCount: 2,
+        requestedStart: new Date(Date.now() + 3600_000),
+        requestedEnd: new Date(Date.now() + 7200_000),
+        status: "APPROVED",
+      },
+    });
 
-  const tripA = await prisma.trip.create({
-    data: {
-      organizationId: org.id,
-      transportationRequestId: reqA.id,
-      vehicleId: vehicle.id,
-      driverId: driver.id,
-      scheduledStart: reqA.requestedStart,
-      scheduledEnd: reqA.requestedEnd,
-      status: "IN_PROGRESS",
-    },
-  });
-  const tripB = await prisma.trip.create({
-    data: {
-      organizationId: org.id,
-      transportationRequestId: reqB.id,
-      vehicleId: vehicle.id,
-      driverId: driver.id,
-      scheduledStart: reqB.requestedStart,
-      scheduledEnd: reqB.requestedEnd,
-      status: "IN_PROGRESS",
-    },
-  });
+    const tripA = await prisma.trip.create({
+      data: {
+        organizationId: org.id,
+        transportationRequestId: reqA.id,
+        vehicleId: vehicleA.id,
+        driverId: driverA.id,
+        scheduledStart: reqA.requestedStart,
+        scheduledEnd: reqA.requestedEnd,
+        status: "IN_PROGRESS",
+      },
+    });
+    const tripB = await prisma.trip.create({
+      data: {
+        organizationId: org.id,
+        transportationRequestId: reqB.id,
+        vehicleId: vehicleB.id,
+        driverId: driverB.id,
+        scheduledStart: reqB.requestedStart,
+        scheduledEnd: reqB.requestedEnd,
+        status: "IN_PROGRESS",
+      },
+    });
 
-  const reportA = await prisma.tripInterruptionReport.create({
-    data: {
-      organizationId: org.id,
-      tripId: tripA.id,
-      reportedByDriverId: driver.id,
-      category: "VEHICLE_BREAKDOWN",
-      description: "Alpha breakdown",
-      status: "PENDING_REVIEW",
-    },
-  });
-  const reportB = await prisma.tripInterruptionReport.create({
-    data: {
-      organizationId: org.id,
-      tripId: tripB.id,
-      reportedByDriverId: driver.id,
-      category: "VEHICLE_BREAKDOWN",
-      description: "Beta breakdown",
-      status: "PENDING_REVIEW",
-    },
-  });
+    const reportA = await prisma.tripInterruptionReport.create({
+      data: {
+        organizationId: org.id,
+        tripId: tripA.id,
+        reportedByDriverId: driverA.id,
+        category: "VEHICLE_BREAKDOWN",
+        description: "Alpha breakdown",
+        status: "PENDING_REVIEW",
+      },
+    });
+    const reportB = await prisma.tripInterruptionReport.create({
+      data: {
+        organizationId: org.id,
+        tripId: tripB.id,
+        reportedByDriverId: driverB.id,
+        category: "VEHICLE_BREAKDOWN",
+        description: "Beta breakdown",
+        status: "PENDING_REVIEW",
+      },
+    });
 
-  const deptDispatcherRole = await createCustomRole(org.id, admin.id, {
-    name: "Dept A Dispatcher",
-    scopeAllowed: "DEPARTMENT_ONLY",
-    permissionCodes: [PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_DISPATCH],
-  });
+    const deptDispatcherRole = await createCustomRole(org.id, admin.id, {
+      name: "Dept A Dispatcher",
+      scopeAllowed: "DEPARTMENT_ONLY",
+      permissionCodes: [PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_DISPATCH],
+    });
 
-  const deptDispatcher = await prisma.user.create({
-    data: {
-      organizationId: org.id,
-      departmentId: deptA.id,
-      firstName: "DeptA",
-      lastName: "Dispatcher",
-      email: uniqueEmail("dept-dispatch"),
-      passwordHash: "hashed-pw",
+    const deptDispatcher = await prisma.user.create({
+      data: {
+        organizationId: org.id,
+        departmentId: deptA.id,
+        firstName: "DeptA",
+        lastName: "Dispatcher",
+        email: uniqueEmail("dept-dispatch"),
+        passwordHash: "hashed-pw",
+        role: "CUSTOM",
+        status: "ACTIVE",
+      },
+    });
+    await assignRolesToUser(org.id, admin.id, {
+      userId: deptDispatcher.id,
+      assignments: [
+        { roleId: deptDispatcherRole.id, scope: "DEPARTMENT", departmentId: deptA.id },
+      ],
+    });
+
+    const rbacCtx = await resolveAuthorizationContextForUser(deptDispatcher.id);
+    assert.ok(rbacCtx);
+
+    const scope = getAuthorizedTripDepartmentScope(rbacCtx, [
+      PERMISSIONS.TRIPS_VIEW,
+      PERMISSIONS.TRIPS_DISPATCH,
+    ]);
+    assert.deepEqual(scope, [deptA.id]);
+
+    // Scoped Prisma queries only surface Dept A resources
+    const visibleRequests = await prisma.transportationRequest.findMany({
+      where: buildTripRequestScopeFilter(org.id, scope),
+    });
+    assert.deepEqual(
+      visibleRequests.map((r) => r.id),
+      [reqA.id],
+    );
+
+    const visibleTrips = await prisma.trip.findMany({
+      where: buildTripDepartmentScopeFilter(org.id, scope, "direct"),
+    });
+    assert.deepEqual(
+      visibleTrips.map((t) => t.id),
+      [tripA.id],
+    );
+
+    // Scoped permission checks enforce Dept A vs Dept B
+    assert.equal(
+      hasScopedTripPermission(rbacCtx, PERMISSIONS.TRIPS_DISPATCH, org.id, deptA.id),
+      true,
+    );
+    assert.equal(
+      hasScopedTripPermission(rbacCtx, PERMISSIONS.TRIPS_DISPATCH, org.id, deptB.id),
+      false,
+    );
+
+    // Service-level query & decision enforcement using DB-authoritative rbacContext
+    const driverTripCtx: DriverTripAuthContext = {
+      userId: deptDispatcher.id,
+      userName: "DeptA Dispatcher",
+      userEmail: deptDispatcher.email,
       role: "CUSTOM",
-      status: "ACTIVE",
-    },
-  });
-  await assignRolesToUser(org.id, admin.id, {
-    userId: deptDispatcher.id,
-    assignments: [
-      { roleId: deptDispatcherRole.id, scope: "DEPARTMENT", departmentId: deptA.id },
-    ],
-  });
+      organizationId: org.id,
+      organizationName: org.name,
+      permissions: rbacCtx.effectivePermissions,
+      rbacContext: rbacCtx,
+    };
 
-  const rbacCtx = await resolveAuthorizationContextForUser(deptDispatcher.id);
-  assert.ok(rbacCtx);
+    const { reports } = await getManagerInterruptionReports(driverTripCtx);
+    assert.deepEqual(
+      reports.map((r) => r.id),
+      [reportA.id],
+    );
 
-  const scope = getAuthorizedTripDepartmentScope(rbacCtx, [
-    PERMISSIONS.TRIPS_VIEW,
-    PERMISSIONS.TRIPS_DISPATCH,
-  ]);
-  assert.deepEqual(scope, [deptA.id]);
-
-  // Scoped Prisma queries only surface Dept A resources
-  const visibleRequests = await prisma.transportationRequest.findMany({
-    where: buildTripRequestScopeFilter(org.id, scope),
-  });
-  assert.deepEqual(
-    visibleRequests.map((r) => r.id),
-    [reqA.id],
-  );
-
-  const visibleTrips = await prisma.trip.findMany({
-    where: buildTripDepartmentScopeFilter(org.id, scope, "direct"),
-  });
-  assert.deepEqual(
-    visibleTrips.map((t) => t.id),
-    [tripA.id],
-  );
-
-  // Scoped permission checks enforce Dept A vs Dept B
-  assert.equal(
-    hasScopedTripPermission(rbacCtx, PERMISSIONS.TRIPS_DISPATCH, org.id, deptA.id),
-    true,
-  );
-  assert.equal(
-    hasScopedTripPermission(rbacCtx, PERMISSIONS.TRIPS_DISPATCH, org.id, deptB.id),
-    false,
-  );
-
-  // Service-level query & decision enforcement using DB-authoritative rbacContext
-  const driverTripCtx: DriverTripAuthContext = {
-    userId: deptDispatcher.id,
-    userName: "DeptA Dispatcher",
-    userEmail: deptDispatcher.email,
-    role: "CUSTOM",
-    organizationId: org.id,
-    organizationName: org.name,
-    permissions: rbacCtx.effectivePermissions,
-    rbacContext: rbacCtx,
-  };
-
-  const { reports } = await getManagerInterruptionReports(driverTripCtx);
-  assert.deepEqual(
-    reports.map((r) => r.id),
-    [reportA.id],
-  );
-
-  // Attempting to decide Dept Beta interruption report is rejected with ForbiddenError
-  await assert.rejects(
-    () =>
-      decideInterruptionReport(
-        reportB.id,
-        { decision: "RESUME" },
-        driverTripCtx,
-      ),
-    (err: unknown) => err instanceof DriverTripForbiddenError,
-  );
+    // Attempting to decide Dept Beta interruption report is rejected with ForbiddenError
+    await assert.rejects(
+      () =>
+        decideInterruptionReport(
+          reportB.id,
+          { decision: "RESUME" },
+          driverTripCtx,
+        ),
+      (err: unknown) => err instanceof DriverTripForbiddenError,
+    );
+  } finally {
+    await prisma.tripInterruptionReport.deleteMany({ where: { organizationId: org.id } });
+    await prisma.tripStatusHistory.deleteMany({ where: { organizationId: org.id } });
+    await prisma.trip.deleteMany({ where: { organizationId: org.id } });
+    await prisma.transportationRequest.deleteMany({ where: { organizationId: org.id } });
+    await prisma.userRoleAssignment.deleteMany({ where: { organizationId: org.id } });
+    await prisma.driver.deleteMany({ where: { organizationId: org.id } });
+    await prisma.vehicle.deleteMany({ where: { organizationId: org.id } });
+    const customRoles = await prisma.organizationRole.findMany({
+      where: { organizationId: org.id, roleType: "CUSTOM" },
+      select: { id: true },
+    });
+    if (customRoles.length > 0) {
+      await prisma.rolePermission.deleteMany({
+        where: { roleId: { in: customRoles.map((r) => r.id) } },
+      });
+      await prisma.organizationRole.deleteMany({
+        where: { id: { in: customRoles.map((r) => r.id) } },
+      });
+    }
+    await prisma.user.deleteMany({ where: { organizationId: org.id } });
+    await prisma.department.deleteMany({ where: { organizationId: org.id } });
+    await prisma.organization.update({
+      where: { id: org.id },
+      data: { status: "INACTIVE", deletedAt: new Date() },
+    });
+  }
 });
 
 test("F2. Read-only TRIPS_VIEW custom role and revoked legacy TRANSPORT_MANAGER cannot dispatch or review trips", async () => {

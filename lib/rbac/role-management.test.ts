@@ -74,10 +74,18 @@ test("integration: Organization Administrator can list organization roles", asyn
   assert.ok(builtInSlugs.includes("department-user"));
   assert.ok(builtInSlugs.includes("driver"));
 
-  // Check each role has valid permission counts
+  // Check each role has valid permission counts and org-admin preserves reports-only GPS boundary
   const orgAdmin = roles.find((r) => r.slug === "org-admin");
   assert.ok(orgAdmin);
-  assert.equal(orgAdmin.permissionCount, 32);
+  assert.equal(orgAdmin.permissionCount, 33);
+
+  const orgAdminDetail = await getOrganizationRoleDetails(org.id, orgAdmin.id);
+  assert.ok(orgAdminDetail);
+  const orgAdminPermCodes = new Set(orgAdminDetail.permissions.map((p) => p.code));
+  assert.equal(orgAdminPermCodes.has(PERMISSIONS.GPS_REPORTS_VIEW), true);
+  assert.equal(orgAdminPermCodes.has(PERMISSIONS.GPS_VIEW), false);
+  assert.equal(orgAdminPermCodes.has(PERMISSIONS.GPS_MANAGE), false);
+  assert.equal(orgAdminPermCodes.has(PERMISSIONS.GPS_OVERRIDE), false);
 });
 
 test("integration: Organization A cannot see Organization B roles (strict tenant isolation)", async () => {
