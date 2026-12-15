@@ -2,16 +2,19 @@ import "server-only";
 
 import type { AlertSeverity, Prisma } from "@prisma/client";
 import {
+  hasOperationalGpsAuthority,
   hasTransportDispatchAuthority,
   PERMISSIONS,
   resolveAuthorizationContextForUser,
 } from "@/lib/rbac";
 import { getEligibleApproverIdsForStage } from "./eligibility";
 
-interface CreateIdempotentAlertInput {
+export interface CreateIdempotentAlertInput {
   tx: Prisma.TransactionClient;
   organizationId: string;
-  recipientUserId: string;
+  recipientUserId?: string | null;
+  vehicleId?: string | null;
+  geofenceId?: string | null;
   alertType: string;
   severity?: AlertSeverity;
   title: string;
@@ -23,11 +26,13 @@ interface CreateIdempotentAlertInput {
   occurredAt?: Date;
 }
 
-async function createIdempotentAlert(input: CreateIdempotentAlertInput) {
+export async function createIdempotentAlert(input: CreateIdempotentAlertInput) {
   const {
     tx,
     organizationId,
-    recipientUserId,
+    recipientUserId = null,
+    vehicleId = null,
+    geofenceId = null,
     alertType,
     severity = "INFO",
     title,
@@ -44,6 +49,8 @@ async function createIdempotentAlert(input: CreateIdempotentAlertInput) {
       {
         organizationId,
         recipientUserId,
+        vehicleId,
+        geofenceId,
         alertType,
         severity,
         title: title.slice(0, 200),
@@ -58,6 +65,54 @@ async function createIdempotentAlert(input: CreateIdempotentAlertInput) {
     ],
     skipDuplicates: true,
   });
+}
+
+export async function getEligibleGpsAlertRecipientUserIds(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+): Promise<string[]> {
+  const candidates = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+        OR: [
+          { roleType: "CUSTOM" },
+          { slug: { in: ["transport-manager", "vice-transport-manager"] } },
+        ],
+        rolePermissions: {
+          some: {
+            permission: {
+              code: PERMISSIONS.GPS_VIEW,
+              isPlatformOnly: false,
+            },
+          },
+        },
+      },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: {
+      userId: true,
+    },
+  });
+
+  const uniqueIds = Array.from(new Set(candidates.map((c) => c.userId)));
+  const recipientIds: string[] = [];
+
+  for (const userId of uniqueIds) {
+    const ctx = await resolveAuthorizationContextForUser(userId, tx);
+    if (ctx && ctx.organizationId === organizationId && hasOperationalGpsAuthority(ctx, PERMISSIONS.GPS_VIEW)) {
+      recipientIds.push(userId);
+    }
+  }
+
+  return recipientIds;
 }
 
 async function getPreviousParticipatingApprovers(

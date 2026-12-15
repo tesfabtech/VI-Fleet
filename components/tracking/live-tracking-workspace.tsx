@@ -18,16 +18,34 @@ import {
   hasValidCoordinates,
   resolveInitialSelectedVehicleId,
 } from "@/lib/gps/live-map-helpers";
-import LiveFleetMap from "./live-fleet-map";
+import type {
+  GeoJsonPolygonGeometry,
+  GeoJsonPosition,
+} from "@/lib/geofences/geometry";
+import type {
+  GeofenceDTO,
+  GeofencePurposeValue,
+  GeofenceVehicleSelectorItem,
+  PaginatedGeofenceEventsResult,
+} from "@/lib/geofences/types";
+import LiveFleetMap, { type GeofenceDrawingState } from "./live-fleet-map";
 import DeviceManagementPanel, {
   type TrackingAuditItem,
 } from "./device-management-panel";
+import GeofenceEditorPanel from "./geofence-editor-panel";
+import GeofenceEventsPanel from "./geofence-events-panel";
+import GeofenceListPanel from "./geofence-list-panel";
 
 interface LiveTrackingWorkspaceProps {
   organizationName: string;
   initialVehicles: LiveVehicleDTO[];
   initialSelectedVehicleId?: string | null;
   initialAudits: TrackingAuditItem[];
+  initialGeofences: GeofenceDTO[];
+  initialGeofenceVehicles: GeofenceVehicleSelectorItem[];
+  initialGeofenceEvents: PaginatedGeofenceEventsResult;
+  initialTab?: "fleet" | "geofences" | "events";
+  initialSelectedGeofenceId?: string | null;
   canManage: boolean;
   canOverride: boolean;
 }
@@ -74,6 +92,11 @@ export default function LiveTrackingWorkspace({
   initialVehicles,
   initialSelectedVehicleId,
   initialAudits,
+  initialGeofences,
+  initialGeofenceVehicles,
+  initialGeofenceEvents,
+  initialTab = "fleet",
+  initialSelectedGeofenceId = null,
   canManage,
   canOverride,
 }: LiveTrackingWorkspaceProps) {
@@ -91,6 +114,31 @@ export default function LiveTrackingWorkspace({
     "details" | "list"
   >("details");
   const [mobilePanelExpanded, setMobilePanelExpanded] = useState(true);
+
+  // Geofence workspace state
+  const [workspaceTab, setWorkspaceTab] = useState<"fleet" | "geofences" | "events">(
+    initialTab,
+  );
+  const [geofences, setGeofences] = useState<GeofenceDTO[]>(initialGeofences);
+  const [geofenceVehicles, setGeofenceVehicles] = useState<
+    GeofenceVehicleSelectorItem[]
+  >(initialGeofenceVehicles);
+  const [showGeofences, setShowGeofences] = useState(true);
+  const [selectedGeofenceId, setSelectedGeofenceId] = useState<string | null>(
+    initialSelectedGeofenceId,
+  );
+  const [focusGeofenceSequence, setFocusGeofenceSequence] = useState(() =>
+    initialSelectedGeofenceId ? 1 : 0,
+  );
+  const [eventsRefreshTrigger, setEventsRefreshTrigger] = useState(0);
+
+  const [drawSession, setDrawSession] = useState<{
+    mode: "create" | "edit";
+    targetGeofence: GeofenceDTO | null;
+    vertices: GeoJsonPosition[];
+    previewGeometry: GeoJsonPolygonGeometry | null;
+    purpose: GeofencePurposeValue;
+  } | null>(null);
 
   const fullscreenContainerRef = useRef<HTMLDivElement | null>(null);
   const hadBrowserFullscreenRef = useRef(false);
@@ -110,6 +158,25 @@ export default function LiveTrackingWorkspace({
     sourceType: "ALL",
   });
 
+  const refreshGeofences = useCallback(async () => {
+    try {
+      const res = await fetch(
+        "/api/v1/transport/geofences?includeVehicles=1",
+        { cache: "no-store" },
+      );
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.data?.geofences)) {
+        setGeofences(json.data.geofences);
+        if (Array.isArray(json.data.vehicles)) {
+          setGeofenceVehicles(json.data.vehicles);
+        }
+        setEventsRefreshTrigger((n) => n + 1);
+      }
+    } catch {
+      // Transient fetch errors tolerated
+    }
+  }, []);
+
   const refreshSnapshot = useCallback(async () => {
     try {
       const res = await fetch("/api/v1/transport/tracking/vehicles", {
@@ -123,7 +190,8 @@ export default function LiveTrackingWorkspace({
     } catch {
       // Transient fetch errors are tolerated; next interval retries
     }
-  }, []);
+    void refreshGeofences();
+  }, [refreshGeofences]);
 
   // SSE live subscription with automatic polling fallback (continues seamlessly in full screen)
   useEffect(() => {
@@ -168,6 +236,9 @@ export default function LiveTrackingWorkspace({
           };
           if (Array.isArray(parsed.vehicles)) {
             setVehicles((prev) => mergeVehicleDelta(prev, parsed.vehicles!));
+            if (parsed.vehicles.length > 0) {
+              void refreshGeofences();
+            }
           }
           setLastSyncAt(parsed.generatedAt ?? new Date().toISOString());
           setStreamStatus("live");
@@ -195,7 +266,7 @@ export default function LiveTrackingWorkspace({
       es?.close();
       if (pollInterval) clearInterval(pollInterval);
     };
-  }, [refreshSnapshot]);
+  }, [refreshSnapshot, refreshGeofences]);
 
   // Ensure browser fullscreen is exited cleanly if the user navigates away while full screen is active
   useEffect(() => {
@@ -539,6 +610,38 @@ export default function LiveTrackingWorkspace({
         </select>
         <button
           type="button"
+          onClick={() => setShowGeofences((v) => !v)}
+          className={`rounded-lg border px-3 py-1.5 font-semibold ${
+            showGeofences
+              ? "border-sky-300 bg-sky-50 text-sky-800"
+              : "border-slate-300 bg-white text-slate-600"
+          }`}
+        >
+          {showGeofences
+            ? `Geofences On (${geofences.filter((g) => g.status === "ACTIVE").length})`
+            : "Geofences Hidden"}
+        </button>
+        {canManage ? (
+          <button
+            type="button"
+            onClick={() => {
+              setShowGeofences(true);
+              setWorkspaceTab("geofences");
+              setDrawSession({
+                mode: "create",
+                targetGeofence: null,
+                vertices: [],
+                previewGeometry: null,
+                purpose: "OPERATIONAL",
+              });
+            }}
+            className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800"
+          >
+            + Draw Geofence
+          </button>
+        ) : null}
+        <button
+          type="button"
           onClick={() => setListCollapsed((v) => !v)}
           className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
         >
@@ -601,7 +704,13 @@ export default function LiveTrackingWorkspace({
           className={
             isFullscreen
               ? "relative flex min-h-0 flex-1 flex-col lg:flex-row"
-              : `grid gap-4 ${listCollapsed ? "grid-cols-1" : "lg:grid-cols-12"}`
+              : `grid gap-4 ${
+                  drawSession
+                    ? "lg:grid-cols-12"
+                    : listCollapsed
+                      ? "grid-cols-1"
+                      : "lg:grid-cols-12"
+                }`
           }
         >
           {/* Child 0: Persistent LiveFleetMap container (never unmounted) */}
@@ -609,9 +718,11 @@ export default function LiveTrackingWorkspace({
             className={
               isFullscreen
                 ? "relative min-h-[260px] flex-1 lg:order-1"
-                : listCollapsed
-                  ? "col-span-1"
-                  : "lg:order-2 lg:col-span-8"
+                : drawSession
+                  ? "lg:order-1 lg:col-span-7"
+                  : listCollapsed
+                    ? "col-span-1"
+                    : "lg:order-2 lg:col-span-8"
             }
           >
             <div className={isFullscreen ? "h-full w-full" : "h-[580px] w-full"}>
@@ -622,11 +733,39 @@ export default function LiveTrackingWorkspace({
                 focusSequence={focusSequence}
                 isFullscreen={isFullscreen}
                 onToggleFullscreen={toggleFullscreen}
+                geofences={geofences}
+                showGeofences={showGeofences}
+                selectedGeofenceId={selectedGeofenceId}
+                onSelectGeofence={(gId) => {
+                  setSelectedGeofenceId(gId);
+                  setWorkspaceTab("geofences");
+                }}
+                focusGeofenceSequence={focusGeofenceSequence}
+                drawingState={
+                  drawSession && !isFullscreen
+                    ? ({
+                        active: true,
+                        vertices: drawSession.vertices,
+                        previewGeometry: drawSession.previewGeometry,
+                        purpose: drawSession.purpose,
+                        onChangeVertices: (nextVertices) =>
+                          setDrawSession((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  vertices: nextVertices,
+                                  previewGeometry: null,
+                                }
+                              : null,
+                          ),
+                      } satisfies GeofenceDrawingState)
+                    : null
+                }
               />
             </div>
           </div>
 
-          {/* Child 1: Full-screen Vehicle Info / Fleet Drawer OR normal collapsible Fleet List */}
+          {/* Child 1: Full-screen Vehicle Info / Fleet Drawer OR Geofence Draw Editor OR normal Fleet List */}
           {isFullscreen ? (
             <aside
               aria-label="Full-screen vehicle information panel"
@@ -884,6 +1023,37 @@ export default function LiveTrackingWorkspace({
                 )}
               </div>
             </aside>
+          ) : drawSession ? (
+            <div className="h-[580px] lg:order-2 lg:col-span-5">
+              <GeofenceEditorPanel
+                key={drawSession.targetGeofence?.id ?? "new-geofence"}
+                mode={drawSession.mode}
+                initialGeofence={drawSession.targetGeofence}
+                vehicles={geofenceVehicles}
+                drawVertices={drawSession.vertices}
+                previewGeometry={drawSession.previewGeometry}
+                drawPurpose={drawSession.purpose}
+                onChangeDrawPurpose={(purpose) =>
+                  setDrawSession((prev) =>
+                    prev ? { ...prev, purpose } : null,
+                  )
+                }
+                onChangeDrawGeometry={(vertices, previewGeometry) =>
+                  setDrawSession((prev) =>
+                    prev ? { ...prev, vertices, previewGeometry } : null,
+                  )
+                }
+                onCancel={() => setDrawSession(null)}
+                onSaved={(saved) => {
+                  setDrawSession(null);
+                  setShowGeofences(true);
+                  setSelectedGeofenceId(saved.id);
+                  setFocusGeofenceSequence((n) => n + 1);
+                  setWorkspaceTab("geofences");
+                  void refreshGeofences();
+                }}
+              />
+            </div>
           ) : !listCollapsed ? (
             <div className="flex max-h-[580px] flex-col rounded-xl border border-slate-200 bg-white lg:order-1 lg:col-span-4">
               <div className="border-b border-slate-200 px-3 py-2.5 text-xs font-semibold text-slate-700">
@@ -951,8 +1121,48 @@ export default function LiveTrackingWorkspace({
         </section>
       </div>
 
+      {/* Workspace Bottom Section Switcher */}
+      <nav
+        aria-label="Tracking management sections"
+        className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 text-xs font-semibold"
+      >
+        <button
+          type="button"
+          onClick={() => setWorkspaceTab("fleet")}
+          className={`rounded-lg px-3 py-1.5 transition ${
+            workspaceTab === "fleet"
+              ? "bg-slate-900 text-white"
+              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Vehicle Telemetry & Devices
+        </button>
+        <button
+          type="button"
+          onClick={() => setWorkspaceTab("geofences")}
+          className={`rounded-lg px-3 py-1.5 transition ${
+            workspaceTab === "geofences"
+              ? "bg-slate-900 text-white"
+              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Geofences ({geofences.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setWorkspaceTab("events")}
+          className={`rounded-lg px-3 py-1.5 transition ${
+            workspaceTab === "events"
+              ? "bg-slate-900 text-white"
+              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          }`}
+        >
+          Geofence Events & Violations
+        </button>
+      </nav>
+
       {/* Selected Vehicle Telemetry & Source Failover Panel (embedded normal view) */}
-      {selectedVehicle ? (
+      {workspaceTab === "fleet" && selectedVehicle ? (
         <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5">
           <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
             <div>
@@ -1051,6 +1261,72 @@ export default function LiveTrackingWorkspace({
             onRefresh={refreshSnapshot}
           />
         </section>
+      ) : null}
+
+      {workspaceTab === "geofences" ? (
+        <GeofenceListPanel
+          geofences={geofences}
+          selectedGeofenceId={selectedGeofenceId}
+          canManage={canManage}
+          onSelectGeofence={(gId) => setSelectedGeofenceId(gId)}
+          onFocusGeofence={(gId) => {
+            setShowGeofences(true);
+            setSelectedGeofenceId(gId);
+            setFocusGeofenceSequence((n) => n + 1);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onStartCreate={() => {
+            setShowGeofences(true);
+            setDrawSession({
+              mode: "create",
+              targetGeofence: null,
+              vertices: [],
+              previewGeometry: null,
+              purpose: "OPERATIONAL",
+            });
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onStartEdit={(gf) => {
+            setShowGeofences(true);
+            setSelectedGeofenceId(gf.id);
+            setFocusGeofenceSequence((n) => n + 1);
+            const outer = gf.geometry.coordinates[0] ?? [];
+            const vertices =
+              outer.length >= 2 ? outer.slice(0, -1) : outer;
+            setDrawSession({
+              mode: "edit",
+              targetGeofence: gf,
+              vertices,
+              previewGeometry:
+                gf.geometry.coordinates.length > 1 ? gf.geometry : null,
+              purpose: gf.purpose,
+            });
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onRefreshGeofences={refreshGeofences}
+        />
+      ) : null}
+
+      {workspaceTab === "events" ? (
+        <GeofenceEventsPanel
+          initialData={initialGeofenceEvents}
+          geofences={geofences}
+          vehicles={geofenceVehicles}
+          initialGeofenceId={initialSelectedGeofenceId ?? "ALL"}
+          initialVehicleId={initialSelectedVehicleId ?? "ALL"}
+          refreshTrigger={eventsRefreshTrigger}
+          onFocusVehicle={(vId) => {
+            setSelectedVehicleId(vId);
+            setFocusSequence((n) => n + 1);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+          onFocusGeofence={(gId) => {
+            setShowGeofences(true);
+            setSelectedGeofenceId(gId);
+            setFocusGeofenceSequence((n) => n + 1);
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
       ) : null}
     </main>
   );

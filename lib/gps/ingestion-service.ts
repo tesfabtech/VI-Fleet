@@ -2,6 +2,10 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import {
+  evaluateGeofencesForAcceptedFixes,
+  type GeofenceFixInput,
+} from "@/lib/geofences/evaluation-service";
 import { lockVehicleRows } from "@/lib/trips/scheduling-service";
 import {
   evaluateSourceAuthorityInTx,
@@ -138,6 +142,7 @@ export async function processNormalizedGpsBatch(
   let outOfOrder = 0;
   let rejected = outcomes.filter((o) => o?.status === "rejected").length;
   let stateMutated = false;
+  const geofenceCandidateFixes: GeofenceFixInput[] = [];
 
   if (validItems.length > 0) {
     await prisma.$transaction(async (tx) => {
@@ -354,6 +359,21 @@ export async function processNormalizedGpsBatch(
           ping.accuracyM > GPS_CONFIG.MAX_CREDIBLE_ACCURACY_METERS &&
           trackingState.latitude !== null;
 
+        const hasCredibleAccuracyForGeofence =
+          ping.accuracyM === null ||
+          ping.accuracyM === undefined ||
+          ping.accuracyM <= GPS_CONFIG.MAX_CREDIBLE_ACCURACY_METERS;
+
+        if (authority.authorizedToControlOfficialState && hasCredibleAccuracyForGeofence) {
+          geofenceCandidateFixes.push({
+            gpsLocationId: BigInt(locationId),
+            latitude: ping.latitude,
+            longitude: ping.longitude,
+            accuracyM: ping.accuracyM ?? null,
+            recordedAt: ping.recordedAt,
+          });
+        }
+
         if (
           authority.authorizedToControlOfficialState &&
           isNewerOrEqualOfficial &&
@@ -418,6 +438,19 @@ export async function processNormalizedGpsBatch(
         };
       }
     });
+  }
+
+  if (geofenceCandidateFixes.length > 0) {
+    try {
+      await evaluateGeofencesForAcceptedFixes(
+        context.organizationId,
+        context.vehicleId,
+        geofenceCandidateFixes,
+      );
+    } catch (err) {
+      // Never roll back persisted GPSLocation or VehicleTrackingState on geofence failure
+      console.error("Geofence evaluation error (GPS fix preserved):", err);
+    }
   }
 
   if (stateMutated) {

@@ -189,6 +189,27 @@ enum GeofenceEventType {
   EXIT
 }
 
+enum GeofencePurpose {
+  OPERATIONAL
+  RESTRICTED
+}
+
+enum GeofenceRestrictionRule {
+  NO_ENTRY
+  NO_EXIT
+}
+
+enum GeofenceVehicleScope {
+  ALL_ORGANIZATION_VEHICLES
+  SELECTED_VEHICLES
+}
+
+enum GeofencePositionStatus {
+  UNKNOWN
+  INSIDE
+  OUTSIDE
+}
+
 enum MaintenanceType {
   PREVENTIVE
   CORRECTIVE
@@ -437,6 +458,8 @@ model Organization {
   tripTrackingSummaries       TripTrackingSummary[]
   gpsDeviceAuditEvents        GPSDeviceAuditEvent[]
   geofences                   Geofence[]
+  geofenceVehicleAssignments  GeofenceVehicleAssignment[]
+  geofenceVehicleStates       GeofenceVehicleState[]
   geofenceEvents              GeofenceEvent[]
   maintenanceRecords          MaintenanceRecord[]
   maintenanceSchedules        MaintenanceSchedule[]
@@ -884,6 +907,8 @@ model Vehicle {
   smartphoneTrackingSessions SmartphoneTrackingSession[]
   trackingState              VehicleTrackingState?
   gpsDeviceAuditEvents       GPSDeviceAuditEvent[]
+  geofenceAssignments        GeofenceVehicleAssignment[]
+  geofenceStates             GeofenceVehicleState[]
   geofenceEvents             GeofenceEvent[]
   maintenanceRecords         MaintenanceRecord[]
   maintenanceSchedules       MaintenanceSchedule[]
@@ -1364,6 +1389,15 @@ model Geofence {
 
   status GeofenceStatus @default(ACTIVE)
 
+  purpose         GeofencePurpose          @default(OPERATIONAL)
+  restrictionRule GeofenceRestrictionRule? @map("restriction_rule")
+  vehicleScope    GeofenceVehicleScope     @default(ALL_ORGANIZATION_VEHICLES) @map("vehicle_scope")
+
+  alertOnEntry           Boolean       @default(true) @map("alert_on_entry")
+  alertOnExit            Boolean       @default(true) @map("alert_on_exit")
+  violationAlertEnabled  Boolean       @default(true) @map("violation_alert_enabled")
+  violationAlertSeverity AlertSeverity @default(CRITICAL) @map("violation_alert_severity")
+
   createdById String? @map("created_by_id") @db.Uuid
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1374,12 +1408,66 @@ model Geofence {
 
   createdBy User? @relation("GeofenceCreatedBy", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
 
-  events GeofenceEvent[]
-  alerts Alert[]
+  vehicleAssignments GeofenceVehicleAssignment[]
+  vehicleStates      GeofenceVehicleState[]
+  events             GeofenceEvent[]
+  alerts             Alert[]
 
   @@unique([organizationId, id])
   @@index([organizationId, status])
+  @@index([organizationId, deletedAt, status])
   @@map("geofences")
+}
+
+// ============================================================
+// GEOFENCE VEHICLE ASSIGNMENT
+// ============================================================
+
+model GeofenceVehicleAssignment {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String @map("organization_id") @db.Uuid
+  geofenceId     String @map("geofence_id") @db.Uuid
+  vehicleId      String @map("vehicle_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  geofence     Geofence     @relation(fields: [organizationId, geofenceId], references: [organizationId, id], onDelete: Restrict)
+  vehicle      Vehicle      @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, geofenceId, vehicleId])
+  @@index([organizationId, vehicleId])
+  @@map("geofence_vehicle_assignments")
+}
+
+// ============================================================
+// GEOFENCE VEHICLE STATE
+// ============================================================
+
+model GeofenceVehicleState {
+  id String @id @default(uuid()) @db.Uuid
+
+  organizationId String @map("organization_id") @db.Uuid
+  geofenceId     String @map("geofence_id") @db.Uuid
+  vehicleId      String @map("vehicle_id") @db.Uuid
+
+  positionStatus   GeofencePositionStatus @default(UNKNOWN) @map("position_status")
+  lastEvaluatedAt  DateTime?              @map("last_evaluated_at") @db.Timestamptz(6)
+  lastEvaluatedLat Decimal?               @map("last_evaluated_lat") @db.Decimal(10, 7)
+  lastEvaluatedLng Decimal?               @map("last_evaluated_lng") @db.Decimal(10, 7)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  geofence     Geofence     @relation(fields: [organizationId, geofenceId], references: [organizationId, id], onDelete: Restrict)
+  vehicle      Vehicle      @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, geofenceId, vehicleId])
+  @@index([organizationId, vehicleId])
+  @@index([organizationId, geofenceId, positionStatus])
+  @@map("geofence_vehicle_states")
 }
 
 // ============================================================
@@ -1395,7 +1483,10 @@ model GeofenceEvent {
   vehicleId     String  @map("vehicle_id") @db.Uuid
   gpsLocationId BigInt? @map("gps_location_id")
 
-  eventType GeofenceEventType @map("event_type")
+  eventType             GeofenceEventType        @map("event_type")
+  violationType         GeofenceRestrictionRule? @map("violation_type")
+  isInferredPassThrough Boolean                  @default(false) @map("is_inferred_pass_through")
+  idempotencyKey        String?                  @map("idempotency_key") @db.VarChar(255)
 
   occurredAt DateTime @map("occurred_at") @db.Timestamptz(6)
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1408,6 +1499,7 @@ model GeofenceEvent {
 
   gpsLocation GPSLocation? @relation(fields: [gpsLocationId], references: [id], onDelete: SetNull)
 
+  @@unique([organizationId, idempotencyKey])
   @@index([organizationId, vehicleId, occurredAt(sort: Desc)])
   @@index([organizationId, geofenceId, occurredAt(sort: Desc)])
   @@index([organizationId, occurredAt(sort: Desc)])
