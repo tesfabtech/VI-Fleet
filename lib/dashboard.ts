@@ -41,10 +41,13 @@ export function isCustomRoleDashboardUser(
  * 1. Platform Administrator -> /admin
  * 2. Custom-role or mixed built-in/custom organization user -> /workspace
  * 3. Organization Administration (built-in org-admin / vice-org-admin) -> /organization
- * 4. Transport Operations (built-in transport-manager / vice-transport-manager) -> /transport
- * 5. Department User permissions -> /department
- * 6. Driver Execution permission -> /driver
- * 7. Fallback to legacy User.role mapping if no matching assignments.
+ * 4. Transport Operations (explicit built-in transport-manager / vice-transport-manager) -> /transport
+ * 5. Explicit Driver identity (built-in driver assignment or legacy DRIVER role) -> /driver
+ * 6. Transport Operations permissions (non-Driver users) -> /transport
+ * 7. Department User permissions -> /department
+ * 8. Driver Execution permission fallback (non-Driver users without transport/department access) -> /driver
+ * 9. Organization Overview fallback -> /organization
+ * 10. Fallback to legacy User.role mapping if no matching assignments.
  */
 export function resolveUserDashboardPath(
   context: AuthorizationContext | null,
@@ -76,6 +79,21 @@ export function resolveUserDashboardPath(
       a.roleSlug === BUILT_IN_ROLES.VICE_ORG_ADMIN,
   );
 
+  const hasTransportManagerAssignment = context.assignments.some(
+    (a) =>
+      a.roleSlug === BUILT_IN_ROLES.TRANSPORT_MANAGER ||
+      a.roleSlug === BUILT_IN_ROLES.VICE_TRANSPORT_MANAGER,
+  );
+
+  const hasDriverAssignment = context.assignments.some(
+    (a) =>
+      a.roleSlug === BUILT_IN_ROLES.DRIVER &&
+      (a.roleType === undefined || a.roleType === "BUILT_IN"),
+  );
+
+  const hasExplicitDriverIdentity =
+    hasDriverAssignment || context.legacyRole === "DRIVER";
+
   const hasTransportPerm =
     context.hasPermission(PERMISSIONS.TRIPS_DISPATCH) ||
     context.hasPermission(PERMISSIONS.TRIPS_VIEW) ||
@@ -84,7 +102,7 @@ export function resolveUserDashboardPath(
     context.hasPermission(PERMISSIONS.MAINTENANCE_VIEW) ||
     context.hasPermission(PERMISSIONS.FUEL_MANAGE);
 
-  // 2. Organization Administration
+  // 3. Organization Administration
   if (
     hasOrgAdminPerm ||
     hasOrgAdminAssignment ||
@@ -95,16 +113,26 @@ export function resolveUserDashboardPath(
     return "/organization";
   }
 
-  // 3. Transport Operations
+  // 4. Transport Operations (explicit Transport Manager / Vice Transport Manager)
   if (
-    hasTransportPerm ||
+    hasTransportManagerAssignment ||
     context.legacyRole === "TRANSPORT_MANAGER" ||
     context.legacyRole === "VICE_TRANSPORT_MANAGER"
   ) {
     return "/transport";
   }
 
-  // 4. Department Requests
+  // 5. Explicit Driver identity (takes precedence over transport-view permissions)
+  if (hasExplicitDriverIdentity) {
+    return "/driver";
+  }
+
+  // 6. Transport Operations permissions (for non-Driver users)
+  if (hasTransportPerm) {
+    return "/transport";
+  }
+
+  // 7. Department Requests
   if (
     context.hasPermission(PERMISSIONS.REQUESTS_CREATE) ||
     context.hasPermission(PERMISSIONS.REQUESTS_VIEW) ||
@@ -114,20 +142,17 @@ export function resolveUserDashboardPath(
     return "/department";
   }
 
-  // 5. Driver Execution
-  if (
-    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE) ||
-    context.legacyRole === "DRIVER"
-  ) {
+  // 8. Driver Execution permission fallback
+  if (context.hasPermission(PERMISSIONS.TRIPS_EXECUTE)) {
     return "/driver";
   }
 
-  // 6. Organization Overview fallback
+  // 9. Organization Overview fallback
   if (context.hasPermission(PERMISSIONS.ORG_VIEW)) {
     return "/organization";
   }
 
-  // 7. Fallback based on legacy role
+  // 10. Fallback based on legacy role
   return getDashboardPath(context.legacyRole);
 }
 
