@@ -86,6 +86,7 @@ export default async function DepartmentDetailsPage({
   }
 
   const organizationId = authContext.organizationId;
+  const canManageUsers = authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE);
   const queryParams = await searchParams;
 
   const department = await prisma.department.findFirst({
@@ -406,12 +407,14 @@ export default async function DepartmentDetailsPage({
             </p>
           </div>
 
-          <Link
-            href="/organization/department-users"
-            className="text-xs font-semibold text-blue-600 hover:underline"
-          >
-            View all organization applications →
-          </Link>
+          {canManageUsers && (
+            <Link
+              href="/organization/department-users"
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              View all organization applications →
+            </Link>
+          )}
         </div>
 
         {department.departmentUserApplications.length === 0 ? (
@@ -493,12 +496,14 @@ export default async function DepartmentDetailsPage({
             </p>
           </div>
 
-          <Link
-            href={`/organization/department-users?departmentId=${department.id}`}
-            className="text-xs font-semibold text-blue-600 hover:underline"
-          >
-            Manage in Department Users directory →
-          </Link>
+          {canManageUsers && (
+            <Link
+              href={`/organization/department-users?departmentId=${department.id}`}
+              className="text-xs font-semibold text-blue-600 hover:underline"
+            >
+              Manage in Department Users directory →
+            </Link>
+          )}
         </div>
 
         {department.users.length === 0 ? (

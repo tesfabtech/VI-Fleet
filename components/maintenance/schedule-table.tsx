@@ -44,22 +44,28 @@ function displayStatus(schedule: ScheduleRow): "UPCOMING" | "OVERDUE" | Maintena
 
 export default function MaintenanceScheduleTable({
   schedules,
+  canCreate = false,
 }: {
   schedules: ScheduleRow[];
+  canCreate?: boolean;
 }) {
   if (!schedules.length) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white px-6 py-14 text-center">
         <h2 className="font-semibold text-slate-900">No schedules found</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Try changing the filters or create a service schedule.
+          {canCreate
+            ? "Try changing the filters or create a service schedule."
+            : "Try changing the filters to view service schedules."}
         </p>
-        <Link
-          href="/transport/maintenance/schedules/new"
-          className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-        >
-          Create service schedule
-        </Link>
+        {canCreate && (
+          <Link
+            href="/transport/maintenance/schedules/new"
+            className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Create service schedule
+          </Link>
+        )}
       </div>
     );
   }

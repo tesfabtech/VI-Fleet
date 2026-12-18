@@ -8,6 +8,7 @@ import { getMaintenancePageState } from "@/lib/maintenance/access";
 import {
   getMaintenanceSchedulesPage,
 } from "@/lib/maintenance/queries";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const typeValues = ["PREVENTIVE", "CORRECTIVE", "INSPECTION", "OTHER"] as const;
@@ -65,6 +66,10 @@ export default async function MaintenanceSchedulesPage({
     page,
     filters,
   );
+  const authContext = isSystemAdministrator ? null : await getAuthorizationContext();
+  const canCreate =
+    isSystemAdministrator ||
+    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_CREATE));
   const values = {
     search: filters.search ?? "",
     type: filters.type ?? "",
@@ -98,12 +103,14 @@ export default async function MaintenanceSchedulesPage({
           >
             Dashboard
           </Link>
-          <Link
-            href="/transport/maintenance/schedules/new"
-            className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-          >
-            Add schedule
-          </Link>
+          {canCreate && (
+            <Link
+              href="/transport/maintenance/schedules/new"
+              className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+            >
+              Add schedule
+            </Link>
+          )}
         </div>
       </header>
       {success === "created" && (
@@ -121,7 +128,7 @@ export default async function MaintenanceSchedulesPage({
         vehicles={result.vehicles}
         values={values}
       />
-      <MaintenanceScheduleTable schedules={result.schedules} />
+      <MaintenanceScheduleTable schedules={result.schedules} canCreate={canCreate} />
       <MaintenancePagination
         action="/transport/maintenance/schedules"
         page={result.page}

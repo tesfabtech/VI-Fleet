@@ -856,10 +856,14 @@ export function TripLifecycleControls({
   tripId,
   currentStatus,
   defaultOdometer,
+  canComplete = true,
+  canCancel = true,
 }: {
   tripId: string;
   currentStatus: "SCHEDULED" | "IN_PROGRESS" | "COMPLETED" | "CANCELLED";
   defaultOdometer?: number | null;
+  canComplete?: boolean;
+  canCancel?: boolean;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -880,7 +884,11 @@ export function TripLifecycleControls({
 
   // Hide Start Trip on the Transport Manager dashboard (/transport/**); only show Start Trip to the Driver (/driver)
   const showStartOrCompleteCard =
-    !(isTransportManagerView && currentStatus === "SCHEDULED");
+    canComplete && !(isTransportManagerView && currentStatus === "SCHEDULED");
+
+  if (!showStartOrCompleteCard && !canCancel) {
+    return null;
+  }
 
   return (
     <div className="space-y-4">
@@ -904,7 +912,7 @@ export function TripLifecycleControls({
 
       <div
         className={`grid gap-4 ${
-          showStartOrCompleteCard ? "md:grid-cols-2" : "md:grid-cols-1"
+          showStartOrCompleteCard && canCancel ? "md:grid-cols-2" : "md:grid-cols-1"
         }`}
       >
         {showStartOrCompleteCard && (
@@ -980,6 +988,7 @@ export function TripLifecycleControls({
           </form>
         )}
 
+        {canCancel && (
         <form
           action={formAction}
           className="rounded-2xl border border-rose-200 bg-rose-50/40 p-5 space-y-3"
@@ -1027,6 +1036,7 @@ export function TripLifecycleControls({
                 : "Cancel Scheduled Trip"}
           </button>
         </form>
+        )}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import MaintenanceDeleteButton from "@/components/maintenance/maintenance-delete
 import MaintenanceStatusBadge from "@/components/maintenance/maintenance-status";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -77,6 +78,14 @@ export default async function MaintenanceRecordDetailsPage({
   });
   if (!record) notFound();
 
+  const authContext = isSystemAdministrator ? null : await getAuthorizationContext();
+  const canUpdate =
+    isSystemAdministrator ||
+    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_UPDATE));
+  const canDelete =
+    isSystemAdministrator ||
+    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_DELETE));
+
   const success = typeof query.success === "string" ? query.success : "";
   const details = [
     ["Vehicle", [record.vehicle.registrationNumber, record.vehicle.year, record.vehicle.make, record.vehicle.model].filter(Boolean).join(" ")],
@@ -110,18 +119,24 @@ export default async function MaintenanceRecordDetailsPage({
             <MaintenanceStatusBadge status={record.status} />
           </div>
         </div>
-        <div className="flex gap-2">
-          <Link
-            href={`/transport/maintenance/records/${record.id}/edit`}
-            className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-          >
-            Edit
-          </Link>
-          <form action={deleteMaintenanceRecord}>
-            <input type="hidden" name="id" value={record.id} />
-            <MaintenanceDeleteButton label="Delete" />
-          </form>
-        </div>
+        {(canUpdate || canDelete) && (
+          <div className="flex gap-2">
+            {canUpdate && (
+              <Link
+                href={`/transport/maintenance/records/${record.id}/edit`}
+                className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                Edit
+              </Link>
+            )}
+            {canDelete && (
+              <form action={deleteMaintenanceRecord}>
+                <input type="hidden" name="id" value={record.id} />
+                <MaintenanceDeleteButton label="Delete" />
+              </form>
+            )}
+          </div>
+        )}
       </header>
       {success === "updated" && (
         <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">

@@ -376,6 +376,8 @@ export default async function TransportTripDetailPage({
         <TripLifecycleControls
           tripId={trip.id}
           currentStatus={trip.status}
+          canComplete={canDispatch}
+          canCancel={canDispatch || canCancelRequest}
           defaultOdometer={
             trip.startOdometer
               ? Number(trip.startOdometer)

@@ -73,6 +73,7 @@ export default async function DepartmentsPage({
   }
 
   const organizationId = authContext.organizationId;
+  const canManageUsers = authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE);
 
   const params = await searchParams;
   const query = params.q?.trim() ?? "";
@@ -213,28 +214,30 @@ export default async function DepartmentsPage({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/organization/department-users/registration-links"
-            className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
-          >
-            Registration link:{" "}
-            <span
-              className={
-                activeRegistrationLink ? "text-green-700" : "text-slate-500"
-              }
+        {canManageUsers && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/organization/department-users/registration-links"
+              className="rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
             >
-              {activeRegistrationLink ? "Active" : "Inactive"}
-            </span>
-          </Link>
+              Registration link:{" "}
+              <span
+                className={
+                  activeRegistrationLink ? "text-green-700" : "text-slate-500"
+                }
+              >
+                {activeRegistrationLink ? "Active" : "Inactive"}
+              </span>
+            </Link>
 
-          <Link
-            href="/organization/department-users"
-            className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700"
-          >
-            Review applications ({pendingApplicationsCount})
-          </Link>
-        </div>
+            <Link
+              href="/organization/department-users"
+              className="rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700"
+            >
+              Review applications ({pendingApplicationsCount})
+            </Link>
+          </div>
+        )}
       </section>
 
       {errorMessage && (

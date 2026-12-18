@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Prisma, TransportationRequestStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   decodeSpecialRequirements,
   formatAddisDateTime,
@@ -31,7 +32,18 @@ type PageProps = {
 
 export default async function DepartmentRequestsPage({ searchParams }: PageProps) {
   const ctx = await requireDepartmentUserContext();
-  const params = await searchParams;
+  const [params, authContext] = await Promise.all([
+    searchParams,
+    getAuthorizationContext(),
+  ]);
+
+  const deptPermissionScope = {
+    organizationId: ctx.organizationId,
+    departmentId: ctx.departmentId,
+  };
+  const canCreate = Boolean(
+    authContext?.hasPermission(PERMISSIONS.REQUESTS_CREATE, deptPermissionScope),
+  );
 
   const scope = params.scope === "department" ? "department" : "mine";
   const statusFilter = STATUSES.includes(params.status as TransportationRequestStatus)
@@ -127,12 +139,14 @@ export default async function DepartmentRequestsPage({ searchParams }: PageProps
           >
             Archive
           </Link>
-          <Link
-            href="/department/requests/new"
-            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
-          >
-            + Submit New Request
-          </Link>
+          {canCreate && (
+            <Link
+              href="/department/requests/new"
+              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+            >
+              + Submit New Request
+            </Link>
+          )}
         </div>
       </div>
 
@@ -289,11 +303,13 @@ export default async function DepartmentRequestsPage({ searchParams }: PageProps
                         {isMine ? (
                           <div className="inline-flex gap-3">
                             <Link href={`/department/requests/${req.id}`} className="text-blue-600 hover:underline">
-                              {req.status === "PENDING" ? "Edit / View" : "Details"}
+                              {req.status === "PENDING" && canCreate ? "Edit / View" : "Details"}
                             </Link>
-                            <Link href={`/department/requests/new?cloneFrom=${req.id}`} className="text-slate-500 hover:text-slate-800">
-                              Clone
-                            </Link>
+                            {canCreate && (
+                              <Link href={`/department/requests/new?cloneFrom=${req.id}`} className="text-slate-500 hover:text-slate-800">
+                                Clone
+                              </Link>
+                            )}
                           </div>
                         ) : (
                           <span className="text-slate-400">Read-only</span>

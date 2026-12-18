@@ -7,6 +7,7 @@ import MaintenanceStatusBadge from "@/components/maintenance/maintenance-status"
 import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -79,6 +80,14 @@ export default async function MaintenanceScheduleDetailsPage({
   });
   if (!schedule) notFound();
 
+  const authContext = isSystemAdministrator ? null : await getAuthorizationContext();
+  const canUpdate =
+    isSystemAdministrator ||
+    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_UPDATE));
+  const canDelete =
+    isSystemAdministrator ||
+    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_DELETE));
+
   const alert = getMaintenanceScheduleAlert({
     status: schedule.status,
     deletedAt: schedule.deletedAt,
@@ -121,18 +130,24 @@ export default async function MaintenanceScheduleDetailsPage({
             <MaintenanceStatusBadge status={alert ?? schedule.status} />
           </div>
         </div>
-        <div className="flex gap-2">
-          <Link
-            href={`/transport/maintenance/schedules/${schedule.id}/edit`}
-            className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-          >
-            Edit
-          </Link>
-          <form action={deleteMaintenanceSchedule}>
-            <input type="hidden" name="id" value={schedule.id} />
-            <MaintenanceDeleteButton label="Delete" />
-          </form>
-        </div>
+        {(canUpdate || canDelete) && (
+          <div className="flex gap-2">
+            {canUpdate && (
+              <Link
+                href={`/transport/maintenance/schedules/${schedule.id}/edit`}
+                className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+              >
+                Edit
+              </Link>
+            )}
+            {canDelete && (
+              <form action={deleteMaintenanceSchedule}>
+                <input type="hidden" name="id" value={schedule.id} />
+                <MaintenanceDeleteButton label="Delete" />
+              </form>
+            )}
+          </div>
+        )}
       </header>
       {success === "updated" && (
         <p role="status" className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">

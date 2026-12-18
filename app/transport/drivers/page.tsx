@@ -233,6 +233,9 @@ export default async function DriversPage({
   const canCreate =
     authContext.isSystemAdministrator ||
     authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE, { organizationId });
+  const canUpdate =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.DRIVERS_UPDATE, { organizationId });
   const params = await searchParams;
   const notice = getNotice(params);
 
@@ -626,15 +629,18 @@ export default async function DriversPage({
                   No drivers yet
                 </h3>
                 <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
-                  Add your first driver to register their license details and
-                  invite them to set up a VI-Fleet account.
+                  {canCreate
+                    ? "Add your first driver to register their license details and invite them to set up a VI-Fleet account."
+                    : "No drivers have been registered in your organization yet."}
                 </p>
-                <Link
-                  href="/transport/drivers/new"
-                  className="mt-5 inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-                >
-                  Add your first driver
-                </Link>
+                {canCreate && (
+                  <Link
+                    href="/transport/drivers/new"
+                    className="mt-5 inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+                  >
+                    Add your first driver
+                  </Link>
+                )}
               </>
             )}
           </div>
@@ -790,12 +796,14 @@ export default async function DriversPage({
                           >
                             View
                           </Link>
-                          <Link
-                            href={`/transport/drivers/${driver.id}/edit`}
-                            className="font-medium text-gray-600 hover:text-gray-900 hover:underline"
-                          >
-                            Edit
-                          </Link>
+                          {canUpdate && (
+                            <Link
+                              href={`/transport/drivers/${driver.id}/edit`}
+                              className="font-medium text-gray-600 hover:text-gray-900 hover:underline"
+                            >
+                              Edit
+                            </Link>
+                          )}
                         </div>
                       </td>
                     </tr>
