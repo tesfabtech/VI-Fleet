@@ -205,6 +205,388 @@ test("dashboard routing: Multiple assignments resolve to highest-privilege path 
   assert.equal(resolveUserDashboardPath(multiCtx), "/organization");
 });
 
+function createScopedAuthContext(
+  params: Omit<
+    Partial<AuthorizationContext>,
+    "effectivePermissions" | "hasPermission" | "getAuthorizedDepartmentIds"
+  > & { assignments: ActiveAssignment[] },
+): AuthorizationContext {
+  const organizationId = params.organizationId ?? "org-1";
+  const isSystemAdministrator = params.isSystemAdministrator ?? false;
+  const effectivePermissions = new Set<string>();
+  if (!isSystemAdministrator) {
+    for (const assignment of params.assignments) {
+      for (const perm of assignment.permissions) {
+        effectivePermissions.add(perm);
+      }
+    }
+  }
+
+  return createMockAuthContext({
+    ...params,
+    organizationId,
+    isSystemAdministrator,
+    effectivePermissions,
+    hasPermission: (permissionCode: string, resourceContext?: ResourceContext | null) => {
+      if (isSystemAdministrator) return false;
+      return params.assignments.some((assignment) =>
+        evaluateAssignmentPermission(
+          assignment,
+          permissionCode,
+          resourceContext,
+          organizationId,
+        ),
+      );
+    },
+    getAuthorizedDepartmentIds: (permissionCode: string) => {
+      if (isSystemAdministrator) return [];
+      const matching = params.assignments.filter((a) => a.permissions.has(permissionCode));
+      if (matching.length === 0) return [];
+      if (matching.some((a) => a.scope.type === "ORGANIZATION")) return "ALL";
+      return Array.from(
+        new Set(
+          matching
+            .filter((a): a is ActiveAssignment & { scope: { type: "DEPARTMENT"; departmentId: string } } =>
+              a.scope.type === "DEPARTMENT",
+            )
+            .map((a) => a.scope.departmentId),
+        ),
+      );
+    },
+  });
+}
+
+test("dashboard routing: Explicit legacy Driver identity without transport-view permissions resolves to /driver", () => {
+  const driverCtx = createScopedAuthContext({
+    userId: "u-legacy-driver",
+    userEmail: "legacy-driver@tenant.com",
+    userName: "Legacy Driver",
+    legacyRole: "DRIVER",
+    assignments: [],
+  });
+
+  assert.equal(resolveUserDashboardPath(driverCtx), "/driver");
+});
+
+test("dashboard routing: Explicit Driver role assignment with trips:view resolves to /driver", () => {
+  const driverCtx = createScopedAuthContext({
+    userId: "u-driver-trips-view",
+    userEmail: "driver-view@tenant.com",
+    userName: "Driver Trips View",
+    legacyRole: "DRIVER",
+    assignments: [
+      {
+        id: "a-driver-1",
+        roleId: "r-driver",
+        roleSlug: BUILT_IN_ROLES.DRIVER,
+        roleName: "Driver",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_VIEW]),
+      },
+    ],
+  });
+
+  assert.equal(driverCtx.hasPermission(PERMISSIONS.TRIPS_VIEW), true);
+  assert.equal(resolveUserDashboardPath(driverCtx), "/driver");
+});
+
+test("dashboard routing: Explicit Driver role assignment with trips:view resolves to /driver even when legacyRole is non-admin/non-TM", () => {
+  const driverCtx = createScopedAuthContext({
+    userId: "u-driver-assignment-only",
+    userEmail: "driver-assign@tenant.com",
+    userName: "Assigned Driver",
+    legacyRole: "DEPARTMENT_USER",
+    assignments: [
+      {
+        id: "a-driver-2",
+        roleId: "r-driver",
+        roleSlug: BUILT_IN_ROLES.DRIVER,
+        roleName: "Driver",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_EXECUTE]),
+      },
+    ],
+  });
+
+  assert.equal(driverCtx.hasPermission(PERMISSIONS.TRIPS_VIEW), true);
+  assert.equal(resolveUserDashboardPath(driverCtx), "/driver");
+});
+
+test("dashboard routing: Explicit Driver identity with trips:view and vehicles:view resolves to /driver", () => {
+  const driverCtx = createScopedAuthContext({
+    userId: "u-driver-transport-views",
+    userEmail: "driver-views@tenant.com",
+    userName: "Driver With Views",
+    legacyRole: "DRIVER",
+    assignments: [
+      {
+        id: "a-driver-3",
+        roleId: "r-driver",
+        roleSlug: BUILT_IN_ROLES.DRIVER,
+        roleName: "Driver",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([
+          PERMISSIONS.TRIPS_VIEW,
+          PERMISSIONS.TRIPS_EXECUTE,
+          PERMISSIONS.VEHICLES_VIEW,
+        ]),
+      },
+    ],
+  });
+
+  assert.equal(driverCtx.hasPermission(PERMISSIONS.TRIPS_VIEW), true);
+  assert.equal(driverCtx.hasPermission(PERMISSIONS.VEHICLES_VIEW), true);
+  assert.equal(resolveUserDashboardPath(driverCtx), "/driver");
+});
+
+test("dashboard routing: Custom role with trips:execute and no explicit Driver identity routes to /workspace", () => {
+  const customCtx = createScopedAuthContext({
+    userId: "u-custom-exec",
+    userEmail: "custom-exec@tenant.com",
+    userName: "Custom Executor",
+    legacyRole: "CUSTOM",
+    assignments: [
+      {
+        id: "a-custom-exec",
+        roleId: "r-custom-exec",
+        roleSlug: "field-runner",
+        roleName: "Field Runner",
+        roleType: "CUSTOM",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_EXECUTE]),
+      },
+    ],
+  });
+
+  assert.equal(customCtx.hasPermission(PERMISSIONS.TRIPS_EXECUTE), true);
+  assert.equal(resolveUserDashboardPath(customCtx), "/workspace");
+});
+
+test("dashboard routing: Non-Driver without custom role holding trips:execute and trips:view resolves to /transport", () => {
+  const nonDriverCtx = createScopedAuthContext({
+    userId: "u-non-driver-exec-view",
+    userEmail: "nondriver@tenant.com",
+    userName: "Non Driver",
+    legacyRole: "DEPARTMENT_USER",
+    assignments: [
+      {
+        id: "a-dept-mod",
+        roleId: "r-dept-mod",
+        roleSlug: BUILT_IN_ROLES.DEPARTMENT_USER,
+        roleName: "Department User",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_EXECUTE, PERMISSIONS.TRIPS_VIEW]),
+      },
+    ],
+  });
+
+  assert.equal(nonDriverCtx.hasPermission(PERMISSIONS.TRIPS_EXECUTE), true);
+  assert.equal(nonDriverCtx.hasPermission(PERMISSIONS.TRIPS_VIEW), true);
+  assert.equal(resolveUserDashboardPath(nonDriverCtx), "/transport");
+});
+
+test("dashboard routing: Non-Driver with transport-view permissions and no TM assignment resolves to /transport", () => {
+  const viewerCtx = createScopedAuthContext({
+    userId: "u-transport-viewer",
+    userEmail: "viewer@tenant.com",
+    userName: "Transport Viewer",
+    legacyRole: "DEPARTMENT_USER",
+    assignments: [
+      {
+        id: "a-viewer",
+        roleId: "r-viewer",
+        roleSlug: BUILT_IN_ROLES.DEPARTMENT_USER,
+        roleName: "Department User",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_VIEW, PERMISSIONS.VEHICLES_VIEW]),
+      },
+    ],
+  });
+
+  assert.equal(resolveUserDashboardPath(viewerCtx), "/transport");
+});
+
+test("dashboard routing: Organization administrator with Driver-related permissions resolves to /organization", () => {
+  const orgAdminCtx = createScopedAuthContext({
+    userId: "u-org-admin-driver-perms",
+    userEmail: "orgadmin@tenant.com",
+    userName: "Org Admin",
+    legacyRole: "ORGANIZATION_ADMINISTRATOR",
+    assignments: [
+      {
+        id: "a-org-admin",
+        roleId: "r-org-admin",
+        roleSlug: BUILT_IN_ROLES.ORG_ADMIN,
+        roleName: "Organization Administrator",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([
+          PERMISSIONS.ORG_VIEW,
+          PERMISSIONS.TRIPS_VIEW,
+          PERMISSIONS.TRIPS_EXECUTE,
+          PERMISSIONS.VEHICLES_VIEW,
+        ]),
+      },
+    ],
+  });
+
+  assert.equal(resolveUserDashboardPath(orgAdminCtx), "/organization");
+});
+
+test("dashboard routing: Platform administrator with Driver-related permissions resolves to /admin", () => {
+  const sysAdminCtx = createScopedAuthContext({
+    userId: "u-sys-admin-driver-perms",
+    userEmail: "sysadmin@vifleet.com",
+    userName: "System Admin",
+    legacyRole: "SYSTEM_ADMINISTRATOR",
+    organizationId: null,
+    organizationName: null,
+    isSystemAdministrator: true,
+    assignments: [
+      {
+        id: "a-driver-ignored",
+        roleId: "r-driver",
+        roleSlug: BUILT_IN_ROLES.DRIVER,
+        roleName: "Driver",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_EXECUTE]),
+      },
+    ],
+  });
+
+  assert.equal(resolveUserDashboardPath(sysAdminCtx), "/admin");
+});
+
+test("dashboard routing: Multiple assignments including Driver preserve higher-priority destination", () => {
+  const driverAssignment: ActiveAssignment = {
+    id: "a-driver",
+    roleId: "r-driver",
+    roleSlug: BUILT_IN_ROLES.DRIVER,
+    roleName: "Driver",
+    roleType: "BUILT_IN",
+    scope: { type: "ORGANIZATION" },
+    permissions: new Set([PERMISSIONS.TRIPS_VIEW, PERMISSIONS.TRIPS_EXECUTE]),
+  };
+
+  // Driver + Org Admin -> /organization
+  const driverAndOrgAdminCtx = createScopedAuthContext({
+    userId: "u-driver-org-admin",
+    legacyRole: "DRIVER",
+    assignments: [
+      driverAssignment,
+      {
+        id: "a-org-admin",
+        roleId: "r-org-admin",
+        roleSlug: BUILT_IN_ROLES.ORG_ADMIN,
+        roleName: "Organization Administrator",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.ORG_VIEW, PERMISSIONS.ORG_USERS_MANAGE]),
+      },
+    ],
+  });
+  assert.equal(resolveUserDashboardPath(driverAndOrgAdminCtx), "/organization");
+
+  // Driver + Transport Manager -> /transport
+  const driverAndTmCtx = createScopedAuthContext({
+    userId: "u-driver-tm",
+    legacyRole: "DRIVER",
+    assignments: [
+      driverAssignment,
+      {
+        id: "a-tm",
+        roleId: "r-tm",
+        roleSlug: BUILT_IN_ROLES.TRANSPORT_MANAGER,
+        roleName: "Transport Manager",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([
+          PERMISSIONS.TRIPS_VIEW,
+          PERMISSIONS.TRIPS_DISPATCH,
+          PERMISSIONS.VEHICLES_VIEW,
+        ]),
+      },
+    ],
+  });
+  assert.equal(resolveUserDashboardPath(driverAndTmCtx), "/transport");
+
+  // Driver + Vice Transport Manager -> /transport
+  const driverAndVtmCtx = createScopedAuthContext({
+    userId: "u-driver-vtm",
+    legacyRole: "DRIVER",
+    assignments: [
+      driverAssignment,
+      {
+        id: "a-vtm",
+        roleId: "r-vtm",
+        roleSlug: BUILT_IN_ROLES.VICE_TRANSPORT_MANAGER,
+        roleName: "Vice Transport Manager",
+        roleType: "BUILT_IN",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.TRIPS_VIEW, PERMISSIONS.VEHICLES_VIEW]),
+      },
+    ],
+  });
+  assert.equal(resolveUserDashboardPath(driverAndVtmCtx), "/transport");
+
+  // Driver + Custom Role -> /workspace
+  const driverAndCustomCtx = createScopedAuthContext({
+    userId: "u-driver-custom",
+    legacyRole: "DRIVER",
+    assignments: [
+      driverAssignment,
+      {
+        id: "a-custom",
+        roleId: "r-custom",
+        roleSlug: "fleet-coordinator",
+        roleName: "Fleet Coordinator",
+        roleType: "CUSTOM",
+        scope: { type: "ORGANIZATION" },
+        permissions: new Set([PERMISSIONS.REQUESTS_VIEW, PERMISSIONS.REQUESTS_APPROVE]),
+      },
+    ],
+  });
+  assert.equal(resolveUserDashboardPath(driverAndCustomCtx), "/workspace");
+});
+
+test("dashboard routing: User with no qualifying dashboard access preserves fallback behavior", () => {
+  assert.equal(resolveUserDashboardPath(null), "/login");
+
+  const emptyDeptCtx = createScopedAuthContext({
+    userId: "u-empty-dept",
+    legacyRole: "DEPARTMENT_USER",
+    assignments: [],
+  });
+  assert.equal(resolveUserDashboardPath(emptyDeptCtx), "/department");
+
+  const emptyTmCtx = createScopedAuthContext({
+    userId: "u-empty-tm",
+    legacyRole: "TRANSPORT_MANAGER",
+    assignments: [],
+  });
+  assert.equal(resolveUserDashboardPath(emptyTmCtx), "/transport");
+
+  const emptyOrgCtx = createScopedAuthContext({
+    userId: "u-empty-org",
+    legacyRole: "ORGANIZATION_ADMINISTRATOR",
+    assignments: [],
+  });
+  assert.equal(resolveUserDashboardPath(emptyOrgCtx), "/organization");
+
+  const emptyCustomCtx = createScopedAuthContext({
+    userId: "u-empty-custom",
+    legacyRole: "CUSTOM",
+    assignments: [],
+  });
+  assert.equal(resolveUserDashboardPath(emptyCustomCtx), "/workspace");
+});
+
 // ============================================================
 // 2. MULTI-ROLE & SCOPED OPERATIONS TESTS
 // ============================================================

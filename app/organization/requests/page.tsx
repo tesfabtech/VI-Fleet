@@ -433,6 +433,16 @@ export default async function OrganizationRequestsReviewPage({
                   const needsMultiVehicle =
                     maxSeats > 0 && req.passengerCount > maxSeats;
 
+                  const rowScope = {
+                    organizationId,
+                    departmentId: req.department.id,
+                  };
+                  const canDecideRow =
+                    req.status === "PENDING" &&
+                    (authContext.isSystemAdministrator ||
+                      authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE, rowScope) ||
+                      authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT, rowScope));
+
                   return (
                     <tr key={req.id} className="hover:bg-slate-50">
                       <td className="py-3.5 pr-4">
@@ -522,12 +532,12 @@ export default async function OrganizationRequestsReviewPage({
                         <Link
                           href={`/organization/requests/${req.id}`}
                           className={`inline-flex items-center rounded-xl px-3.5 py-1.5 text-xs font-semibold ${
-                            req.status === "PENDING"
+                            canDecideRow
                               ? "bg-blue-600 text-white hover:bg-blue-700"
                               : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
                           }`}
                         >
-                          {req.status === "PENDING"
+                          {canDecideRow
                             ? "Review & Decide →"
                             : "View Details"}
                         </Link>

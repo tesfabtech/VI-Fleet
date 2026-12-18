@@ -155,6 +155,8 @@ export default async function AssignmentsDirectoryPage({
     : null;
 
   const isFiltered = Boolean(query || roleFilter || departmentFilter || statusFilter);
+  const canManageRoles = authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE);
+  const canCreateDrivers = authContext.hasPermission(PERMISSIONS.DRIVERS_CREATE);
   const canInviteUsers =
     !authContext.isSystemAdministrator &&
     authContext.hasPermission(PERMISSIONS.ORG_USERS_MANAGE) &&
@@ -193,6 +195,7 @@ export default async function AssignmentsDirectoryPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {canManageRoles && (
           <Link
             href="/organization/roles"
             className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2"
@@ -212,6 +215,7 @@ export default async function AssignmentsDirectoryPage({
             </svg>
             Roles Catalog
           </Link>
+          )}
 
           {canInviteForSelectedRole && selectedRole && (
             <InviteRoleUserModal
@@ -250,12 +254,14 @@ export default async function AssignmentsDirectoryPage({
           </div>
           <div className="flex items-center gap-2.5 shrink-0">
             {selectedRole.slug === "driver" ? (
-              <Link
-                href="/transport/drivers/new"
-                className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-              >
-                Go to Driver Management
-              </Link>
+              canCreateDrivers ? (
+                <Link
+                  href="/transport/drivers/new"
+                  className="rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                >
+                  Go to Driver Management
+                </Link>
+              ) : null
             ) : canInviteForSelectedRole ? (
               <InviteRoleUserModal
                 role={selectedRole}

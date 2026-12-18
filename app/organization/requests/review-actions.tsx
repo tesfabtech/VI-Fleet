@@ -23,11 +23,15 @@ export function ReviewDecisionCard({
   expectedUpdatedAt,
   isExpired,
   defaultAdminNote = "",
+  canApprove = true,
+  canReject = true,
 }: {
   requestId: string;
   expectedUpdatedAt: string;
   isExpired: boolean;
   defaultAdminNote?: string;
+  canApprove?: boolean;
+  canReject?: boolean;
 }) {
   const router = useRouter();
   const [approveState, approveAction, isApproving] = useActionState<
@@ -60,9 +64,14 @@ export function ReviewDecisionCard({
     router,
   ]);
 
+  if (!canApprove && !canReject) {
+    return null;
+  }
+
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className={`grid gap-6 ${canApprove && canReject ? "lg:grid-cols-2" : "lg:grid-cols-1"}`}>
       {/* Approve Card */}
+      {canApprove && (
       <section className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-6">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-bold text-emerald-950">
@@ -134,8 +143,10 @@ export function ReviewDecisionCard({
           </button>
         </form>
       </section>
+      )}
 
       {/* Reject Card */}
+      {canReject && (
       <section className="rounded-2xl border border-rose-200 bg-rose-50/40 p-6">
         <h2 className="text-base font-bold text-rose-950">
           Reject Transportation Request
@@ -211,6 +222,7 @@ export function ReviewDecisionCard({
           </button>
         </form>
       </section>
+      )}
     </div>
   );
 }

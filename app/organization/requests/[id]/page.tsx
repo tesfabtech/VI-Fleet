@@ -185,14 +185,18 @@ export default async function OrganizationRequestDetailPage({
     organizationId: request.organizationId,
     departmentId: request.departmentId,
   };
-  const canReview =
-    canReviewTransportationRequest(
-      request.status,
-      request.deletedAt,
-      Boolean(workflowInstance),
-    ) &&
-    (authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE, resourceScope) ||
-      authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT, resourceScope));
+  const canReviewStatus = canReviewTransportationRequest(
+    request.status,
+    request.deletedAt,
+    Boolean(workflowInstance),
+  );
+  const canApprove =
+    canReviewStatus &&
+    authContext.hasPermission(PERMISSIONS.REQUESTS_APPROVE, resourceScope);
+  const canReject =
+    canReviewStatus &&
+    authContext.hasPermission(PERMISSIONS.REQUESTS_REJECT, resourceScope);
+  const canReview = canApprove || canReject;
   const isExpired =
     request.status === "PENDING" &&
     request.requestedStart.getTime() < getCurrentTimestampMs();
@@ -394,6 +398,8 @@ export default async function OrganizationRequestDetailPage({
           expectedUpdatedAt={request.updatedAt.toISOString()}
           isExpired={isExpired}
           defaultAdminNote={meta.adminReviewNote}
+          canApprove={canApprove}
+          canReject={canReject}
         />
       )}
 

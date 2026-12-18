@@ -6,6 +6,7 @@ import MaintenanceStatusBadge from "@/components/maintenance/maintenance-status"
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { getMaintenanceDashboard } from "@/lib/maintenance/queries";
 import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 function formatDate(date: Date | null) {
   if (!date) return "Not set";
@@ -44,6 +45,10 @@ export default async function MaintenancePage() {
   const dashboard = await getMaintenanceDashboard(
     access.context.organizationId,
   );
+  const authContext = isSystemAdministrator ? null : await getAuthorizationContext();
+  const canCreate =
+    isSystemAdministrator ||
+    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_CREATE));
   const contextPanel = (
     <MaintenanceContextPanel
       isSystemAdministrator={isSystemAdministrator}
@@ -66,12 +71,14 @@ export default async function MaintenancePage() {
             Manage vehicle maintenance records and service schedules.
           </p>
         </header>
-        <Link
-          href="/transport/maintenance/records/new"
-          className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
-        >
-          + Add Maintenance Record
-        </Link>
+        {canCreate && (
+          <Link
+            href="/transport/maintenance/records/new"
+            className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-700"
+          >
+            + Add Maintenance Record
+          </Link>
+        )}
       </div>
 
       <MaintenanceStats
@@ -120,12 +127,14 @@ export default async function MaintenancePage() {
               <p className="text-sm text-slate-500">
                 No maintenance records to display yet.
               </p>
-              <Link
-                href="/transport/maintenance/records/new"
-                className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline"
-              >
-                Create your first record
-              </Link>
+              {canCreate && (
+                <Link
+                  href="/transport/maintenance/records/new"
+                  className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline"
+                >
+                  Create your first record
+                </Link>
+              )}
             </div>
           )}
         </section>
@@ -178,12 +187,14 @@ export default async function MaintenancePage() {
               <p className="text-sm text-slate-500">
                 No service schedules to display yet.
               </p>
-              <Link
-                href="/transport/maintenance/schedules/new"
-                className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline"
-              >
-                Create a service schedule
-              </Link>
+              {canCreate && (
+                <Link
+                  href="/transport/maintenance/schedules/new"
+                  className="mt-3 inline-block text-sm font-semibold text-blue-700 hover:underline"
+                >
+                  Create a service schedule
+                </Link>
+              )}
             </div>
           )}
         </section>

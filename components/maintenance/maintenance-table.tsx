@@ -28,22 +28,28 @@ function formatDate(date: Date) {
 
 export default function MaintenanceRecordsTable({
   records,
+  canCreate = false,
 }: {
   records: RecordRow[];
+  canCreate?: boolean;
 }) {
   if (!records.length) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white px-6 py-14 text-center">
         <h2 className="font-semibold text-slate-900">No records found</h2>
         <p className="mt-1 text-sm text-slate-500">
-          Try changing the filters or add a maintenance record.
+          {canCreate
+            ? "Try changing the filters or add a maintenance record."
+            : "Try changing the filters to view maintenance records."}
         </p>
-        <Link
-          href="/transport/maintenance/records/new"
-          className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-        >
-          Add maintenance record
-        </Link>
+        {canCreate && (
+          <Link
+            href="/transport/maintenance/records/new"
+            className="mt-4 inline-flex rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Add maintenance record
+          </Link>
+        )}
       </div>
     );
   }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext } from "@/lib/rbac";
+import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
   canSoftDeleteTransportationRequest,
@@ -25,6 +25,16 @@ export default async function DepartmentDashboardPage() {
   if (authContext && isCustomRoleDashboardUser(authContext)) {
     redirect("/workspace");
   }
+  const deptPermissionScope = {
+    organizationId: ctx.organizationId,
+    departmentId: ctx.departmentId,
+  };
+  const canCreate = Boolean(
+    authContext?.hasPermission(PERMISSIONS.REQUESTS_CREATE, deptPermissionScope),
+  );
+  const canCancel = Boolean(
+    authContext?.hasPermission(PERMISSIONS.REQUESTS_CANCEL, deptPermissionScope),
+  );
   const baseWhere = {
     organizationId: ctx.organizationId,
     departmentId: ctx.departmentId,
@@ -110,12 +120,14 @@ export default async function DepartmentDashboardPage() {
         </div>
 
         <div className="flex flex-wrap gap-2.5">
-          <Link
-            href="/department/requests/new"
-            className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
-          >
-            + New Transport Request
-          </Link>
+          {canCreate && (
+            <Link
+              href="/department/requests/new"
+              className="rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs hover:bg-blue-700"
+            >
+              + New Transport Request
+            </Link>
+          )}
           <Link
             href="/department/requests"
             className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
@@ -195,12 +207,14 @@ export default async function DepartmentDashboardPage() {
         {recentRequests.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
             <p className="text-sm font-semibold text-slate-800">No active transportation requests found.</p>
-            <Link
-              href="/department/requests/new"
-              className="mt-3 inline-block rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
-            >
-              + Submit First Request
-            </Link>
+            {canCreate && (
+              <Link
+                href="/department/requests/new"
+                className="mt-3 inline-block rounded-xl bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700"
+              >
+                + Submit First Request
+              </Link>
+            )}
           </div>
         ) : (
           <div className="mt-4 overflow-x-auto">
@@ -255,7 +269,7 @@ export default async function DepartmentDashboardPage() {
                           <Link href={`/department/requests/${req.id}`} className="text-blue-600 hover:underline">
                             View
                           </Link>
-                          {req.status === "PENDING" && (
+                          {canCreate && req.status === "PENDING" && (
                             <Link
                               href={`/department/requests/${req.id}?edit=1#edit-request-form`}
                               className="text-amber-700 hover:underline"
@@ -263,10 +277,12 @@ export default async function DepartmentDashboardPage() {
                               Edit
                             </Link>
                           )}
-                          <Link href={`/department/requests/new?cloneFrom=${req.id}`} className="text-slate-500 hover:text-slate-800">
-                            Clone
-                          </Link>
-                          {canTrash && <SoftDeleteButton requestId={req.id} compact />}
+                          {canCreate && (
+                            <Link href={`/department/requests/new?cloneFrom=${req.id}`} className="text-slate-500 hover:text-slate-800">
+                              Clone
+                            </Link>
+                          )}
+                          {canCancel && canTrash && <SoftDeleteButton requestId={req.id} compact />}
                         </div>
                       </td>
                     </tr>

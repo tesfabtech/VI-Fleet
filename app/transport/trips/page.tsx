@@ -192,6 +192,7 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
         transportationRequest: {
           select: {
             id: true,
+            departmentId: true,
             purpose: true,
             origin: true,
             destination: true,
@@ -809,7 +810,13 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
                           href={`/transport/trips/${trip.id}`}
                           className="text-blue-600 hover:underline"
                         >
-                          {trip.status === "SCHEDULED"
+                          {trip.status === "SCHEDULED" &&
+                          hasScopedTripPermission(
+                            authContext,
+                            PERMISSIONS.TRIPS_DISPATCH,
+                            organizationId,
+                            trip.transportationRequest.departmentId,
+                          )
                             ? "Manage / Reassign"
                             : "View Details"}
                         </Link>
