@@ -13,4 +13,8 @@ export const API_ROUTES = {
   mobileRefresh: '/api/v1/mobile/auth/refresh',
   mobileLogout: '/api/v1/mobile/auth/logout',
   mobileMe: '/api/v1/mobile/auth/me',
+  driverDashboard: '/api/v1/driver/dashboard',
+  driverTrips: '/api/v1/driver/trips',
+  driverTripDetail: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}`,
 } as const;

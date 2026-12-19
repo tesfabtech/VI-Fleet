@@ -121,7 +121,18 @@ function RootNavigator() {
       </Stack.Protected>
 
       <Stack.Protected guard={isAuthenticated}>
-        <Stack.Screen name="index" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="trips/[tripId]"
+          options={{
+            headerShown: true,
+            title: 'Trip Details',
+            headerStyle: { backgroundColor: palette.surface },
+            headerTintColor: palette.text,
+            headerShadowVisible: false,
+            headerBackTitle: 'Back',
+          }}
+        />
       </Stack.Protected>
     </Stack>
   );
