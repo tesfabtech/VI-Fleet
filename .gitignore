@@ -42,3 +42,20 @@ moveet-tokens.local.json
 next-env.d.ts
 
 /app/generated/prisma
+
+# expo mobile app (apps/driver-mobile)
+apps/driver-mobile/node_modules/
+apps/driver-mobile/.expo/
+apps/driver-mobile/dist/
+apps/driver-mobile/web-build/
+apps/driver-mobile/expo-env.d.ts
+apps/driver-mobile/android/
+apps/driver-mobile/ios/
+apps/driver-mobile/.kotlin/
+apps/driver-mobile/.metro-health-check*
+apps/driver-mobile/*.jks
+apps/driver-mobile/*.p8
+apps/driver-mobile/*.p12
+apps/driver-mobile/*.key
+apps/driver-mobile/*.mobileprovision
+apps/driver-mobile/*.orig.*
