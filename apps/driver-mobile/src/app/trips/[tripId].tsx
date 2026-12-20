@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -16,10 +17,24 @@ import {
   StatusPill,
   TripStatusBadge,
 } from '@/components/StatusBadge';
+import { CompleteTripModal } from '@/components/trip-execution/CompleteTripModal';
+import { EvidenceUploadModal } from '@/components/trip-execution/EvidenceUploadModal';
+import { InterruptionModal } from '@/components/trip-execution/InterruptionModal';
+import { RevisionModal } from '@/components/trip-execution/RevisionModal';
+import { StartTripModal } from '@/components/trip-execution/StartTripModal';
 import { Colors, type AppPalette } from '@/constants/colors';
 import { fetchDriverTripDetail } from '@/services/driver-service';
 import { ApiError } from '@/types/auth';
 import type { DriverTripDetailResponse } from '@/types/driver';
+import {
+  canCompleteTrip,
+  canReportInterruption,
+  canStartTrip,
+  canSubmitRevision,
+  canUploadEvidence,
+  defaultEvidenceTypeForTrip,
+  formatFileSize,
+} from '@/utils/trip-execution';
 import {
   formatDateTime,
   formatDistanceKm,
@@ -32,6 +47,14 @@ import {
   resolveTripContact,
 } from '@/utils/trip-format';
 
+type ActiveModal =
+  | null
+  | 'start'
+  | 'interruption'
+  | 'evidence'
+  | 'complete'
+  | 'revision';
+
 export default function TripDetailScreen() {
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
   const colorScheme = useColorScheme();
@@ -43,6 +66,8 @@ export default function TripDetailScreen() {
   const [error, setError] = useState<{ title: string; message: string } | null>(
     null,
   );
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const requestIdRef = useRef(0);
 
   const loadDetail = useCallback(
@@ -103,8 +128,19 @@ export default function TripDetailScreen() {
   );
 
   useEffect(() => {
+    setActiveModal(null);
+    setFeedback(null);
     void loadDetail('initial');
   }, [loadDetail]);
+
+  const handleActionSuccess = useCallback(
+    (message: string) => {
+      setActiveModal(null);
+      setFeedback(message);
+      void loadDetail('refresh');
+    },
+    [loadDetail],
+  );
 
   if (loading && !trip) {
     return (
@@ -149,32 +185,71 @@ export default function TripDetailScreen() {
       trip.notes,
   );
 
+  const showStart = canStartTrip(trip.status);
+  const showInterrupt = canReportInterruption(trip.status);
+  const showComplete = canCompleteTrip(trip.status);
+  const showRevision = canSubmitRevision(trip);
+  const showEvidence = canUploadEvidence(trip);
+  const suggestedEvidenceOdometer =
+    trip.status === 'SCHEDULED'
+      ? trip.vehicle.currentOdometer
+      : (trip.endOdometer ?? trip.startOdometer ?? trip.vehicle.currentOdometer);
+
   return (
-    <ScrollView
-      style={[styles.fullScreen, { backgroundColor: palette.background }]}
-      contentContainerStyle={styles.scrollContent}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => {
-            void loadDetail('refresh');
-          }}
-          tintColor={Colors.brand.blue}
-          colors={[Colors.brand.blue]}
-        />
-      }
-    >
-      {error ? (
-        <ErrorState
-          title={error.title}
-          message={error.message}
-          onRetry={() => {
-            void loadDetail('refresh');
-          }}
-          retryLabel="Retry Refresh"
-          palette={palette}
-        />
-      ) : null}
+    <>
+      <ScrollView
+        style={[styles.fullScreen, { backgroundColor: palette.background }]}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              void loadDetail('refresh');
+            }}
+            tintColor={Colors.brand.blue}
+            colors={[Colors.brand.blue]}
+          />
+        }
+      >
+        {feedback ? (
+          <View
+            style={[
+              styles.feedbackBanner,
+              {
+                backgroundColor: palette.successBg,
+                borderColor: palette.successBorder,
+              },
+            ]}
+          >
+            <Text style={[styles.feedbackText, { color: palette.successText }]}>
+              {feedback}
+            </Text>
+            <Pressable
+              onPress={() => setFeedback(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss message"
+              hitSlop={8}
+            >
+              <Text
+                style={[styles.feedbackDismiss, { color: palette.successText }]}
+              >
+                ✕
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {error ? (
+          <ErrorState
+            title={error.title}
+            message={error.message}
+            onRetry={() => {
+              void loadDetail('refresh');
+            }}
+            retryLabel="Retry Refresh"
+            palette={palette}
+          />
+        ) : null}
 
       {/* Header & Route */}
       <View
@@ -258,6 +333,249 @@ export default function TripDetailScreen() {
           />
         </View>
       </View>
+
+      {/* Trip Execution Actions */}
+      <SectionCard title="Trip Actions" palette={palette}>
+        {showStart ? (
+          <View style={styles.actionsStack}>
+            <Text style={[styles.actionHint, { color: palette.textSecondary }]}>
+              Ready to depart? Enter the starting odometer reading to begin this
+              trip.
+            </Text>
+            <Pressable
+              onPress={() => {
+                setFeedback(null);
+                setActiveModal('start');
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.primaryActionBtn,
+                {
+                  backgroundColor: Colors.brand.amber,
+                  opacity: pressed ? 0.88 : 1,
+                },
+              ]}
+            >
+              <Text style={styles.primaryActionNavyText}>Start Trip</Text>
+            </Pressable>
+            {showEvidence ? (
+              <Pressable
+                onPress={() => {
+                  setFeedback(null);
+                  setActiveModal('evidence');
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.secondaryActionBtn,
+                  {
+                    borderColor: palette.border,
+                    backgroundColor: palette.background,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.secondaryActionText, { color: palette.text }]}
+                >
+                  Upload Photo Evidence
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {showComplete || showInterrupt ? (
+          <View style={styles.actionsStack}>
+            <Text style={[styles.actionHint, { color: palette.textSecondary }]}>
+              This trip is currently in progress. Record evidence, report an
+              interruption if needed, or complete the trip on arrival.
+            </Text>
+            {showComplete ? (
+              <Pressable
+                onPress={() => {
+                  setFeedback(null);
+                  setActiveModal('complete');
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.primaryActionBtn,
+                  {
+                    backgroundColor: '#047857',
+                    opacity: pressed ? 0.88 : 1,
+                  },
+                ]}
+              >
+                <Text style={styles.primaryActionLightText}>Complete Trip</Text>
+              </Pressable>
+            ) : null}
+            <View style={styles.secondaryActionRow}>
+              {showInterrupt ? (
+                <Pressable
+                  onPress={() => {
+                    setFeedback(null);
+                    setActiveModal('interruption');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.secondaryActionBtn,
+                    styles.secondaryActionHalf,
+                    {
+                      borderColor: palette.dangerBorder,
+                      backgroundColor: palette.dangerBg,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryActionText,
+                      { color: palette.dangerText },
+                    ]}
+                  >
+                    Report Interruption
+                  </Text>
+                </Pressable>
+              ) : null}
+              {showEvidence ? (
+                <Pressable
+                  onPress={() => {
+                    setFeedback(null);
+                    setActiveModal('evidence');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.secondaryActionBtn,
+                    styles.secondaryActionHalf,
+                    {
+                      borderColor: palette.border,
+                      backgroundColor: palette.background,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryActionText,
+                      { color: palette.text },
+                    ]}
+                  >
+                    Upload Evidence
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
+        {showRevision && trip.completionReport ? (
+          <View style={styles.actionsStack}>
+            <View
+              style={[
+                styles.statusNoteBox,
+                {
+                  backgroundColor: palette.warningBg,
+                  borderColor: palette.warningBorder,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.statusNoteTitle, { color: palette.warningText }]}
+              >
+                Clarification Requested
+              </Text>
+              <Text
+                style={[styles.statusNoteBody, { color: palette.warningText }]}
+              >
+                {trip.completionReport.reviewNotes ||
+                  'Your transport manager requested a revised completion report.'}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                setFeedback(null);
+                setActiveModal('revision');
+              }}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.primaryActionBtn,
+                {
+                  backgroundColor: Colors.brand.amber,
+                  opacity: pressed ? 0.88 : 1,
+                },
+              ]}
+            >
+              <Text style={styles.primaryActionNavyText}>Submit Revision</Text>
+            </Pressable>
+            {showEvidence ? (
+              <Pressable
+                onPress={() => {
+                  setFeedback(null);
+                  setActiveModal('evidence');
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.secondaryActionBtn,
+                  {
+                    borderColor: palette.border,
+                    backgroundColor: palette.background,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.secondaryActionText, { color: palette.text }]}
+                >
+                  Upload Supporting Photo
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {!showStart && !showComplete && !showInterrupt && !showRevision ? (
+          <View
+            style={[
+              styles.statusNoteBox,
+              {
+                backgroundColor:
+                  trip.completionReport?.reviewStatus === 'APPROVED'
+                    ? palette.successBg
+                    : trip.status === 'CANCELLED'
+                      ? palette.dangerBg
+                      : palette.infoBg,
+                borderColor:
+                  trip.completionReport?.reviewStatus === 'APPROVED'
+                    ? palette.successBorder
+                    : trip.status === 'CANCELLED'
+                      ? palette.dangerBorder
+                      : palette.infoBorder,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.statusNoteBody,
+                {
+                  color:
+                    trip.completionReport?.reviewStatus === 'APPROVED'
+                      ? palette.successText
+                      : trip.status === 'CANCELLED'
+                        ? palette.dangerText
+                        : palette.infoText,
+                },
+              ]}
+            >
+              {trip.status === 'CANCELLED'
+                ? 'This trip has been cancelled. No further actions are available.'
+                : trip.completionReport?.reviewStatus === 'APPROVED'
+                  ? 'This trip is completed and its completion report has been approved.'
+                  : trip.completionReport?.reviewStatus === 'PENDING_REVIEW'
+                    ? 'Trip completed. Your completion report is currently pending manager review.'
+                    : 'No execution actions are currently available for this trip.'}
+            </Text>
+          </View>
+        ) : null}
+      </SectionCard>
 
       {/* Schedule & Timestamps */}
       <SectionCard title="Schedule" palette={palette}>
@@ -405,6 +723,26 @@ export default function TripDetailScreen() {
               palette={palette}
             />
           </View>
+          <View style={styles.gridRow}>
+            <Field
+              label="Submitted"
+              value={formatDateTime(trip.completionReport.submittedAt)}
+              palette={palette}
+            />
+            <Field
+              label={
+                trip.completionReport.resubmittedAt
+                  ? 'Last Revised'
+                  : 'Reviewed'
+              }
+              value={formatDateTime(
+                trip.completionReport.resubmittedAt ??
+                  trip.completionReport.reviewedAt ??
+                  null,
+              )}
+              palette={palette}
+            />
+          </View>
           {trip.completionReport.description ? (
             <NoteBlock
               label="Summary"
@@ -429,7 +767,7 @@ export default function TripDetailScreen() {
           {trip.completionReport.revisions.length > 0 ? (
             <View style={styles.subList}>
               <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                Revisions ({trip.completionReport.revisions.length})
+                Revision History ({trip.completionReport.revisions.length})
               </Text>
               {trip.completionReport.revisions.map((rev) => (
                 <View
@@ -455,8 +793,30 @@ export default function TripDetailScreen() {
                     {formatDateTime(rev.submittedAt)}
                     {rev.submittedEndOdometer != null
                       ? ` • ${formatOdometerKm(rev.submittedEndOdometer)}`
-                      : ''}
+                      : rev.odometerUnavailableReason
+                        ? ' • Odometer unavailable'
+                        : ''}
                   </Text>
+                  {rev.odometerUnavailableReason ? (
+                    <Text
+                      style={[
+                        styles.subItemBody,
+                        { color: palette.textSecondary },
+                      ]}
+                    >
+                      Odometer exception: {rev.odometerUnavailableReason}
+                    </Text>
+                  ) : null}
+                  {rev.description ? (
+                    <Text
+                      style={[
+                        styles.subItemBody,
+                        { color: palette.text },
+                      ]}
+                    >
+                      {rev.description}
+                    </Text>
+                  ) : null}
                 </View>
               ))}
             </View>
@@ -517,7 +877,7 @@ export default function TripDetailScreen() {
         </SectionCard>
       ) : null}
 
-      {/* Evidence Metadata (Read-Only) */}
+      {/* Evidence Metadata (Read-Only — Private Storage Keys Never Exposed) */}
       {trip.evidence.length > 0 ? (
         <SectionCard title="Recorded Evidence" palette={palette}>
           <View style={styles.subList}>
@@ -541,7 +901,19 @@ export default function TripDetailScreen() {
                     { color: palette.textSecondary },
                   ]}
                 >
-                  {ev.fileName ?? 'Attachment'} • {formatDateTime(ev.uploadedAt)}
+                  {ev.originalFileName ?? ev.fileName ?? 'Photo Attachment'}
+                  {ev.fileSizeBytes != null
+                    ? ` • ${formatFileSize(ev.fileSizeBytes)}`
+                    : ''}
+                  {ev.mimeType
+                    ? ` • ${ev.mimeType.replace('image/', '').toUpperCase()}`
+                    : ''}
+                </Text>
+                <Text
+                  style={[styles.subItemMeta, { color: palette.textMuted }]}
+                >
+                  Uploaded {formatDateTime(ev.uploadedAt)}
+                  {ev.uploadedBy ? ` by ${formatPersonName(ev.uploadedBy)}` : ''}
                   {ev.odometerReading != null
                     ? ` • ${formatOdometerKm(ev.odometerReading)}`
                     : ''}
@@ -596,7 +968,56 @@ export default function TripDetailScreen() {
           </View>
         </SectionCard>
       ) : null}
-    </ScrollView>
+      </ScrollView>
+
+      <StartTripModal
+        visible={activeModal === 'start'}
+        tripId={trip.id}
+        vehicleCurrentOdometer={trip.vehicle.currentOdometer}
+        palette={palette}
+        onClose={() => setActiveModal(null)}
+        onSuccess={handleActionSuccess}
+      />
+
+      <InterruptionModal
+        visible={activeModal === 'interruption'}
+        tripId={trip.id}
+        palette={palette}
+        onClose={() => setActiveModal(null)}
+        onSuccess={handleActionSuccess}
+      />
+
+      <EvidenceUploadModal
+        visible={activeModal === 'evidence'}
+        tripId={trip.id}
+        defaultEvidenceType={defaultEvidenceTypeForTrip(trip.status)}
+        suggestedOdometer={suggestedEvidenceOdometer}
+        palette={palette}
+        onClose={() => setActiveModal(null)}
+        onSuccess={handleActionSuccess}
+      />
+
+      <CompleteTripModal
+        visible={activeModal === 'complete'}
+        tripId={trip.id}
+        startOdometer={trip.startOdometer ?? trip.vehicle.currentOdometer}
+        palette={palette}
+        onClose={() => setActiveModal(null)}
+        onSuccess={handleActionSuccess}
+      />
+
+      {trip.completionReport ? (
+        <RevisionModal
+          visible={activeModal === 'revision'}
+          tripId={trip.id}
+          startOdometer={trip.startOdometer}
+          completionReport={trip.completionReport}
+          palette={palette}
+          onClose={() => setActiveModal(null)}
+          onSuccess={handleActionSuccess}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -784,5 +1205,86 @@ const styles = StyleSheet.create({
   subItemBody: {
     fontSize: 13,
     lineHeight: 18,
+  },
+  feedbackBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  feedbackText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  feedbackDismiss: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  actionsStack: {
+    gap: 10,
+  },
+  actionHint: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  primaryActionBtn: {
+    minHeight: 48,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  primaryActionNavyText: {
+    color: Colors.brand.navy,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  primaryActionLightText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  secondaryActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  secondaryActionBtn: {
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  secondaryActionHalf: {
+    flex: 1,
+  },
+  secondaryActionText: {
+    fontSize: 13,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  statusNoteBox: {
+    borderRadius: 12,
+    borderWidth: 1,
+    padding: 12,
+    gap: 4,
+  },
+  statusNoteTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  statusNoteBody: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
   },
 });

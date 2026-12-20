@@ -1,5 +1,5 @@
-import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -36,8 +36,11 @@ export default function DriverDashboardScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef(0);
 
   const loadDashboard = useCallback(async (mode: 'initial' | 'refresh') => {
+    const requestId = ++requestIdRef.current;
+
     if (mode === 'initial') {
       setLoading(true);
     } else {
@@ -47,23 +50,39 @@ export default function DriverDashboardScreen() {
 
     try {
       const data = await fetchDriverDashboard();
+      if (requestId !== requestIdRef.current) return;
       setDashboard(data);
     } catch (err) {
+      if (requestId !== requestIdRef.current) return;
       setError(
         err instanceof Error
           ? err.message
           : 'Unable to load dashboard information. Please try again.',
       );
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
+
+  const hasMountedRef = useRef(false);
 
   useEffect(() => {
     setDashboard(null);
     void loadDashboard('initial');
   }, [authDriver?.id, loadDashboard]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasMountedRef.current) {
+        hasMountedRef.current = true;
+        return;
+      }
+      void loadDashboard('refresh');
+    }, [loadDashboard]),
+  );
 
   const scopedDashboard =
     dashboard && (!authDriver || dashboard.driver.id === authDriver.id)

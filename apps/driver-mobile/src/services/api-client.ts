@@ -37,6 +37,10 @@ export async function getLoadedTokens(): Promise<StoredSessionTokens | null> {
   return activeTokens;
 }
 
+export function hasActiveSession(): boolean {
+  return activeTokens !== null;
+}
+
 export async function setActiveSessionTokens(
   tokens: StoredSessionTokens,
 ): Promise<void> {
@@ -239,13 +243,19 @@ export async function authenticatedRequest<T>(
 
   let currentEpoch = sessionEpoch;
 
+  const isFormDataBody = (body: BodyInit | null | undefined): boolean =>
+    typeof FormData !== 'undefined' && body instanceof FormData;
+
   const execute = async (accessToken: string): Promise<Response> => {
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${accessToken}`);
     if (!headers.has('Accept')) {
       headers.set('Accept', 'application/json');
     }
-    if (init.body && !headers.has('Content-Type')) {
+    if (isFormDataBody(init.body)) {
+      // Let fetch generate the multipart boundary automatically.
+      headers.delete('Content-Type');
+    } else if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 

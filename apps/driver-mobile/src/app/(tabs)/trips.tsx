@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -120,9 +120,21 @@ export default function DriverTripsScreen() {
     [],
   );
 
+  const hasMountedRef = useRef(false);
+
   useEffect(() => {
     void loadTrips(selectedFilter, 0, 'initial');
   }, [selectedFilter, loadTrips]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasMountedRef.current) {
+        hasMountedRef.current = true;
+        return;
+      }
+      void loadTrips(selectedFilter, 0, 'refresh');
+    }, [selectedFilter, loadTrips]),
+  );
 
   const hasMore = trips.length < total;
 

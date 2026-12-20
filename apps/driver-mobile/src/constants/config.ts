@@ -17,4 +17,16 @@ export const API_ROUTES = {
   driverTrips: '/api/v1/driver/trips',
   driverTripDetail: (tripId: string) =>
     `/api/v1/driver/trips/${encodeURIComponent(tripId)}`,
+  driverTripStart: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}/start`,
+  driverTripComplete: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}/complete`,
+  driverTripInterruptions: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}/interruptions`,
+  driverTripEvidence: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}/evidence`,
+  driverTripCompletionReport: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}/completion-report`,
+  driverTripCompletionRevisions: (tripId: string) =>
+    `/api/v1/driver/trips/${encodeURIComponent(tripId)}/completion-report/revisions`,
 } as const;
