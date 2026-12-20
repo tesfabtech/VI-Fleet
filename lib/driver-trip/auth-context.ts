@@ -9,45 +9,19 @@ import {
   type AuthenticatedDriverProfile,
 } from "./types";
 import { resolveAuthorizationContextForUser, PERMISSIONS } from "@/lib/rbac";
+import {
+  isMobileAccessToken,
+  verifyMobileAccessTokenAndSession,
+} from "@/lib/mobile-auth/service";
 
-export async function resolveAuthContext(req?: Request | NextRequest): Promise<AuthContext> {
-  let userId: string | null = null;
-
-  // 1. Check Bearer token in Authorization header for API / mobile requests
-  const authHeader = req?.headers?.get("authorization");
-  if (authHeader && authHeader.toLowerCase().startsWith("bearer ")) {
-    const rawToken = authHeader.slice(7).trim();
-    if (rawToken) {
-      try {
-        const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || "";
-        if (secret && req && "cookies" in req) {
-          const decoded = await getToken({
-            req: req as NextRequest,
-            secret,
-          });
-          if (decoded?.sub) {
-            userId = decoded.sub;
-          }
-        }
-      } catch (err) {
-        console.warn("Failed to decode Bearer token:", err);
-      }
-    }
-  }
-
-  // 2. Fall back to standard Auth.js session cookie
-  if (!userId) {
-    const session = await auth();
-    if (session?.user?.id) {
-      userId = session.user.id;
-    }
-  }
-
-  if (!userId) {
-    throw new UnauthorizedError("Session expired or invalid authentication token. Please sign in.");
-  }
-
-  // 3. Resolve user and active organization from DB (never trust client payload)
+export async function resolveAuthContextForUserId(
+  userId: string,
+  options?: {
+    expectedOrganizationId?: string;
+    mobileSessionId?: string;
+  },
+): Promise<AuthContext> {
+  // Resolve user, active organization, and driver profile from DB (never trust client payload)
   const user = await prisma.user.findUnique({
     where: { id: userId },
     include: {
@@ -80,8 +54,23 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
     throw new UnauthorizedError("Account is inactive or has been suspended.");
   }
 
-  if (!user.organizationId || !user.organization || user.organization.deletedAt !== null || user.organization.status !== "ACTIVE") {
+  if (
+    !user.organizationId ||
+    !user.organization ||
+    user.organization.deletedAt !== null ||
+    user.organization.status !== "ACTIVE"
+  ) {
     throw new ForbiddenError("Your organization is inactive or not found.");
+  }
+
+  if (
+    options?.expectedOrganizationId &&
+    user.organizationId !== options.expectedOrganizationId
+  ) {
+    throw new UnauthorizedError(
+      "Session organization mismatch. Please sign in again.",
+      "SESSION_REVOKED",
+    );
   }
 
   const rbacContext = await resolveAuthorizationContextForUser(user.id);
@@ -89,7 +78,12 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
 
   let driverProfile: AuthenticatedDriverProfile | null = null;
   if (user.role === "DRIVER" || permissions.has(PERMISSIONS.TRIPS_EXECUTE)) {
-    if (user.driver && user.driver.deletedAt === null && user.driver.status === "ACTIVE") {
+    if (
+      user.driver &&
+      user.driver.deletedAt === null &&
+      user.driver.status === "ACTIVE" &&
+      user.driver.organizationId === user.organizationId
+    ) {
       driverProfile = {
         id: user.driver.id,
         userId: user.id,
@@ -119,7 +113,83 @@ export async function resolveAuthContext(req?: Request | NextRequest): Promise<A
     driver: driverProfile,
     permissions,
     rbacContext,
+    mobileSessionId: options?.mobileSessionId ?? null,
   };
+}
+
+export async function resolveAuthContext(
+  req?: Request | NextRequest,
+): Promise<AuthContext> {
+  let userId: string | null = null;
+  let expectedOrganizationId: string | undefined;
+  let mobileSessionId: string | undefined;
+
+  // 1. Check Authorization: Bearer header for mobile / API requests
+  const authHeader = req?.headers?.get("authorization");
+  if (authHeader && /^bearer(\s|$)/i.test(authHeader.trim())) {
+    const rawToken = authHeader.trim().slice(6).trim();
+    if (!rawToken) {
+      throw new UnauthorizedError(
+        "Missing authentication token.",
+        "INVALID_TOKEN",
+      );
+    }
+
+    // 1a. Native mobile access token (verified against HMAC signature + DB session)
+    if (isMobileAccessToken(rawToken)) {
+      const mobileSession = await verifyMobileAccessTokenAndSession(rawToken);
+      userId = mobileSession.userId;
+      expectedOrganizationId = mobileSession.organizationId;
+      mobileSessionId = mobileSession.sessionId;
+    } else {
+      // 1b. Existing Auth.js / NextAuth Bearer token compatibility
+      let decodedSub: string | null = null;
+      try {
+        const secret =
+          process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || "";
+        if (secret && req && "cookies" in req) {
+          const decoded = await getToken({
+            req: req as NextRequest,
+            secret,
+          });
+          if (decoded?.sub) {
+            decodedSub = decoded.sub;
+          }
+        }
+      } catch (err) {
+        console.warn("Failed to decode Bearer token:", err);
+      }
+
+      if (!decodedSub) {
+        throw new UnauthorizedError(
+          "Session expired or invalid authentication token. Please sign in.",
+          "INVALID_TOKEN",
+        );
+      }
+
+      userId = decodedSub;
+    }
+  }
+
+  // 2. Fall back to standard Auth.js session cookie (only when no Bearer header is sent)
+  if (!userId) {
+    const session = await auth();
+    if (session?.user?.id) {
+      userId = session.user.id;
+    }
+  }
+
+  if (!userId) {
+    throw new UnauthorizedError(
+      "Session expired or invalid authentication token. Please sign in.",
+    );
+  }
+
+  // 3. Resolve user, organization, RBAC, and driver profile from DB
+  return resolveAuthContextForUserId(userId, {
+    expectedOrganizationId,
+    mobileSessionId,
+  });
 }
 
 export { requireDriverRole, requireTransportManagerRole } from "./role-guards";

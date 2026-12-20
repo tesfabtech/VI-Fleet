@@ -486,6 +486,8 @@ model Organization {
   approvalWorkflowEvents          ApprovalWorkflowEvent[]
   workflowConfigAuditEvents       WorkflowConfigAuditEvent[]
   archiveAuditEvents              ArchiveAuditEvent[]
+  mobileAuthSessions              MobileAuthSession[]
+  mobileRefreshTokens             MobileRefreshToken[]
 
   application OrganizationApplication?
 
@@ -744,6 +746,7 @@ model User {
   smartphoneTrackingSessions    SmartphoneTrackingSession[]
   manualVehicleOverrides        VehicleTrackingState[]      @relation("VehicleTrackingManualOverrideBy")
   gpsDeviceAuditEvents          GPSDeviceAuditEvent[]       @relation("GPSDeviceAuditActor")
+  mobileAuthSessions            MobileAuthSession[]
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -2278,4 +2281,65 @@ model ArchiveAuditEvent {
   @@index([organizationId, entityType, entityId])
   @@index([actorId])
   @@map("archive_audit_events")
+}
+
+// ============================================================
+// MOBILE AUTH SESSION & REFRESH TOKEN (Issue #70 Phase 2)
+// ============================================================
+
+model MobileAuthSession {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  userId         String @map("user_id") @db.Uuid
+
+  deviceName String? @map("device_name") @db.VarChar(150)
+  platform   String? @db.VarChar(32)
+  appVersion String? @map("app_version") @db.VarChar(50)
+
+  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
+  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(6)
+  lastRefreshedAt DateTime? @map("last_refreshed_at") @db.Timestamptz(6)
+
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason String?   @map("revoked_reason") @db.VarChar(100)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user          User                 @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
+  refreshTokens MobileRefreshToken[]
+
+  @@unique([organizationId, id])
+  @@index([userId, revokedAt, expiresAt])
+  @@index([organizationId, userId, createdAt])
+  @@index([expiresAt])
+  @@map("mobile_auth_sessions")
+}
+
+model MobileRefreshToken {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  sessionId      String @map("session_id") @db.Uuid
+
+  tokenHash  String @unique @map("token_hash") @db.VarChar(128)
+  generation Int    @default(0)
+
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+
+  replacedByTokenId String? @unique @map("replaced_by_token_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  session         MobileAuthSession   @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
+  replacedByToken MobileRefreshToken? @relation("MobileRefreshTokenRotation", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
+  replacesToken   MobileRefreshToken? @relation("MobileRefreshTokenRotation")
+
+  @@index([sessionId, revokedAt])
+  @@index([organizationId, sessionId])
+  @@index([expiresAt])
+  @@map("mobile_refresh_tokens")
 }
