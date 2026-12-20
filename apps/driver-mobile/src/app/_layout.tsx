@@ -1,9 +1,14 @@
+// Import top-level background GPS task definition before any React mounts.
+import '@/services/tracking-task';
+
+import * as Network from 'expo-network';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Pressable,
   StyleSheet,
   Text,
@@ -14,6 +19,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/colors';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { trackingController } from '@/services/tracking-controller';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -95,13 +101,50 @@ function RestoringSessionScreen() {
 function RootNavigator() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
-  const { status } = useAuth();
+  const { status, driver, organization } = useAuth();
+  const wasConnectedRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     if (status !== 'restoring') {
       void SplashScreen.hideAsync();
     }
   }, [status]);
+
+  // Reconcile tracking state whenever the app returns to the foreground or
+  // connectivity is restored while authenticated.
+  useEffect(() => {
+    if (status !== 'authenticated' || !driver?.id || !organization?.id) {
+      return;
+    }
+
+    const authCtx = {
+      driverId: driver.id,
+      organizationId: organization.id,
+    };
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        void trackingController.reconcileWithBackend(authCtx);
+      } else if (nextState === 'background') {
+        void trackingController.handleAppBackgrounded();
+      }
+    });
+
+    const netSub = Network.addNetworkStateListener((state) => {
+      const connected = Boolean(
+        state.isConnected && state.isInternetReachable !== false,
+      );
+      if (connected && wasConnectedRef.current === false) {
+        void trackingController.handleNetworkReconnected();
+      }
+      wasConnectedRef.current = connected;
+    });
+
+    return () => {
+      appStateSub.remove();
+      netSub.remove();
+    };
+  }, [status, driver?.id, organization?.id]);
 
   if (status === 'restoring') {
     return <RestoringSessionScreen />;

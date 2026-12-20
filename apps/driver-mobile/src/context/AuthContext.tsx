@@ -16,6 +16,7 @@ import {
   loginDriver,
   logoutDriver,
 } from '@/services/auth-service';
+import { trackingController } from '@/services/tracking-controller';
 import {
   ApiError,
   type MobileAuthDriver,
@@ -82,8 +83,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(current.session);
       setError(null);
       setStatus('authenticated');
+      void trackingController.reconcileWithBackend({
+        driverId: current.driver.id,
+        organizationId: current.organization.id,
+      });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        await trackingController.handleAuthInvalidated();
         await clearStoredDriverSession();
         resetToUnauthenticated(err.message);
         return;
@@ -100,6 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     registerSessionInvalidatedHandler((reason) => {
+      void trackingController.handleAuthInvalidated();
       resetToUnauthenticated(reason);
     });
 
@@ -121,6 +128,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDriver(result.driver);
       setSession(result.session);
       setStatus('authenticated');
+      void trackingController.reconcileWithBackend({
+        driverId: result.driver.id,
+        organizationId: result.organization.id,
+      });
     } catch (err) {
       const message =
         err instanceof Error
@@ -134,6 +145,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setIsSigningOut(true);
     try {
+      // Stop native GPS updates and send best-effort STOP while tokens are still valid.
+      await trackingController.handleLogout();
       await logoutDriver();
     } finally {
       setIsSigningOut(false);

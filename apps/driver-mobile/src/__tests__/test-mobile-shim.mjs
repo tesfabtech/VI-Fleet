@@ -13,5 +13,43 @@ Module._load = function patchedLoad(request, parent, isMain) {
       deleteItemAsync: async () => {},
     };
   }
+  if (request === 'expo-constants') {
+    return { default: { expoConfig: { version: '1.0.0' } }, expoConfig: { version: '1.0.0' } };
+  }
+  if (request === 'expo-device') {
+    return { modelName: 'TestDevice', deviceName: 'TestDevice' };
+  }
+  if (request === 'react-native') {
+    return {
+      Platform: {
+        OS: 'android',
+        select: (obj) => obj.android ?? obj.default,
+      },
+      AppState: {
+        currentState: 'active',
+        addEventListener: () => ({ remove: () => {} }),
+      },
+    };
+  }
+  if (request === 'expo-location') {
+    return {
+      Accuracy: { High: 4 },
+      hasStartedLocationUpdatesAsync: async () => false,
+      startLocationUpdatesAsync: async () => {},
+      stopLocationUpdatesAsync: async () => {},
+      hasServicesEnabledAsync: async () => true,
+      getForegroundPermissionsAsync: async () => ({ granted: false, canAskAgain: true }),
+      getBackgroundPermissionsAsync: async () => ({ granted: false, canAskAgain: true }),
+      requestForegroundPermissionsAsync: async () => ({ granted: false, canAskAgain: true }),
+      requestBackgroundPermissionsAsync: async () => ({ granted: false, canAskAgain: true }),
+      watchPositionAsync: async () => ({ remove: () => {} }),
+    };
+  }
+  if (request === 'expo-task-manager') {
+    return {
+      isTaskDefined: () => false,
+      defineTask: () => {},
+    };
+  }
   return originalLoad.apply(this, [request, parent, isMain]);
 };

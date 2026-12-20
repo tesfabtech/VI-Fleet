@@ -20,7 +20,12 @@ import {
 import { processNormalizedGpsBatch } from "./ingestion-service";
 import { subscribeOrganizationTrackingUpdates } from "./realtime-hub";
 import { runGpsRetentionCleanup } from "./retention-service";
-import { resolveDriverActiveTrackingSession } from "./smartphone-session-service";
+import {
+  resolveDriverActiveTrackingSession,
+  stopDriverActiveTrackingSession,
+} from "./smartphone-session-service";
+import { createMobileSessionForLogin } from "@/lib/mobile-auth/service";
+import { POST as heartbeatRoutePost } from "@/app/api/v1/driver/tracking/heartbeat/route";
 import {
   getLiveFleetSnapshot,
   getOrganizationTripTrackingReports,
@@ -829,6 +834,423 @@ test("Categories B, C, D, E, F, G, H, I, J: Unified GPS ingestion, failover, tri
       unsubscribe();
     }
   } finally {
+    await cleanupTestOrganization(org.id);
+  }
+});
+
+test("Smartphone tracking session lifecycle: PAUSED reuse, device superseding, idempotent STOP, and concurrency", async () => {
+  const suffix = uid("SM-LIFE");
+  const org = await prisma.organization.create({
+    data: {
+      name: `Smartphone Session Org ${suffix}`,
+      code: suffix.slice(0, 20),
+      status: "ACTIVE",
+    },
+  });
+
+  try {
+    await prisma.$executeRawUnsafe(
+      `SELECT provision_organization_built_in_roles('${org.id}'::uuid);`,
+    );
+
+    const dept = await prisma.department.create({
+      data: { organizationId: org.id, name: "Dispatch", status: "ACTIVE" },
+    });
+    const passwordHash = await hash("SmTest#1234", 4);
+
+    const [driverUser, otherDriverUser, requester] = await Promise.all([
+      prisma.user.create({
+        data: {
+          organizationId: org.id,
+          firstName: "Primary",
+          lastName: "Driver",
+          email: `sm-d1-${suffix}@example.com`,
+          passwordHash,
+          role: "DRIVER",
+          status: "ACTIVE",
+        },
+      }),
+      prisma.user.create({
+        data: {
+          organizationId: org.id,
+          firstName: "Other",
+          lastName: "Driver",
+          email: `sm-d2-${suffix}@example.com`,
+          passwordHash,
+          role: "DRIVER",
+          status: "ACTIVE",
+        },
+      }),
+      prisma.user.create({
+        data: {
+          organizationId: org.id,
+          departmentId: dept.id,
+          firstName: "Req",
+          lastName: "User",
+          email: `sm-req-${suffix}@example.com`,
+          passwordHash,
+          role: "DEPARTMENT_USER",
+          status: "ACTIVE",
+        },
+      }),
+    ]);
+
+    const [driver, otherDriver] = await Promise.all([
+      prisma.driver.create({
+        data: {
+          organizationId: org.id,
+          userId: driverUser.id,
+          firstName: "Primary",
+          lastName: "Driver",
+          licenseNumber: `SM-LIC-1-${suffix}`,
+          status: "ACTIVE",
+        },
+      }),
+      prisma.driver.create({
+        data: {
+          organizationId: org.id,
+          userId: otherDriverUser.id,
+          firstName: "Other",
+          lastName: "Driver",
+          licenseNumber: `SM-LIC-2-${suffix}`,
+          status: "ACTIVE",
+        },
+      }),
+    ]);
+
+    const vehicle = await prisma.vehicle.create({
+      data: {
+        organizationId: org.id,
+        registrationNumber: `SM-${suffix.slice(-8)}`,
+        make: "Toyota",
+        model: "Hiace",
+        year: 2024,
+        vehicleType: "VAN",
+        seatingCapacity: 12,
+        currentOdometer: 5000,
+        status: "ACTIVE",
+        availability: "ASSIGNED",
+      },
+    });
+
+    const req = await prisma.transportationRequest.create({
+      data: {
+        organizationId: org.id,
+        departmentId: dept.id,
+        requestedById: requester.id,
+        purpose: "Smartphone lifecycle test",
+        description: "Verify PAUSED session reuse and STOP semantics.",
+        origin: "HQ",
+        destination: "Airport",
+        requestedStart: new Date(Date.now() - 10 * 60_000),
+        requestedEnd: new Date(Date.now() + 60 * 60_000),
+        passengerCount: 2,
+        status: "APPROVED",
+      },
+    });
+
+    const trip = await prisma.trip.create({
+      data: {
+        organizationId: org.id,
+        transportationRequestId: req.id,
+        vehicleId: vehicle.id,
+        driverId: driver.id,
+        status: "IN_PROGRESS",
+        scheduledStart: req.requestedStart,
+        scheduledEnd: req.requestedEnd,
+        actualStart: new Date(Date.now() - 5 * 60_000),
+      },
+    });
+
+    const driverRbac = await resolveAuthorizationContextForUser(driverUser.id);
+    const driverAuth = {
+      userId: driverUser.id,
+      userName: "Primary Driver",
+      userEmail: driverUser.email,
+      role: "DRIVER" as const,
+      organizationId: org.id,
+      organizationName: org.name,
+      driver: {
+        id: driver.id,
+        userId: driverUser.id,
+        organizationId: org.id,
+        firstName: driver.firstName,
+        lastName: driver.lastName,
+        phone: null,
+        licenseNumber: driver.licenseNumber,
+        status: driver.status,
+        preferredVehicleId: null,
+      },
+      permissions: driverRbac?.effectivePermissions ?? new Set<string>(),
+      rbacContext: driverRbac,
+    };
+
+    const mobileSession = await createMobileSessionForLogin({
+      email: driverUser.email!,
+      password: "SmTest#1234",
+      deviceName: "Android Test",
+      platform: "android",
+      appVersion: "1.0.0",
+    });
+
+    const callHeartbeat = async (payload: Record<string, unknown>) => {
+      const reqObj = new NextRequest(
+        "http://localhost:3000/api/v1/driver/tracking/heartbeat",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${mobileSession.accessToken}`,
+          },
+          body: JSON.stringify(payload),
+        },
+      );
+      const res = await heartbeatRoutePost(reqObj);
+      const json = (await res.json()) as {
+        ok: boolean;
+        data?: {
+          sessionId?: string;
+          tripId: string;
+          vehicleId: string;
+          status: string;
+        };
+      };
+      return { status: res.status, json };
+    };
+
+    // 1. STOP with no existing session returns ENDED without creating any row
+    const initialStop = await callHeartbeat({ action: "STOP" });
+    assert.equal(initialStop.status, 200);
+    assert.equal(initialStop.json.ok, true);
+    assert.equal(initialStop.json.data?.status, "ENDED");
+    assert.equal(
+      await prisma.smartphoneTrackingSession.count({
+        where: { organizationId: org.id, tripId: trip.id },
+      }),
+      0,
+    );
+
+    // 2. Initial HEARTBEAT creates single ACTIVE session with clientSessionKey
+    const hb1 = await callHeartbeat({
+      action: "HEARTBEAT",
+      clientSessionKey: "android-dev-1",
+      clientDeviceLabel: "Pixel Test",
+    });
+    assert.equal(hb1.status, 200);
+    assert.equal(hb1.json.data?.status, "ACTIVE");
+    const firstSessionId = hb1.json.data?.sessionId;
+    assert.ok(firstSessionId);
+
+    // 3. Repeated HEARTBEAT reuses exact same session ID and key
+    const hb2 = await callHeartbeat({
+      action: "HEARTBEAT",
+      clientSessionKey: "android-dev-1",
+    });
+    assert.equal(hb2.status, 200);
+    assert.equal(hb2.json.data?.sessionId, firstSessionId);
+    assert.equal(
+      await prisma.smartphoneTrackingSession.count({
+        where: { organizationId: org.id, tripId: trip.id },
+      }),
+      1,
+    );
+
+    // 4. ACTIVE -> PAUSED reuses same session
+    const pause1 = await callHeartbeat({
+      action: "PAUSE",
+      clientSessionKey: "android-dev-1",
+    });
+    assert.equal(pause1.status, 200);
+    assert.equal(pause1.json.data?.status, "PAUSED");
+    assert.equal(pause1.json.data?.sessionId, firstSessionId);
+
+    // 5. Repeated PAUSE / PERMISSION_DENIED does NOT create additional sessions
+    const pause2 = await callHeartbeat({
+      action: "PERMISSION_DENIED",
+      clientSessionKey: "android-dev-1",
+    });
+    assert.equal(pause2.status, 200);
+    assert.equal(pause2.json.data?.status, "PAUSED");
+    assert.equal(pause2.json.data?.sessionId, firstSessionId);
+    assert.equal(
+      await prisma.smartphoneTrackingSession.count({
+        where: { organizationId: org.id, tripId: trip.id },
+      }),
+      1,
+    );
+
+    // 6. PAUSED -> ACTIVE resumes the same session ID and preserves clientSessionKey
+    const resume = await callHeartbeat({
+      action: "HEARTBEAT",
+      clientSessionKey: "android-dev-1",
+    });
+    assert.equal(resume.status, 200);
+    assert.equal(resume.json.data?.status, "ACTIVE");
+    assert.equal(resume.json.data?.sessionId, firstSessionId);
+    const resumedRow = await prisma.smartphoneTrackingSession.findUniqueOrThrow({
+      where: { id: firstSessionId },
+    });
+    assert.equal(resumedRow.status, "ACTIVE");
+    assert.equal(resumedRow.clientSessionKey, "android-dev-1");
+    assert.equal(
+      await prisma.smartphoneTrackingSession.count({
+        where: { organizationId: org.id, tripId: trip.id },
+      }),
+      1,
+    );
+
+    // 7. Also verify omitting clientSessionKey on PAUSED -> ACTIVE preserves stored key
+    await callHeartbeat({ action: "PAUSE" });
+    const resumeWithoutKey = await callHeartbeat({ action: "HEARTBEAT" });
+    assert.equal(resumeWithoutKey.json.data?.sessionId, firstSessionId);
+    const preservedKeyRow =
+      await prisma.smartphoneTrackingSession.findUniqueOrThrow({
+        where: { id: firstSessionId },
+      });
+    assert.equal(preservedKeyRow.clientSessionKey, "android-dev-1");
+
+    // 8. Different clientSessionKey supersedes old session (including when PAUSED)
+    await callHeartbeat({
+      action: "PAUSE",
+      clientSessionKey: "android-dev-1",
+    });
+    const replaced = await callHeartbeat({
+      action: "HEARTBEAT",
+      clientSessionKey: "android-dev-2",
+      clientDeviceLabel: "Second Phone",
+    });
+    assert.equal(replaced.status, 200);
+    const secondSessionId = replaced.json.data?.sessionId;
+    assert.ok(secondSessionId && secondSessionId !== firstSessionId);
+    const oldSessionRow =
+      await prisma.smartphoneTrackingSession.findUniqueOrThrow({
+        where: { id: firstSessionId },
+      });
+    assert.equal(oldSessionRow.status, "ENDED");
+    assert.equal(oldSessionRow.endReason, "SUPERSEDED_BY_NEW_DEVICE");
+
+    // 9. STOP closes an ACTIVE session without closing another driver's session
+    const otherDriversSession = await prisma.smartphoneTrackingSession.create({
+      data: {
+        organizationId: org.id,
+        tripId: trip.id,
+        driverId: otherDriver.id,
+        vehicleId: vehicle.id,
+        userId: otherDriverUser.id,
+        clientSessionKey: "other-driver-phone",
+        status: "PAUSED",
+      },
+    });
+    const stopActive = await stopDriverActiveTrackingSession(driverAuth);
+    assert.equal(stopActive.closedCount, 1);
+    const stoppedActiveRow =
+      await prisma.smartphoneTrackingSession.findUniqueOrThrow({
+        where: { id: secondSessionId },
+      });
+    assert.equal(stoppedActiveRow.status, "ENDED");
+    assert.equal(stoppedActiveRow.endReason, "DRIVER_STOPPED");
+    const untouchedOtherRow =
+      await prisma.smartphoneTrackingSession.findUniqueOrThrow({
+        where: { id: otherDriversSession.id },
+      });
+    assert.equal(untouchedOtherRow.status, "PAUSED");
+
+    // Clean up otherDriver's synthetic row so subsequent trip checks only see primary driver
+    await prisma.smartphoneTrackingSession.delete({
+      where: { id: otherDriversSession.id },
+    });
+
+    // 10. STOP closes a PAUSED session without creating any extra row
+    const pauseBeforeStop = await callHeartbeat({
+      action: "PAUSE",
+      clientSessionKey: "android-dev-2",
+    });
+    const pausedId = pauseBeforeStop.json.data?.sessionId;
+    assert.ok(pausedId);
+    assert.equal(pauseBeforeStop.json.data?.status, "PAUSED");
+    const stopPaused = await callHeartbeat({ action: "STOP" });
+    assert.equal(stopPaused.status, 200);
+    assert.equal(stopPaused.json.data?.status, "ENDED");
+    const stoppedPausedRow =
+      await prisma.smartphoneTrackingSession.findUniqueOrThrow({
+        where: { id: pausedId },
+      });
+    assert.equal(stoppedPausedRow.status, "ENDED");
+    assert.equal(stoppedPausedRow.endReason, "DRIVER_STOPPED");
+
+    // 11. Concurrent HEARTBEAT / PAUSE requests do not create duplicate open sessions
+    const countBeforeConcurrent =
+      await prisma.smartphoneTrackingSession.count({
+        where: { organizationId: org.id, tripId: trip.id },
+      });
+    const concurrentResults = await Promise.all([
+      resolveDriverActiveTrackingSession(driverAuth, {
+        clientSessionKey: "android-dev-3",
+        statusHint: "ACTIVE",
+        touchLastPingAt: true,
+      }),
+      resolveDriverActiveTrackingSession(driverAuth, {
+        clientSessionKey: "android-dev-3",
+        statusHint: "PAUSED",
+        touchLastPingAt: true,
+      }),
+      resolveDriverActiveTrackingSession(driverAuth, {
+        clientSessionKey: "android-dev-3",
+        statusHint: "ACTIVE",
+        touchLastPingAt: true,
+      }),
+      resolveDriverActiveTrackingSession(driverAuth, {
+        clientSessionKey: "android-dev-3",
+        statusHint: "PAUSED",
+        touchLastPingAt: true,
+      }),
+    ]);
+    const uniqueConcurrentIds = new Set(
+      concurrentResults.map((r) => r.session.id),
+    );
+    assert.equal(uniqueConcurrentIds.size, 1);
+    const countAfterConcurrent =
+      await prisma.smartphoneTrackingSession.count({
+        where: { organizationId: org.id, tripId: trip.id },
+      });
+    assert.equal(countAfterConcurrent, countBeforeConcurrent + 1);
+
+    // 12. Explicit selection prefers ACTIVE over a newer legacy PAUSED session
+    const activeWinner = await prisma.smartphoneTrackingSession.findFirstOrThrow({
+      where: { organizationId: org.id, tripId: trip.id, status: "ACTIVE" },
+    }).catch(async () => {
+      return (
+        await resolveDriverActiveTrackingSession(driverAuth, {
+          clientSessionKey: "android-dev-3",
+          statusHint: "ACTIVE",
+        })
+      ).session;
+    });
+    const newerLegacyPaused = await prisma.smartphoneTrackingSession.create({
+      data: {
+        organizationId: org.id,
+        tripId: trip.id,
+        driverId: driver.id,
+        vehicleId: vehicle.id,
+        userId: driverUser.id,
+        clientSessionKey: "android-dev-3",
+        status: "PAUSED",
+        startedAt: new Date(activeWinner.startedAt.getTime() + 60_000),
+      },
+    });
+    const preferred = await resolveDriverActiveTrackingSession(driverAuth, {
+      clientSessionKey: "android-dev-3",
+      statusHint: "ACTIVE",
+    });
+    assert.equal(preferred.session.id, activeWinner.id);
+    assert.notEqual(preferred.session.id, newerLegacyPaused.id);
+  } finally {
+    await prisma.mobileRefreshToken.deleteMany({
+      where: { organizationId: org.id },
+    });
+    await prisma.mobileAuthSession.deleteMany({
+      where: { organizationId: org.id },
+    });
     await cleanupTestOrganization(org.id);
   }
 });

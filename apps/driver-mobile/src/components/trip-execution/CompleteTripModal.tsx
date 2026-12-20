@@ -11,6 +11,7 @@ import {
 
 import { Colors, type AppPalette } from '@/constants/colors';
 import { hasActiveSession } from '@/services/api-client';
+import { trackingController } from '@/services/tracking-controller';
 import {
   completeDriverTrip,
   uploadDriverEvidence,
@@ -203,6 +204,10 @@ export function CompleteTripModal({
         evidenceId,
       });
       if (isStale()) return;
+
+      // Stop native GPS tracking and expire remaining buffered samples ONLY
+      // after the backend confirms trip completion.
+      await trackingController.handleTripCompleted(requestTripId);
 
       onSuccess(
         result.alreadyCompleted

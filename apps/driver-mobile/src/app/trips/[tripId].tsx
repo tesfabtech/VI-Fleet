@@ -17,12 +17,14 @@ import {
   StatusPill,
   TripStatusBadge,
 } from '@/components/StatusBadge';
+import { TripTrackingStatusCard } from '@/components/tracking/TripTrackingStatusCard';
 import { CompleteTripModal } from '@/components/trip-execution/CompleteTripModal';
 import { EvidenceUploadModal } from '@/components/trip-execution/EvidenceUploadModal';
 import { InterruptionModal } from '@/components/trip-execution/InterruptionModal';
 import { RevisionModal } from '@/components/trip-execution/RevisionModal';
 import { StartTripModal } from '@/components/trip-execution/StartTripModal';
 import { Colors, type AppPalette } from '@/constants/colors';
+import { useTripTrackingStatus } from '@/hooks/useTripTrackingStatus';
 import { fetchDriverTripDetail } from '@/services/driver-service';
 import { ApiError } from '@/types/auth';
 import type { DriverTripDetailResponse } from '@/types/driver';
@@ -68,6 +70,7 @@ export default function TripDetailScreen() {
   );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const tracking = useTripTrackingStatus();
   const requestIdRef = useRef(0);
 
   const loadDetail = useCallback(
@@ -577,6 +580,18 @@ export default function TripDetailScreen() {
         ) : null}
       </SectionCard>
 
+      {trip.status === 'IN_PROGRESS' ||
+      tracking.status.activeTripId === trip.id ? (
+        <TripTrackingStatusCard
+          status={tracking.status}
+          palette={palette}
+          onPause={tracking.pause}
+          onResume={tracking.resume}
+          onSyncNow={tracking.syncNow}
+          onRequestPermissions={tracking.requestPermissions}
+        />
+      ) : null}
+
       {/* Schedule & Timestamps */}
       <SectionCard title="Schedule" palette={palette}>
         <View style={styles.gridRow}>
@@ -974,6 +989,13 @@ export default function TripDetailScreen() {
         visible={activeModal === 'start'}
         tripId={trip.id}
         vehicleCurrentOdometer={trip.vehicle.currentOdometer}
+        trackingContext={{
+          tripId: trip.id,
+          organizationId: trip.organizationId,
+          driverId: trip.driverId,
+          vehicleId: trip.vehicleId,
+          routeLabel: `${req.origin} → ${req.destination}`,
+        }}
         palette={palette}
         onClose={() => setActiveModal(null)}
         onSuccess={handleActionSuccess}

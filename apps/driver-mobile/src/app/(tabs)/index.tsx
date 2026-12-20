@@ -17,9 +17,11 @@ import {
   LoadingState,
 } from '@/components/StateViews';
 import { DriverStatusBadge } from '@/components/StatusBadge';
+import { TripTrackingStatusCard } from '@/components/tracking/TripTrackingStatusCard';
 import { TripSummaryCard } from '@/components/TripSummaryCard';
 import { Colors } from '@/constants/colors';
 import { useAuth } from '@/context/AuthContext';
+import { useTripTrackingStatus } from '@/hooks/useTripTrackingStatus';
 import { fetchDriverDashboard } from '@/services/driver-service';
 import type { DriverDashboardResponse } from '@/types/driver';
 import { resolveTripContact } from '@/utils/trip-format';
@@ -29,6 +31,7 @@ export default function DriverDashboardScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
   const { user, organization, driver: authDriver } = useAuth();
+  const tracking = useTripTrackingStatus();
 
   const [dashboard, setDashboard] = useState<DriverDashboardResponse | null>(
     null,
@@ -247,6 +250,19 @@ export default function DriverDashboardScreen() {
                 />
               )}
             </View>
+
+            {scopedDashboard?.activeTrip ||
+            tracking.status.activeTripId ||
+            tracking.status.pendingCount > 0 ? (
+              <TripTrackingStatusCard
+                status={tracking.status}
+                palette={palette}
+                onPause={tracking.pause}
+                onResume={tracking.resume}
+                onSyncNow={tracking.syncNow}
+                onRequestPermissions={tracking.requestPermissions}
+              />
+            ) : null}
 
             {/* Other Upcoming Trips */}
             {otherScheduledTrips.length > 0 ? (

@@ -10,11 +10,13 @@ import {
 
 import { Colors, type AppPalette } from '@/constants/colors';
 import { hasActiveSession } from '@/services/api-client';
+import { trackingController } from '@/services/tracking-controller';
 import {
   startDriverTrip,
   uploadDriverEvidence,
 } from '@/services/trip-execution-service';
 import type { EvidenceAssetInput } from '@/types/driver';
+import type { ActiveTripTrackingContext } from '@/types/tracking';
 import {
   type CachedUploadedEvidence,
   isStaleModalRequest,
@@ -33,6 +35,7 @@ export function StartTripModal({
   visible,
   tripId,
   vehicleCurrentOdometer,
+  trackingContext,
   palette,
   onClose,
   onSuccess,
@@ -40,6 +43,7 @@ export function StartTripModal({
   visible: boolean;
   tripId: string;
   vehicleCurrentOdometer: number | null;
+  trackingContext?: ActiveTripTrackingContext | null;
   palette: AppPalette;
   onClose: () => void;
   onSuccess: (message: string) => void;
@@ -176,6 +180,14 @@ export function StartTripModal({
         evidenceId,
       });
       if (isStale()) return;
+
+      // Only start native GPS tracking after backend confirms trip start.
+      if (trackingContext) {
+        void trackingController.startTrackingForTrip({
+          ...trackingContext,
+          tripId: requestTripId,
+        });
+      }
 
       onSuccess(
         result.alreadyStarted

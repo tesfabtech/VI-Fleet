@@ -29,4 +29,6 @@ export const API_ROUTES = {
     `/api/v1/driver/trips/${encodeURIComponent(tripId)}/completion-report`,
   driverTripCompletionRevisions: (tripId: string) =>
     `/api/v1/driver/trips/${encodeURIComponent(tripId)}/completion-report/revisions`,
+  driverTrackingHeartbeat: '/api/v1/driver/tracking/heartbeat',
+  driverTrackingLocations: '/api/v1/driver/tracking/locations',
 } as const;
