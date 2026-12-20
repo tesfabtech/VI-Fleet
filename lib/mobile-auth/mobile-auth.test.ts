@@ -310,6 +310,67 @@ test("successful mobile login creates session, hashes refresh token, and exclude
   assert.equal(storedToken.tokenHash, hashMobileRefreshToken(result.refreshToken));
 });
 
+test("failed refresh-token insert rolls back mobile session creation atomically", async () => {
+  const existingLogin = await createMobileSessionForLogin({
+    email: fx.activeDriverEmail,
+    password: TEST_PASSWORD,
+    deviceName: "Existing Token Seed Device",
+    platform: "android",
+  });
+  const duplicateTokenHash = hashMobileRefreshToken(existingLogin.refreshToken);
+
+  const originalCreate = prisma.mobileRefreshToken.create.bind(
+    prisma.mobileRefreshToken,
+  );
+
+  // Force the second statement inside the real batch transaction to violate
+  // mobile_refresh_tokens_token_hash_key in PostgreSQL without altering production code.
+  (
+    prisma.mobileRefreshToken as unknown as {
+      create: typeof originalCreate;
+    }
+  ).create = ((args: Parameters<typeof originalCreate>[0]) =>
+    originalCreate({
+      ...args,
+      data: {
+        ...args.data,
+        tokenHash: duplicateTokenHash,
+      },
+    })) as unknown as typeof originalCreate;
+
+  try {
+    await assert.rejects(
+      () =>
+        createMobileSessionForLogin({
+          email: fx.activeDriverEmail,
+          password: TEST_PASSWORD,
+          deviceName: "Rollback Test Device",
+          platform: "android",
+        }),
+      (err: unknown) =>
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        (err as { code?: unknown }).code === "P2002",
+    );
+  } finally {
+    (
+      prisma.mobileRefreshToken as unknown as {
+        create: typeof originalCreate;
+      }
+    ).create = originalCreate;
+  }
+
+  const orphanCount = await prisma.mobileAuthSession.count({
+    where: {
+      organizationId: fx.activeOrgId,
+      userId: fx.activeDriverUserId,
+      deviceName: "Rollback Test Device",
+    },
+  });
+  assert.equal(orphanCount, 0);
+});
+
 test("invalid credentials, inactive user, and inactive org all fail with generic INVALID_CREDENTIALS", async () => {
   const cases = [
     { email: fx.activeDriverEmail, password: "wrong-password" },

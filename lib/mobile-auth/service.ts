@@ -461,11 +461,13 @@ export async function createMobileSessionForLogin(
   const platform = sanitizeOptionalMetadata(input.platform, 32);
   const appVersion = sanitizeOptionalMetadata(input.appVersion, 50);
 
+  const sessionId = randomUUID();
   const { rawToken: refreshToken, tokenHash } = generateMobileRefreshToken();
 
-  const session = await prisma.$transaction(async (tx) => {
-    const createdSession = await tx.mobileAuthSession.create({
+  const [session] = await prisma.$transaction([
+    prisma.mobileAuthSession.create({
       data: {
+        id: sessionId,
         organizationId: authContext.organizationId,
         userId: authContext.userId,
         deviceName,
@@ -482,20 +484,17 @@ export async function createMobileSessionForLogin(
         expiresAt: true,
         lastRefreshedAt: true,
       },
-    });
-
-    await tx.mobileRefreshToken.create({
+    }),
+    prisma.mobileRefreshToken.create({
       data: {
         organizationId: authContext.organizationId,
-        sessionId: createdSession.id,
+        sessionId,
         tokenHash,
         generation: 0,
         expiresAt: sessionExpiresAt,
       },
-    });
-
-    return createdSession;
-  });
+    }),
+  ]);
 
   const { token: accessToken, expiresAt: accessTokenExpiresAt } =
     mintMobileAccessToken({
