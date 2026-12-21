@@ -51,5 +51,27 @@ Module._load = function patchedLoad(request, parent, isMain) {
       defineTask: () => {},
     };
   }
+  if (request === 'expo-notifications') {
+    return {
+      AndroidImportance: { HIGH: 4 },
+      setNotificationHandler: () => {},
+      setNotificationChannelAsync: async () => null,
+      getPermissionsAsync: async () => ({
+        granted: false,
+        status: 'undetermined',
+        canAskAgain: true,
+      }),
+      requestPermissionsAsync: async () => ({
+        granted: false,
+        status: 'denied',
+        canAskAgain: true,
+      }),
+      getExpoPushTokenAsync: async () => ({ data: '' }),
+      addNotificationReceivedListener: () => ({ remove: () => {} }),
+      addNotificationResponseReceivedListener: () => ({ remove: () => {} }),
+      addPushTokenListener: () => ({ remove: () => {} }),
+      getLastNotificationResponseAsync: async () => null,
+    };
+  }
   return originalLoad.apply(this, [request, parent, isMain]);
 };

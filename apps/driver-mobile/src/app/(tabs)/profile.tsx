@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DriverStatusBadge } from '@/components/StatusBadge';
 import { Colors } from '@/constants/colors';
 import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationContext';
 import { fetchCurrentDriverSession } from '@/services/auth-service';
 import type { MobileMeResponse } from '@/types/auth';
 import { formatDateTime, formatEnumLabel } from '@/utils/trip-format';
@@ -23,6 +25,7 @@ export default function DriverProfileScreen() {
   const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
   const { user, organization, driver, session, signOut, isSigningOut } =
     useAuth();
+  const notifications = useNotifications();
 
   const [freshProfile, setFreshProfile] = useState<MobileMeResponse | null>(
     null,
@@ -212,6 +215,79 @@ export default function DriverProfileScreen() {
           </View>
         </View>
 
+        {/* Push Notifications Preferences */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <Text
+            style={[styles.sectionTitle, { color: palette.textSecondary }]}
+          >
+            Push Notifications
+          </Text>
+          <View style={styles.rowsBlock}>
+            <InfoRow
+              label="Status"
+              value={
+                notifications.permission.status === 'granted'
+                  ? 'Enabled'
+                  : notifications.permission.status === 'denied'
+                    ? 'Disabled in Settings'
+                    : notifications.permission.status === 'unavailable'
+                      ? 'Unavailable'
+                      : 'Not Enabled'
+              }
+              palette={palette}
+            />
+            <InfoRow
+              label="Unread Alerts"
+              value={String(notifications.unreadCount)}
+              palette={palette}
+            />
+          </View>
+          {notifications.permission.status !== 'granted' ? (
+            <Pressable
+              onPress={() => {
+                if (
+                  notifications.permission.status === 'denied' &&
+                  !notifications.permission.canAskAgain
+                ) {
+                  void Linking.openSettings();
+                } else {
+                  void notifications.enableNotifications();
+                }
+              }}
+              disabled={notifications.isRegistering}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.notifActionBtn,
+                {
+                  backgroundColor: palette.badgeBackground,
+                  borderColor: Colors.brand.blue,
+                  opacity: notifications.isRegistering
+                    ? 0.65
+                    : pressed
+                      ? 0.85
+                      : 1,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.notifActionText, { color: palette.badgeText }]}
+              >
+                {notifications.permission.status === 'denied' &&
+                !notifications.permission.canAskAgain
+                  ? 'Open Notification Settings'
+                  : notifications.isRegistering
+                    ? 'Enabling...'
+                    : 'Enable Notifications'}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+
         <Pressable
           onPress={() => {
             void signOut();
@@ -356,6 +432,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 4,
+  },
+  notifActionBtn: {
+    minHeight: 40,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+  },
+  notifActionText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   logoutText: {
     color: '#FFFFFF',

@@ -919,5 +919,20 @@ export async function revokeMobileSession(
   }
 
   await revokeSessionInDb(targetSessionId, "LOGOUT", now);
+  try {
+    await prisma.pushDeviceRegistration.updateMany({
+      where: {
+        mobileSessionId: targetSessionId,
+        isActive: true,
+      },
+      data: {
+        isActive: false,
+        deactivatedAt: now,
+        deactivationReason: "SESSION_REVOKED",
+      },
+    });
+  } catch {
+    // Push cleanup must never break mobile session logout.
+  }
   return { revoked: true, sessionId: targetSessionId };
 }

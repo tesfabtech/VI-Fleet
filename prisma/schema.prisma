@@ -412,6 +412,19 @@ enum ArchiveAction {
   HARD_DELETE
 }
 
+enum PushDevicePlatform {
+  ANDROID
+  IOS
+}
+
+enum PushDeliveryStatus {
+  PENDING
+  TICKET_ACCEPTED
+  DELIVERED
+  FAILED_RETRYABLE
+  FAILED_PERMANENT
+}
+
 // ============================================================
 // ORGANIZATION
 // ============================================================
@@ -465,6 +478,8 @@ model Organization {
   maintenanceSchedules        MaintenanceSchedule[]
   fuelRecords                 FuelRecord[]
   alerts                      Alert[]
+  pushDeviceRegistrations     PushDeviceRegistration[]
+  pushDeliveries              PushDelivery[]
   departmentRegistrationLinks DepartmentRegistrationLink[]
   departmentUserApplications  DepartmentUserApplication[]
 
@@ -742,6 +757,8 @@ model User {
   approvalWorkflowEvents        ApprovalWorkflowEvent[]     @relation("WorkflowEventActor")
   workflowConfigAuditEvents     WorkflowConfigAuditEvent[]  @relation("WorkflowConfigAuditActor")
   receivedAlerts                Alert[]                     @relation("AlertRecipient")
+  pushDeviceRegistrations       PushDeviceRegistration[]
+  pushDeliveries                PushDelivery[]              @relation("PushDeliveryRecipient")
   createdDriverUnavailabilities DriverUnavailability[]      @relation("DriverUnavailabilityCreatedBy")
   smartphoneTrackingSessions    SmartphoneTrackingSession[]
   manualVehicleOverrides        VehicleTrackingState[]      @relation("VehicleTrackingManualOverrideBy")
@@ -1673,6 +1690,7 @@ model Alert {
   geofence Geofence? @relation(fields: [organizationId, geofenceId], references: [organizationId, id], onDelete: Restrict)
 
   recipientUser User? @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  pushDeliveries PushDelivery[]
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, status])
@@ -2308,7 +2326,8 @@ model MobileAuthSession {
 
   organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   user          User                 @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
-  refreshTokens MobileRefreshToken[]
+  refreshTokens           MobileRefreshToken[]
+  pushDeviceRegistrations PushDeviceRegistration[]
 
   @@unique([organizationId, id])
   @@index([userId, revokedAt, expiresAt])
@@ -2342,4 +2361,72 @@ model MobileRefreshToken {
   @@index([organizationId, sessionId])
   @@index([expiresAt])
   @@map("mobile_refresh_tokens")
+}
+
+// ============================================================
+// PUSH NOTIFICATIONS (Issue #71 Phase 6)
+// ============================================================
+
+model PushDeviceRegistration {
+  id              String             @id @default(uuid()) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  userId          String             @map("user_id") @db.Uuid
+  mobileSessionId String?            @map("mobile_session_id") @db.Uuid
+
+  expoPushToken String             @unique @map("expo_push_token") @db.VarChar(255)
+  platform      PushDevicePlatform
+  deviceName    String?            @map("device_name") @db.VarChar(150)
+  appVersion    String?            @map("app_version") @db.VarChar(50)
+
+  isActive           Boolean   @default(true) @map("is_active")
+  lastRegisteredAt   DateTime  @default(now()) @map("last_registered_at") @db.Timestamptz(6)
+  deactivatedAt      DateTime? @map("deactivated_at") @db.Timestamptz(6)
+  deactivationReason String?   @map("deactivation_reason") @db.VarChar(100)
+  lastError          String?   @map("last_error") @db.VarChar(500)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user          User               @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+  mobileSession MobileAuthSession? @relation(fields: [mobileSessionId], references: [id], onDelete: SetNull)
+  deliveries    PushDelivery[]
+
+  @@index([organizationId, userId, isActive])
+  @@index([userId, isActive])
+  @@index([mobileSessionId])
+  @@map("push_device_registrations")
+}
+
+model PushDelivery {
+  id              String             @id @default(uuid()) @db.Uuid
+  organizationId  String             @map("organization_id") @db.Uuid
+  alertId         String             @map("alert_id") @db.Uuid
+  registrationId  String             @map("registration_id") @db.Uuid
+  recipientUserId String             @map("recipient_user_id") @db.Uuid
+
+  status           PushDeliveryStatus @default(PENDING)
+  expoTicketId     String?            @map("expo_ticket_id") @db.VarChar(255)
+  expoErrorCode    String?            @map("expo_error_code") @db.VarChar(100)
+  lastError        String?            @map("last_error") @db.VarChar(500)
+  attemptCount     Int                @default(0) @map("attempt_count")
+  nextRetryAt      DateTime?          @map("next_retry_at") @db.Timestamptz(6)
+  sentAt           DateTime?          @map("sent_at") @db.Timestamptz(6)
+  receiptCheckedAt DateTime?          @map("receipt_checked_at") @db.Timestamptz(6)
+  deliveredAt      DateTime?          @map("delivered_at") @db.Timestamptz(6)
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization  Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  alert         Alert                  @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  registration  PushDeviceRegistration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  recipientUser User                   @relation("PushDeliveryRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, registrationId])
+  @@index([status, nextRetryAt])
+  @@index([status, sentAt])
+  @@index([expoTicketId])
+  @@index([organizationId, alertId])
+  @@map("push_deliveries")
 }

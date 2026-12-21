@@ -16,6 +16,7 @@ import {
   loginDriver,
   logoutDriver,
 } from '@/services/auth-service';
+import { pushNotificationManager } from '@/services/push-notifications';
 import { trackingController } from '@/services/tracking-controller';
 import {
   ApiError,
@@ -89,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        pushNotificationManager.clearLocalRegistrationState();
         await trackingController.handleAuthInvalidated();
         await clearStoredDriverSession();
         resetToUnauthenticated(err.message);
@@ -106,6 +108,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     registerSessionInvalidatedHandler((reason) => {
+      pushNotificationManager.clearLocalRegistrationState();
       void trackingController.handleAuthInvalidated();
       resetToUnauthenticated(reason);
     });
@@ -145,8 +148,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setIsSigningOut(true);
     try {
-      // Stop native GPS updates and send best-effort STOP while tokens are still valid.
-      await trackingController.handleLogout();
+      // Best-effort cleanup while tokens are still valid; neither blocks logout offline.
+      await Promise.all([
+        trackingController.handleLogout(),
+        pushNotificationManager.deactivateForLogout(),
+      ]);
       await logoutDriver();
     } finally {
       setIsSigningOut(false);

@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { NotificationPromptCard } from '@/components/notifications/NotificationPromptCard';
 import {
   EmptyState,
   ErrorState,
@@ -21,6 +22,7 @@ import { TripTrackingStatusCard } from '@/components/tracking/TripTrackingStatus
 import { TripSummaryCard } from '@/components/TripSummaryCard';
 import { Colors } from '@/constants/colors';
 import { useAuth } from '@/context/AuthContext';
+import { useNotifications } from '@/context/NotificationContext';
 import { useTripTrackingStatus } from '@/hooks/useTripTrackingStatus';
 import { fetchDriverDashboard } from '@/services/driver-service';
 import type { DriverDashboardResponse } from '@/types/driver';
@@ -31,6 +33,7 @@ export default function DriverDashboardScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
   const { user, organization, driver: authDriver } = useAuth();
+  const notifications = useNotifications();
   const tracking = useTripTrackingStatus();
 
   const [dashboard, setDashboard] = useState<DriverDashboardResponse | null>(
@@ -159,6 +162,24 @@ export default function DriverDashboardScreen() {
             {driver?.status ? (
               <DriverStatusBadge status={driver.status} palette={palette} />
             ) : null}
+            <Pressable
+              onPress={() => router.push('/notifications' as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+              style={({ pressed }) => [
+                styles.notifButton,
+                {
+                  backgroundColor: palette.badgeBackground,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Text style={[styles.notifButtonText, { color: palette.badgeText }]}>
+                {notifications.unreadCount > 0
+                  ? `Alerts (${notifications.unreadCount})`
+                  : 'Alerts'}
+              </Text>
+            </Pressable>
           </View>
 
           <Text style={[styles.greeting, { color: palette.text }]}>
@@ -221,6 +242,20 @@ export default function DriverDashboardScreen() {
                 }}
                 retryLabel="Retry Refresh"
                 palette={palette}
+              />
+            ) : null}
+
+            {/* Optional notification opt-in prompt (only shown after auth) */}
+            {notifications.permission.status !== 'granted' &&
+            !notifications.promptDismissed ? (
+              <NotificationPromptCard
+                permission={notifications.permission}
+                palette={palette}
+                busy={notifications.isRegistering}
+                onEnable={() => {
+                  void notifications.enableNotifications();
+                }}
+                onDismiss={notifications.dismissPrompt}
               />
             ) : null}
 
@@ -406,6 +441,16 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   licenseText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  notifButton: {
+    marginLeft: 'auto',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  notifButtonText: {
     fontSize: 11,
     fontWeight: '700',
   },

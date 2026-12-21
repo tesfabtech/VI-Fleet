@@ -1,8 +1,7 @@
-import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { NextRequest, NextResponse } from "next/server";
+import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
 import { prisma } from "@/lib/prisma";
 import {
-  getAuthorizationContext,
   hasTransportDispatchAuthority,
   PERMISSIONS,
 } from "@/lib/rbac";
@@ -10,42 +9,31 @@ import {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function getAuthenticatedOrgUser() {
-  const session = await auth();
-  if (!session?.user?.id) return null;
-
-  const user = await prisma.user.findFirst({
-    where: {
-      id: session.user.id,
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: {
-        deletedAt: null,
-        status: "ACTIVE",
-      },
-    },
-    select: {
-      id: true,
-      organizationId: true,
-    },
-  });
-
-  if (!user || !user.organizationId) return null;
-  return { userId: user.id, organizationId: user.organizationId };
+async function getAuthenticatedOrgUser(req: NextRequest | Request) {
+  try {
+    const authContext = await resolveAuthContext(req);
+    return {
+      userId: authContext.userId,
+      organizationId: authContext.organizationId,
+      rbacContext: authContext.rbacContext,
+    };
+  } catch {
+    return null;
+  }
 }
 
-export async function GET() {
-  const actor = await getAuthenticatedOrgUser();
+export async function GET(req: NextRequest) {
+  const actor = await getAuthenticatedOrgUser(req);
   if (!actor) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [authContext, rawNotifications, unreadCount] = await Promise.all([
-    getAuthorizationContext(),
+  const [rawNotifications, unreadCount] = await Promise.all([
     prisma.alert.findMany({
       where: {
         organizationId: actor.organizationId,
         recipientUserId: actor.userId,
+        deletedAt: null,
       },
       orderBy: { occurredAt: "desc" },
       take: 25,
@@ -57,6 +45,7 @@ export async function GET() {
         message: true,
         entityType: true,
         entityId: true,
+        tripId: true,
         actionUrl: true,
         readAt: true,
         occurredAt: true,
@@ -66,10 +55,13 @@ export async function GET() {
       where: {
         organizationId: actor.organizationId,
         recipientUserId: actor.userId,
+        deletedAt: null,
         readAt: null,
       },
     }),
   ]);
+
+  const authContext = actor.rbacContext;
 
   const canDispatch = hasTransportDispatchAuthority(authContext);
   const canViewOrgRequests = Boolean(
@@ -105,7 +97,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const actor = await getAuthenticatedOrgUser();
+  const actor = await getAuthenticatedOrgUser(request);
   if (!actor) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

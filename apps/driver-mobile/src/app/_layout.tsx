@@ -19,6 +19,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors } from '@/constants/colors';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
+import { NotificationProvider } from '@/context/NotificationContext';
 import { trackingController } from '@/services/tracking-controller';
 
 SplashScreen.preventAutoHideAsync();
@@ -176,6 +177,17 @@ function RootNavigator() {
             headerBackTitle: 'Back',
           }}
         />
+        <Stack.Screen
+          name="notifications"
+          options={{
+            headerShown: true,
+            title: 'Notifications',
+            headerStyle: { backgroundColor: palette.surface },
+            headerTintColor: palette.text,
+            headerShadowVisible: false,
+            headerBackTitle: 'Back',
+          }}
+        />
       </Stack.Protected>
     </Stack>
   );
@@ -188,7 +200,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
       <AuthProvider>
-        <RootNavigator />
+        <NotificationProvider>
+          <RootNavigator />
+        </NotificationProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );
