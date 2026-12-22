@@ -95,7 +95,16 @@ export function resolveUserDashboardPath(
     return "/organization";
   }
 
-  // 3. Transport Operations
+  // 3. Built-in/assigned drivers must not enter the Transport Operations
+  // dashboard merely because they hold trip-view execution permissions.
+  if (
+    context.legacyRole === "DRIVER" ||
+    context.assignments.some((assignment) => assignment.roleSlug === "driver")
+  ) {
+    return "/dashboard";
+  }
+
+  // 4. Transport Operations
   if (
     hasTransportPerm ||
     context.legacyRole === "TRANSPORT_MANAGER" ||
@@ -104,7 +113,7 @@ export function resolveUserDashboardPath(
     return "/transport";
   }
 
-  // 4. Department Requests
+  // 5. Department Requests
   if (
     context.hasPermission(PERMISSIONS.REQUESTS_CREATE) ||
     context.hasPermission(PERMISSIONS.REQUESTS_VIEW) ||
@@ -114,15 +123,14 @@ export function resolveUserDashboardPath(
     return "/department";
   }
 
-  // 5. Driver Execution
+  // 6. Driver Execution
   if (
-    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE) ||
-    context.legacyRole === "DRIVER"
+    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE)
   ) {
-    return "/driver";
+    return "/dashboard";
   }
 
-  // 6. Organization Overview fallback
+  // 7. Organization Overview fallback
   if (context.hasPermission(PERMISSIONS.ORG_VIEW)) {
     return "/organization";
   }
@@ -151,7 +159,7 @@ export function getDashboardPath(role: UserRole): string {
       return "/department";
 
     case "DRIVER":
-      return "/driver";
+      return "/dashboard";
 
     case "CUSTOM":
       return "/workspace";

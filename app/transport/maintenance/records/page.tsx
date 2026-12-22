@@ -93,6 +93,24 @@ export default async function MaintenanceRecordsPage({
   };
   const success = value(params.success);
 
+  // Transform records to match RecordRow type expected by MaintenanceRecordsTable
+  const tableRecords = result.records.map((r) => ({
+    id: r.id,
+    title: r.title,
+    maintenanceType: r.maintenanceType,
+    maintenanceDate: r.maintenanceDate,
+    odometer: r.odometer,
+    cost: r.actualCost,
+    serviceProvider: r.serviceProvider,
+    status: r.status,
+    vehicle: {
+      id: r.vehicleId,
+      registrationNumber: r.vehicleRegistration,
+      make: r.vehicleMake,
+      model: r.vehicleModel,
+    },
+  }));
+
   return (
     <main className="space-y-5 p-4 sm:space-y-6 sm:p-6">
       <MaintenanceContextPanel
@@ -147,7 +165,7 @@ export default async function MaintenanceRecordsPage({
         values={values}
         withDateRange
       />
-      <MaintenanceRecordsTable records={result.records} />
+      <MaintenanceRecordsTable records={tableRecords} />
       <MaintenancePagination
         action="/transport/maintenance/records"
         page={result.page}

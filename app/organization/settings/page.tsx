@@ -129,8 +129,12 @@ export default async function OrganizationSettingsPage({
         contactEmail: true,
         phone: true,
         description: true,
-        createdAt: true,
+        smallVehicleConsumptionLPer100Km: true,
+        largeVehicleConsumptionLPer100Km: true,
+        fuelReservePercent: true,
+        fuelSettingsUpdatedBy: { select: { firstName: true, lastName: true, email: true } },
         updatedAt: true,
+        createdAt: true,
         application: {
           select: {
             status: true,
@@ -403,6 +407,52 @@ export default async function OrganizationSettingsPage({
                   className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:bg-slate-50 disabled:text-slate-500"
                 />
               </div>
+
+              <fieldset className="rounded-lg border border-slate-200 p-4">
+                <legend className="px-2 text-sm font-semibold text-slate-800">
+                  Fuel Consumption Configuration
+                </legend>
+                <p className="mb-4 text-xs text-slate-500">
+                  Configure organization-approved ideal consumption assumptions and reserve allowance.
+                </p>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <div>
+                    <label htmlFor="smallVehicleConsumption" className="mb-1 block text-xs font-medium text-slate-700">
+                      Small vehicle L/100 km
+                    </label>
+                    <input id="smallVehicleConsumption" name="smallVehicleConsumption" type="number" min="0.001" step="0.001" required
+                      defaultValue={organization.smallVehicleConsumptionLPer100Km?.toString() ?? "10"}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label htmlFor="largeVehicleConsumption" className="mb-1 block text-xs font-medium text-slate-700">
+                      Large vehicle L/100 km
+                    </label>
+                    <input id="largeVehicleConsumption" name="largeVehicleConsumption" type="number" min="0.001" step="0.001" required
+                      defaultValue={organization.largeVehicleConsumptionLPer100Km?.toString() ?? "15"}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  </div>
+                  <div>
+                    <label htmlFor="fuelReservePercent" className="mb-1 block text-xs font-medium text-slate-700">
+                      Reserve Allowance (%)
+                    </label>
+                    <input id="fuelReservePercent" name="fuelReservePercent" type="number" min="0" step="0.01" required
+                      defaultValue={organization.fuelReservePercent?.toString() ?? "0"}
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+                  </div>
+                </div>
+                <p className="mt-3 text-xs text-slate-500">
+                  Reserve Allowance is an additional percentage of the calculated base fuel quantity for operational variations such as traffic, detours, and route conditions.
+                </p>
+                {organization.fuelSettingsUpdatedBy && (
+                  <p className="mt-2 text-xs text-slate-500">
+                    Last fuel settings update: {organization.updatedAt.toLocaleString()} by {" "}
+                    {[organization.fuelSettingsUpdatedBy.firstName, organization.fuelSettingsUpdatedBy.lastName].filter(Boolean).join(" ") ||
+                      organization.fuelSettingsUpdatedBy.email ||
+                      "Authorized administrator"}
+                  </p>
+                )}
+              </fieldset>
 
               <div className="flex items-center justify-end border-t border-slate-100 pt-4">
                 <button

@@ -27,13 +27,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased scroll-smooth`}
     >
-      <head>
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("vi-fleet-theme")||"light";var p=window.matchMedia("(prefers-color-scheme: dark)").matches;var r=(t==="dark"||(t==="system"&&p))?"dark":"light";document.documentElement.setAttribute("data-vi-theme",r);}catch(e){}})();`,
-          }}
-        />
-      </head>
       <body className="min-h-full flex flex-col">
         <WorkspaceThemeSync />
         <LoginModalProvider>

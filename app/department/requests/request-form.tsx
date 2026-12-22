@@ -18,6 +18,7 @@ import type {
   TripTypeOption,
   VehiclePreferenceOption,
 } from "@/lib/department-auth";
+import { SmartRouteFields } from "@/components/locations/smart-route-fields";
 
 export type RequestFormInitialValues = {
   requestId?: string;
@@ -298,18 +299,13 @@ export default function RequestForm({
 
       <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4">
         <h2 className="text-base font-bold text-slate-900">2. Route, Schedule & Capacity</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">Origin / Pickup Point *</label>
-            <input name="origin" required maxLength={255} defaultValue={init.origin} placeholder="e.g., Main Campus Administration Gate" className={inputCls} />
-            {err("origin")}
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700">Destination *</label>
-            <input name="destination" required maxLength={255} defaultValue={init.destination} placeholder="e.g., Hossana Industrial Park" className={inputCls} />
-            {err("destination")}
-          </div>
+        <div className="space-y-4">
+          <SmartRouteFields
+            initialOrigin={init.origin}
+            initialDestination={init.destination}
+          />
+          {err("origin")}
+          {err("destination")}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700">Departure Date & Time (EAT) *</label>

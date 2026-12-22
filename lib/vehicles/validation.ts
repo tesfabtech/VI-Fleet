@@ -18,6 +18,7 @@ export type VehicleInput = {
   fuelType: string | null;
   seatingCapacity: number | null;
   currentOdometer: string | null;
+  serviceMileage: string | null;
   notes: string | null;
 };
 
@@ -115,6 +116,46 @@ function parseOdometer(
   return input;
 }
 
+function parseDecimalField(
+  input: string,
+  field: string,
+  errors: VehicleFieldErrors,
+): string | null {
+  if (!input) return null;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(input)) {
+    errors[field] = "Enter a non-negative number with up to 2 decimal places.";
+    return null;
+  }
+  const value = Number(input);
+  if (!Number.isFinite(value) || value > 9_999_999_999.99) {
+    errors[field] = "Enter a smaller value.";
+    return null;
+  }
+  return input;
+}
+
+function parseServiceMileage(
+  input: string,
+  errors: VehicleFieldErrors,
+): string | null {
+  if (!input) return null;
+  if (!/^\d+(?:\.\d{1,2})?$/.test(input)) {
+    errors.serviceMileage =
+      "Enter a positive number with up to 2 decimal places.";
+    return null;
+  }
+  const value = Number(input);
+  if (!Number.isFinite(value) || value <= 0) {
+    errors.serviceMileage = "Service mileage must be greater than zero.";
+    return null;
+  }
+  if (value > 9_999_999_999.99) {
+    errors.serviceMileage = "Enter a smaller value.";
+    return null;
+  }
+  return input;
+}
+
 export function validateVehicleForm(
   formData: FormData,
 ): VehicleValidationResult {
@@ -165,6 +206,10 @@ export function validateVehicleForm(
     readText(formData, "currentOdometer"),
     errors,
   );
+  const serviceMileage = parseServiceMileage(
+    readText(formData, "serviceMileage"),
+    errors,
+  );
   const notes = optionalText(readText(formData, "notes"), "notes", 4000, errors);
 
   if (status && status !== "ACTIVE" && availability === "AVAILABLE") {
@@ -196,6 +241,7 @@ export function validateVehicleForm(
       fuelType,
       seatingCapacity,
       currentOdometer,
+      serviceMileage,
       notes,
     },
   };

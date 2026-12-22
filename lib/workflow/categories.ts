@@ -6,6 +6,8 @@ export const TRANSPORTATION_REQUEST_CATEGORY_VALUES = [
   "EXECUTIVE",
   "FIELD_OPERATION",
   "LOGISTICS",
+  "FUEL_REQUEST",
+  "MAINTENANCE_REQUEST",
 ] as const satisfies readonly TransportationRequestCategory[];
 
 export interface CategoryDefinition {
@@ -66,6 +68,24 @@ export const TRANSPORTATION_REQUEST_CATEGORIES: Record<
       "Equipment delivery, supply runs, cargo movement, and fleet logistics requests.",
     badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
   },
+  FUEL_REQUEST: {
+    category: "FUEL_REQUEST",
+    label: "Fuel Request",
+    shortLabel: "Fuel",
+    workflowName: "Fuel Request Workflow",
+    description:
+      "Fuel purchase requests for organizational vehicles, including trip-based and daily-operation refueling.",
+    badgeClass: "bg-indigo-50 text-indigo-800 border-indigo-200",
+  },
+  MAINTENANCE_REQUEST: {
+    category: "MAINTENANCE_REQUEST",
+    label: "Maintenance Request",
+    shortLabel: "Maintenance",
+    workflowName: "Maintenance Request Workflow",
+    description:
+      "Maintenance and service requests for organizational vehicles, including preventive and corrective maintenance.",
+    badgeClass: "bg-cyan-50 text-cyan-800 border-cyan-200",
+  },
 };
 
 export const ADDITIONAL_CATEGORIES: readonly TransportationRequestCategory[] = [
@@ -73,6 +93,8 @@ export const ADDITIONAL_CATEGORIES: readonly TransportationRequestCategory[] = [
   "EXECUTIVE",
   "FIELD_OPERATION",
   "LOGISTICS",
+  "FUEL_REQUEST",
+  "MAINTENANCE_REQUEST",
 ];
 
 export const SYSTEM_DEFAULT_WORKFLOW_NAME = "VI-Fleet System Default Workflow";

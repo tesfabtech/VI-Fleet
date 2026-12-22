@@ -1,0 +1,413 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import EnergyContextPanel from "@/components/energy/energy-context-panel";
+import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { formatCurrencyAmount } from "@/components/energy/energy-badges";
+import { getFuelRequestById } from "@/lib/fuel/request-service";
+import FuelRequestTracker from "@/components/fuel/fuel-request-tracker";
+import {
+  approveFuelRequestAction,
+  rejectFuelRequestAction,
+} from "../actions";
+
+export const dynamic = "force-dynamic";
+
+type Props = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+};
+
+function value(input: string | string[] | undefined): string {
+  return typeof input === "string" ? input : "";
+}
+
+function isValidUuid(v: string | undefined): v is string {
+  return Boolean(
+    v &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v),
+  );
+}
+
+function formatDate(date: string | Date | null | undefined): string {
+  if (!date) return "—";
+  const d = new Date(date as string);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(d);
+}
+
+function formatDateTime(date: string | Date | null | undefined): string {
+  if (!date) return "—";
+  const d = new Date(date as string);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(d);
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const styles: Record<string, string> = {
+    PENDING:   "bg-amber-50 text-amber-700 border-amber-200",
+    APPROVED:  "bg-emerald-50 text-emerald-700 border-emerald-200",
+    PURCHASED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    FULFILLED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    REJECTED:  "bg-red-50 text-red-700 border-red-200",
+    CANCELLED: "bg-slate-100 text-slate-500 border-slate-200",
+  };
+  const label: Record<string, string> = {
+    PENDING:   "Pending",
+    APPROVED:  "Approved",
+    PURCHASED: "Purchased",
+    FULFILLED: "Purchased",
+    REJECTED:  "Rejected",
+    CANCELLED: "Cancelled",
+  };
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${styles[status] ?? "bg-slate-100 text-slate-500 border-slate-200"}`}
+    >
+      {label[status] ?? status}
+    </span>
+  );
+}
+
+function InfoRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="rounded-lg bg-slate-50 px-4 py-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+        {label}
+      </p>
+      <div className="mt-1 text-sm text-slate-900">{children}</div>
+    </div>
+  );
+}
+
+export default async function FuelRequestDetailPage({ params, searchParams }: Props) {
+  const [{ id }, query, context] = await Promise.all([
+    params,
+    searchParams,
+    requireAuthorizationContext(),
+  ]);
+
+  if (!context.organizationId || !isValidUuid(id)) notFound();
+
+  const { organizationId, isSystemAdministrator } = context;
+  const success = value(query.success);
+  const error   = value(query.error);
+
+  const hasViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.FUEL_REQUEST_VIEW, { organizationId });
+
+  let request: Awaited<ReturnType<typeof getFuelRequestById>> | null = null;
+  let fetchError: string | null = null;
+
+  if (hasViewPermission) {
+    try {
+      request = await getFuelRequestById(organizationId, id);
+    } catch (err) {
+      fetchError = err instanceof Error ? err.message : "Failed to load fuel request.";
+    }
+  } else {
+    fetchError = "You do not have permission to view this fuel request.";
+  }
+
+  if (!request) {
+    return (
+      <main className="space-y-6 p-4 sm:p-6">
+        <EnergyContextPanel
+          isSystemAdministrator={isSystemAdministrator}
+          organizationId={organizationId}
+          organizationName={undefined}
+          organizations={[]}
+        />
+        <Link href="/transport/fuel/requests" className="text-sm font-semibold text-blue-700 hover:underline">
+          ← Back to Fuel Requests
+        </Link>
+        <h1 className="text-2xl font-bold text-slate-950">Fuel Request</h1>
+        {fetchError && (
+          <p className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            {fetchError}
+          </p>
+        )}
+      </main>
+    );
+  }
+
+  const canApprove = isSystemAdministrator || context.hasPermission(PERMISSIONS.FUEL_REQUEST_APPROVE, { organizationId });
+  const canReject  = isSystemAdministrator || context.hasPermission(PERMISSIONS.FUEL_REQUEST_REJECT,  { organizationId });
+  const canCancel  = isSystemAdministrator || context.hasPermission(PERMISSIONS.FUEL_REQUEST_CREATE,  { organizationId });
+
+  const requesterName =
+    [request.requestedBy?.firstName, request.requestedBy?.lastName]
+      .filter(Boolean)
+      .join(" ") || "—";
+  const approverName =
+    request.approvedBy
+      ? [request.approvedBy.firstName, request.approvedBy.lastName]
+          .filter(Boolean)
+          .join(" ") || "—"
+      : "—";
+
+  const isPending  = request.status === "PENDING";
+  const isApproved = request.status === "APPROVED";
+  const isRejected = request.status === "REJECTED";
+  const isPurchased =
+    request.status === "PURCHASED" || request.status === "FULFILLED";
+
+  return (
+    <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
+      <EnergyContextPanel
+        isSystemAdministrator={isSystemAdministrator}
+        organizationId={organizationId}
+        organizationName={undefined}
+        organizations={[]}
+      />
+
+      {/* ── Toast feedback ──────────────────────────────────────────────────── */}
+      {success === "approved" && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          <svg className="h-4 w-4 shrink-0 text-emerald-600" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M3 8l3.5 3.5L13 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+          </svg>
+          Fuel request approved.
+        </div>
+      )}
+      {success === "rejected" && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <svg className="h-4 w-4 shrink-0 text-amber-500" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3"/>
+            <path d="M8 5v3.5M8 10.5h.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+          </svg>
+          Fuel request rejected.
+        </div>
+      )}
+      {success === "cancelled" && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          Fuel request cancelled.
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          {error}
+        </div>
+      )}
+
+      {/* ── Page header ─────────────────────────────────────────────────────── */}
+      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+        <div>
+          <Link
+            href="/transport/fuel/requests"
+            className="text-sm font-semibold text-blue-700 hover:underline"
+          >
+            ← Back to Fuel Requests
+          </Link>
+          <div className="mt-3 flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-bold text-slate-950">
+              Fuel Request{" "}
+              <span className="font-mono text-lg text-slate-500">
+                {id.slice(0, 8).toUpperCase()}
+              </span>
+            </h1>
+            <StatusBadge status={request.status} />
+          </div>
+          {request.purpose && (
+            <p className="mt-1 text-sm text-slate-500">{request.purpose}</p>
+          )}
+        </div>
+      </header>
+
+      {/* ── Request details ─────────────────────────────────────────────────── */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h2 className="mb-4 text-sm font-semibold text-slate-700">Request Details</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <InfoRow label="Vehicle">
+            {request.vehicle?.registrationNumber || "—"}
+          </InfoRow>
+          <InfoRow label="Driver">{requesterName}</InfoRow>
+          <InfoRow label="Request Type">
+            {request.requestType === "TRIP_BASED" ? "Trip-based" : "Daily operation"}
+          </InfoRow>
+          <InfoRow label="Fuel Type">{request.fuelType}</InfoRow>
+          <InfoRow label="Estimated Quantity">
+            {Number(request.estimatedLiters).toLocaleString("en-US", {
+              maximumFractionDigits: 3,
+            })}{" "}
+            {request.fuelType?.toUpperCase() === "ELECTRICITY" ? "kWh" : "L"}
+          </InfoRow>
+          <InfoRow label="Unit Price">
+            {request.estimatedUnitPrice
+              ? `${formatCurrencyAmount(request.estimatedUnitPrice)} ETB`
+              : "—"}
+          </InfoRow>
+          <InfoRow label="Estimated Total Cost">
+            <span className="font-semibold">
+              {formatCurrencyAmount(request.estimatedTotalCost)} ETB
+            </span>
+          </InfoRow>
+          <InfoRow label="Requested Date">
+            {formatDate(request.requestedDate)}
+          </InfoRow>
+          <InfoRow label="Submitted">{formatDateTime(request.createdAt)}</InfoRow>
+        </div>
+      </section>
+
+      {/* ── Request progress tracker ────────────────────────────────────────── */}
+      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+        <h2 className="mb-5 text-sm font-semibold text-slate-700">Request Progress</h2>
+        <FuelRequestTracker
+          status={request.status}
+          createdAt={request.createdAt}
+          approvedAt={request.approvedAt}
+          purchaseActionAt={(request as any).purchaseActionAt ?? null}
+          rejectionReason={request.rejectionReason ?? null}
+          rejectedAt={isRejected ? request.approvedAt : null}
+        />
+      </section>
+
+      {/* ── Approval / rejection history ────────────────────────────────────── */}
+      {(request.approvedAt || isRejected) && (
+        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+          <h2 className="mb-4 text-sm font-semibold text-slate-700">Decision Record</h2>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <InfoRow label="Decision">
+              <StatusBadge status={request.status} />
+            </InfoRow>
+            <InfoRow label="Decided By">{approverName}</InfoRow>
+            <InfoRow label="Decided At">{formatDateTime(request.approvedAt)}</InfoRow>
+          </div>
+          {isRejected && request.rejectionReason && (
+            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-4">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-red-600">
+                Rejection Reason
+              </p>
+              <p className="mt-1 text-sm text-red-900">{request.rejectionReason}</p>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ── Purchase confirmation record ────────────────────────────────────── */}
+      {isPurchased && (request as any).purchaseActionAt && (
+        <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-6 shadow-xs">
+          <h2 className="mb-1 text-sm font-semibold text-emerald-800">Purchase Confirmed</h2>
+          <p className="text-sm text-emerald-700">
+            Purchase confirmed on{" "}
+            <span className="font-semibold">
+              {formatDateTime((request as any).purchaseActionAt)}
+            </span>
+            .
+          </p>
+          <div className="mt-3">
+            <Link
+              href="/transport/fuel/purchase-reports"
+              className="text-sm font-semibold text-emerald-800 hover:underline"
+            >
+              View in Purchase Reports →
+            </Link>
+          </div>
+        </section>
+      )}
+
+      {/* ── Manager approval actions (PENDING only) ─────────────────────────── */}
+      {isPending && (canApprove || canReject) && (
+        <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
+          <h2 className="mb-1 text-sm font-semibold text-slate-700">Review this Request</h2>
+          <p className="mb-5 text-xs text-slate-500">
+            Approval authorises the driver to purchase fuel. It does not confirm
+            that fuel was bought. The driver must confirm purchase separately.
+          </p>
+
+          <div className="flex flex-wrap items-start gap-4">
+            {/* Approve */}
+            {canApprove && (
+              <form action={approveFuelRequestAction}>
+                <input type="hidden" name="requestId" value={id} />
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-emerald-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600"
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3 8l3.5 3.5L13 5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
+                  </svg>
+                  Approve
+                </button>
+              </form>
+            )}
+
+            {/* Reject */}
+            {canReject && (
+              <form action={rejectFuelRequestAction} className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                <input type="hidden" name="requestId" value={id} />
+                <div className="flex flex-col gap-1">
+                  <label htmlFor={`reject-reason-${id}`} className="text-xs font-medium text-slate-600">
+                    Rejection reason <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id={`reject-reason-${id}`}
+                    name="rejectionReason"
+                    type="text"
+                    required
+                    minLength={3}
+                    placeholder="Reason for rejecting this request…"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-red-400 focus:outline-none focus:ring-1 focus:ring-red-400 sm:w-72"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="mt-5 inline-flex items-center gap-2 self-start rounded-lg border border-red-300 bg-white px-5 py-2.5 text-sm font-semibold text-red-700 shadow-sm transition-colors hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 sm:mt-0 sm:self-auto"
+                  style={{ marginTop: "auto" }}
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+                  </svg>
+                  Reject
+                </button>
+              </form>
+            )}
+          </div>
+        </section>
+      )}
+
+      {/* ── Approved — awaiting driver purchase confirmation ─────────────────── */}
+      {isApproved && !(request as any).purchaseActionAt && (
+        <section className="rounded-xl border border-blue-200 bg-blue-50 p-5">
+          <div className="flex items-start gap-3">
+            <svg className="mt-0.5 h-5 w-5 shrink-0 text-blue-500" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3"/>
+              <path d="M8 7v4M8 5h.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/>
+            </svg>
+            <div>
+              <p className="text-sm font-semibold text-blue-900">Approved — awaiting driver purchase confirmation</p>
+              <p className="mt-1 text-xs text-blue-700">
+                The driver will confirm purchase from their dashboard. Once confirmed,
+                this request will appear in the Fuel Purchase Reports.
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* ── Cancel (PENDING only, for authorized users) ─────────────────────── */}
+      {isPending && canCancel && (
+        <div className="text-right">
+          <form action={approveFuelRequestAction}>
+            {/* We route cancel through the API directly — just a link is cleaner */}
+          </form>
+          <Link
+            href={`/api/v1/transport/fuel/requests/${id}?action=cancel`}
+            className="text-xs text-slate-400 hover:text-slate-600 hover:underline"
+          >
+            Cancel this request
+          </Link>
+        </div>
+      )}
+    </main>
+  );
+}

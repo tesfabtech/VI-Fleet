@@ -8,6 +8,7 @@ import { getMaintenancePageState } from "@/lib/maintenance/access";
 import {
   getMaintenanceSchedulesPage,
 } from "@/lib/maintenance/queries";
+import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const typeValues = ["PREVENTIVE", "CORRECTIVE", "INSPECTION", "OTHER"] as const;
@@ -65,11 +66,25 @@ export default async function MaintenanceSchedulesPage({
     page,
     filters,
   );
+  const view = value(params.view);
+  if (view === "upcoming" || view === "overdue") {
+    result.schedules = result.schedules.filter((schedule) => {
+      const alert = getMaintenanceScheduleAlert({
+        status: schedule.status,
+        deletedAt: schedule.deletedAt,
+        nextServiceDate: schedule.nextServiceDate,
+        nextServiceOdometer: schedule.nextServiceOdometer,
+        currentOdometer: schedule.vehicle.currentOdometer,
+      });
+      return alert?.toLowerCase() === view;
+    });
+  }
   const values = {
     search: filters.search ?? "",
     type: filters.type ?? "",
     vehicleId: filters.vehicleId ?? "",
     status: filters.status ?? "",
+    view,
   };
   const success = value(params.success);
 
