@@ -581,12 +581,12 @@ export async function getMaintenanceDashboard(organizationId: string) {
     prisma.$queryRaw<[{ count: bigint }]>`
       SELECT COUNT(*)::bigint as count
       FROM "vehicles"
-      WHERE "organizationId" = ${organizationId}
-        AND "deletedAt" IS NULL
-        AND "currentOdometer" IS NOT NULL
-        AND "nextServiceOdometer" IS NOT NULL
-        AND "serviceMileage" IS NOT NULL
-        AND ("nextServiceOdometer" - "currentOdometer") <= 500
+      WHERE "organization_id" = ${organizationId}
+        AND "deleted_at" IS NULL
+        AND "current_odometer" IS NOT NULL
+        AND "next_service_odometer" IS NOT NULL
+        AND "service_mileage" IS NOT NULL
+        AND ("next_service_odometer" - "current_odometer") <= 500
     `.then((result) => Number(result[0]?.count ?? 0)),
     // Total verified maintenance expenditure
     prisma.maintenanceCostReport.aggregate({
