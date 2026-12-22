@@ -1,3 +1,6 @@
+import { File as ExpoFile } from 'expo-file-system';
+import { Platform } from 'react-native';
+
 import { API_ROUTES } from '@/constants/config';
 import { authenticatedRequest } from '@/services/api-client';
 import { ApiError } from '@/types/auth';
@@ -7,12 +10,18 @@ import type {
   CompletionRevisionResponse,
   CreateCompletionRevisionPayload,
   CreateInterruptionPayload,
+  EvidenceAssetInput,
   StartTripPayload,
   StartTripResponse,
   TripEvidenceResponse,
   TripInterruptionResponse,
   UploadEvidenceInput,
 } from '@/types/driver';
+import {
+  MAX_EVIDENCE_FILE_SIZE_BYTES,
+  MAX_EVIDENCE_FILE_SIZE_MB,
+  validateEvidenceFile,
+} from '@/utils/trip-execution';
 import { isValidUuid } from '@/utils/trip-format';
 
 function assertValidTripId(tripId: string): void {
@@ -96,15 +105,129 @@ export async function submitDriverInterruption(
   return data;
 }
 
-export function buildEvidenceFormData(input: UploadEvidenceInput): FormData {
+/**
+ * Multipart file part compatible with both:
+ * - Expo SDK 58's default `expo/fetch` (`convertFormDataAsync` checks `'bytes' in entry`
+ *   and reads `name` / `type` for part headers, avoiding `Unsupported FormDataPart implementation`).
+ * - React Native's legacy `FormData.getParts()` fallback (`uri`, `name`, `type`).
+ */
+export interface EvidenceFormDataFilePart {
+  uri: string;
+  name: string;
+  type: string;
+  bytes: () => Promise<Uint8Array>;
+}
+
+function assertEvidenceByteSize(byteLength: number): void {
+  if (byteLength <= 0) {
+    throw new ApiError('The selected image file is empty.', 422, 'EMPTY_FILE');
+  }
+  if (byteLength > MAX_EVIDENCE_FILE_SIZE_BYTES) {
+    const sizeMb = (byteLength / (1024 * 1024)).toFixed(2);
+    throw new ApiError(
+      `Image is ${sizeMb} MB, which exceeds the ${MAX_EVIDENCE_FILE_SIZE_MB} MB limit. Please choose a smaller photo.`,
+      413,
+      'PAYLOAD_TOO_LARGE',
+    );
+  }
+}
+
+function readNativeFileMetadata(nativeFile: ExpoFile): void {
+  let exists = false;
+  try {
+    exists = nativeFile.exists;
+  } catch {
+    exists = false;
+  }
+  if (!exists) {
+    throw new ApiError(
+      'The selected image file could not be found or accessed on this device. Please select the photo again.',
+      422,
+      'FILE_NOT_ACCESSIBLE',
+    );
+  }
+
+  let size: number | null = null;
+  try {
+    size = nativeFile.size;
+  } catch {
+    size = null;
+  }
+  if (typeof size === 'number' && Number.isFinite(size)) {
+    assertEvidenceByteSize(size);
+  }
+}
+
+async function readValidatedNativeFileBytes(
+  uri: string,
+): Promise<Uint8Array> {
+  const nativeFile = new ExpoFile(uri);
+  readNativeFileMetadata(nativeFile);
+
+  let data: Uint8Array;
+  try {
+    data = await nativeFile.bytes();
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError(
+      'Unable to read the selected image file from device storage. Please select the photo again.',
+      422,
+      'FILE_NOT_ACCESSIBLE',
+    );
+  }
+
+  assertEvidenceByteSize(data.byteLength);
+  return data;
+}
+
+export function createEvidenceFilePart(
+  file: EvidenceAssetInput,
+): EvidenceFormDataFilePart {
+  const check = validateEvidenceFile({
+    uri: file.uri,
+    fileName: file.fileName,
+    mimeType: file.mimeType,
+    fileSizeBytes: file.fileSizeBytes ?? null,
+  });
+  if (!check.valid || !check.normalizedMimeType || !check.normalizedFileName) {
+    const isOversized =
+      typeof file.fileSizeBytes === 'number' &&
+      file.fileSizeBytes > MAX_EVIDENCE_FILE_SIZE_BYTES;
+    throw new ApiError(
+      check.error ?? 'Selected image is not supported.',
+      isOversized ? 413 : 422,
+      isOversized ? 'PAYLOAD_TOO_LARGE' : 'UNPROCESSABLE_ENTITY',
+    );
+  }
+
+  return {
+    uri: file.uri,
+    name: check.normalizedFileName,
+    type: check.normalizedMimeType,
+    bytes: () => readValidatedNativeFileBytes(file.uri),
+  };
+}
+
+export function buildEvidenceFormData(
+  input: UploadEvidenceInput,
+  filePart?: Blob | EvidenceFormDataFilePart,
+): FormData {
   const formData = new FormData();
-  // React Native / Hermes FormData accepts { uri, name, type } objects for multipart file uploads.
-  const rnFile = {
-    uri: input.file.uri,
-    name: input.file.fileName,
-    type: input.file.mimeType,
-  } as unknown as Blob;
-  formData.append('file', rnFile);
+  const part = filePart ?? createEvidenceFilePart(input.file);
+  if (typeof Blob !== 'undefined' && part instanceof Blob) {
+    const check = validateEvidenceFile({
+      uri: input.file.uri,
+      fileName: input.file.fileName,
+      mimeType: input.file.mimeType,
+      fileSizeBytes: part.size,
+    });
+    const fileName = check.normalizedFileName ?? input.file.fileName;
+    formData.append('file', part, fileName);
+  } else {
+    // React Native / Expo FormData preserves object parts with `bytes()` (expo/fetch)
+    // and `uri` / `name` / `type` (RN Networking fallback).
+    formData.append('file', part as unknown as Blob);
+  }
   formData.append('evidenceType', input.evidenceType);
   if (
     typeof input.odometerReading === 'number' &&
@@ -120,7 +243,63 @@ export async function uploadDriverEvidence(
   input: UploadEvidenceInput,
 ): Promise<TripEvidenceResponse> {
   assertValidTripId(tripId);
-  const formData = buildEvidenceFormData(input);
+
+  let formData: FormData;
+  if (Platform.OS === 'web') {
+    const check = validateEvidenceFile({
+      uri: input.file.uri,
+      fileName: input.file.fileName,
+      mimeType: input.file.mimeType,
+      fileSizeBytes: input.file.fileSizeBytes ?? null,
+    });
+    if (!check.valid || !check.normalizedMimeType || !check.normalizedFileName) {
+      const isOversized =
+        typeof input.file.fileSizeBytes === 'number' &&
+        input.file.fileSizeBytes > MAX_EVIDENCE_FILE_SIZE_BYTES;
+      throw new ApiError(
+        check.error ?? 'Selected image is not supported.',
+        isOversized ? 413 : 422,
+        isOversized ? 'PAYLOAD_TOO_LARGE' : 'UNPROCESSABLE_ENTITY',
+      );
+    }
+    let blob: Blob;
+    try {
+      const fileResponse = await fetch(input.file.uri);
+      if (!fileResponse.ok) {
+        throw new Error(`HTTP ${fileResponse.status}`);
+      }
+      blob = await fileResponse.blob();
+    } catch {
+      throw new ApiError(
+        'Unable to read the selected image file. Please select the photo again.',
+        422,
+        'FILE_NOT_ACCESSIBLE',
+      );
+    }
+    assertEvidenceByteSize(blob.size);
+    const typedBlob =
+      blob.type === check.normalizedMimeType
+        ? blob
+        : new Blob([blob], { type: check.normalizedMimeType });
+    formData = buildEvidenceFormData(
+      {
+        ...input,
+        file: {
+          ...input.file,
+          fileName: check.normalizedFileName,
+          mimeType: check.normalizedMimeType,
+          fileSizeBytes: blob.size,
+        },
+      },
+      typedBlob,
+    );
+  } else {
+    const filePart = createEvidenceFilePart(input.file);
+    // Validate local file existence and size eagerly before initiating the HTTP request.
+    readNativeFileMetadata(new ExpoFile(filePart.uri));
+    formData = buildEvidenceFormData(input, filePart);
+  }
+
   const data = await authenticatedRequest<TripEvidenceResponse>(
     API_ROUTES.driverTripEvidence(tripId),
     {

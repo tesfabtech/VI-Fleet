@@ -8,6 +8,10 @@ import {
   submitRevisionAction,
   type DriverActionResult,
 } from "@/app/driver/actions";
+import {
+  TRIP_START_FUTURE_DATE_MESSAGE,
+  isTripScheduledForFutureDate,
+} from "@/lib/driver-trip/types";
 import { PhotoUploadInput } from "./photo-upload-input";
 
 interface ModalProps {
@@ -20,12 +24,19 @@ export function StartTripModal({
   isOpen,
   onClose,
   tripId,
+  scheduledStart,
   currentVehicleOdometer,
-}: ModalProps & { currentVehicleOdometer?: number | null }) {
+}: ModalProps & {
+  scheduledStart?: Date | string | null;
+  currentVehicleOdometer?: number | null;
+}) {
   const [state, formAction, isPending] = useActionState<DriverActionResult | null, FormData>(
     startTripAction,
     null,
   );
+  const isFutureDate = scheduledStart
+    ? isTripScheduledForFutureDate(scheduledStart)
+    : false;
 
   useEffect(() => {
     if (state?.ok) {
@@ -52,9 +63,9 @@ export function StartTripModal({
           </button>
         </div>
 
-        {state?.error && (
+        {(state?.error || isFutureDate) && (
           <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-semibold text-rose-800">
-            {state.error}
+            {state?.error || TRIP_START_FUTURE_DATE_MESSAGE}
           </div>
         )}
 
@@ -112,8 +123,8 @@ export function StartTripModal({
             </button>
             <button
               type="submit"
-              disabled={isPending}
-              className="flex-1 rounded-xl bg-[#E6A23C] py-3 text-xs font-bold text-[#142B45] shadow-xs hover:bg-[#d9942d] active:scale-98 disabled:opacity-50"
+              disabled={isPending || isFutureDate}
+              className="flex-1 rounded-xl bg-[#E6A23C] py-3 text-xs font-bold text-[#142B45] shadow-xs hover:bg-[#d9942d] active:scale-98 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isPending ? "Starting Trip..." : "Confirm & Start Trip"}
             </button>

@@ -8,6 +8,7 @@ import {
   ForbiddenError,
   ConflictError,
   ValidationError,
+  assertTripStartDateAllowed,
 } from "./types";
 import { requireDriverRole } from "./auth-context";
 import { validateStartingOdometer, validateEndingOdometer } from "./odometer-service";
@@ -101,6 +102,10 @@ export async function startTrip(
       throw new ConflictError(`Vehicle ${trip.vehicle.registrationNumber} is not marked ACTIVE.`);
     }
 
+    const now = new Date();
+    // Enforce departure date restriction before acquiring extra locks or performing any side effects.
+    assertTripStartDateAllowed(trip.scheduledStart, now);
+
     await lockVehicleRows(tx, authContext.organizationId, [trip.vehicle.id]);
     await lockDriverRows(tx, authContext.organizationId, [driver.id]);
 
@@ -120,7 +125,6 @@ export async function startTrip(
       input.startOdometer,
     );
 
-    const now = new Date();
     const startOdoDecimal = new Prisma.Decimal(odoResult.odometer!);
 
     // 5. Dual-write structured history and legacy notes

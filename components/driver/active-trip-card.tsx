@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { formatAddisDateTime } from "@/lib/date-format";
+import { getTripStartEligibility } from "@/lib/driver-trip/types";
 import { StartTripModal, CompleteTripModal, InterruptionModal } from "./driver-modals";
 import { TripGpsTracker } from "./trip-gps-tracker";
 
@@ -55,6 +56,7 @@ export function ActiveTripCard({
 
   const isInProgress = trip.status === "IN_PROGRESS";
   const isScheduled = trip.status === "SCHEDULED";
+  const startEligibility = getTripStartEligibility(trip);
 
   const vehicleOdometer = trip.vehicle.currentOdometer
     ? Number(trip.vehicle.currentOdometer)
@@ -210,46 +212,66 @@ export function ActiveTripCard({
           {isInProgress && <TripGpsTracker key={trip.id} tripId={trip.id} />}
 
           {/* Operational Action Buttons */}
-          <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            {isScheduled && (
-              <button
-                type="button"
-                onClick={() => setShowStartModal(true)}
-                className="w-full flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#E6A23C] hover:bg-[#d9942d] px-6 py-3.5 text-sm font-bold text-[#142B45] shadow-md shadow-[#E6A23C]/20 active:scale-[0.98] transition-all cursor-pointer"
+          <div className="pt-2 space-y-2.5">
+            {isScheduled && startEligibility.isFutureDate && (
+              <div
+                role="status"
+                className="rounded-xl border border-sky-200 bg-sky-50 px-3.5 py-2.5 text-xs font-medium text-sky-900"
               >
-                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>Start Trip</span>
-              </button>
+                {startEligibility.disabledReason}
+              </div>
             )}
 
-            {isInProgress && (
-              <>
+            <div className="flex flex-col sm:flex-row gap-3">
+              {isScheduled && (
                 <button
                   type="button"
-                  onClick={() => setShowCompleteModal(true)}
-                  className="w-full sm:w-2/3 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-md shadow-emerald-600/20 active:scale-[0.98] transition-all cursor-pointer"
+                  disabled={!startEligibility.canStart}
+                  aria-disabled={!startEligibility.canStart}
+                  onClick={() => {
+                    if (!startEligibility.canStart) return;
+                    setShowStartModal(true);
+                  }}
+                  className={
+                    startEligibility.canStart
+                      ? "w-full flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-[#E6A23C] hover:bg-[#d9942d] px-6 py-3.5 text-sm font-bold text-[#142B45] shadow-md shadow-[#E6A23C]/20 active:scale-[0.98] transition-all cursor-pointer"
+                      : "w-full flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-slate-200 px-6 py-3.5 text-sm font-bold text-slate-500 cursor-not-allowed opacity-75"
+                  }
                 >
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  <span>Complete Trip</span>
+                  <span>Start Trip</span>
                 </button>
+              )}
 
-                <button
-                  type="button"
-                  onClick={() => setShowInterruptionModal(true)}
-                  className="w-full sm:w-1/3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50/50 hover:bg-rose-100 px-4 py-3.5 text-xs font-bold text-rose-800 active:scale-[0.98] transition-all cursor-pointer"
-                >
-                  <svg className="h-4 w-4 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                  </svg>
-                  <span>Report Interruption</span>
-                </button>
-              </>
-            )}
+              {isInProgress && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowCompleteModal(true)}
+                    className="w-full sm:w-2/3 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-6 py-3.5 text-sm font-bold text-white shadow-md shadow-emerald-600/20 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2.5">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                    <span>Complete Trip</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowInterruptionModal(true)}
+                    className="w-full sm:w-1/3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50/50 hover:bg-rose-100 px-4 py-3.5 text-xs font-bold text-rose-800 active:scale-[0.98] transition-all cursor-pointer"
+                  >
+                    <svg className="h-4 w-4 text-rose-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                    </svg>
+                    <span>Report Interruption</span>
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -259,6 +281,7 @@ export function ActiveTripCard({
         isOpen={showStartModal}
         onClose={() => setShowStartModal(false)}
         tripId={trip.id}
+        scheduledStart={trip.scheduledStart}
         currentVehicleOdometer={vehicleOdometer}
       />
 

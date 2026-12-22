@@ -9,14 +9,14 @@ import {
   type AuthContext,
   type EvidenceUploadParams,
   TRANSPORT_MANAGERS,
-  ALLOWED_EVIDENCE_MIME_TYPES,
-  MAX_EVIDENCE_FILE_SIZE_BYTES,
+  validateEvidenceUploadInput,
 } from "./types";
 import { Prisma } from "@prisma/client";
 import { PERMISSIONS } from "@/lib/rbac";
-
-const ALLOWED_MIME_TYPES = ALLOWED_EVIDENCE_MIME_TYPES;
-const MAX_FILE_SIZE_BYTES = MAX_EVIDENCE_FILE_SIZE_BYTES;
+import {
+  persistTripEvidenceWithCleanup,
+  uploadEvidenceObjectWithRetry,
+} from "./evidence-upload-retry";
 
 let supabaseInstance: SupabaseClient | null = null;
 
@@ -51,21 +51,10 @@ export async function uploadTripEvidence(
   const { tripId, evidenceType, fileName, mimeType, fileBuffer, odometerReading } = params;
 
   // 1. Validation
-  if (!ALLOWED_MIME_TYPES.includes(mimeType)) {
-    throw new ValidationError(
-      `Unsupported image type "${mimeType}". Allowed types: JPEG, PNG, WEBP.`,
-    );
-  }
-
-  if (fileBuffer.byteLength > MAX_FILE_SIZE_BYTES) {
-    throw new ValidationError(
-      `Image size (${(fileBuffer.byteLength / 1024 / 1024).toFixed(2)} MB) exceeds maximum allowed size of 5 MB.`,
-    );
-  }
-
-  if (fileBuffer.byteLength === 0) {
-    throw new ValidationError("Uploaded file is empty.");
-  }
+  validateEvidenceUploadInput({
+    mimeType,
+    byteLength: fileBuffer.byteLength,
+  });
 
   // 2. Validate Trip and Authorization
   const trip = await prisma.trip.findFirst({
@@ -115,51 +104,66 @@ export async function uploadTripEvidence(
   const uniqueId = randomUUID();
   const storageKey = `organizations/${authContext.organizationId}/trips/${tripId}/evidence/${uniqueId}.${fileExt}`;
 
-  // 4. Upload to private Supabase Storage bucket
+  // 4. Upload to private Supabase Storage bucket (bounded retries reusing the same key)
   const supabase = getSupabaseClient();
   const bucket = getBucketName();
 
-  const { error: uploadError } = await supabase.storage
-    .from(bucket)
-    .upload(storageKey, fileBuffer, {
-      contentType: mimeType,
-      upsert: false,
-    });
+  const uploadResult = await uploadEvidenceObjectWithRetry({
+    storageKey,
+    fileSizeBytes: fileBuffer.byteLength,
+    mimeType,
+    uploadAttempt: (key) =>
+      supabase.storage.from(bucket).upload(key, fileBuffer, {
+        contentType: mimeType,
+        upsert: false,
+      }),
+    inspectExistingObject: async (key) => {
+      const { data, error } = await supabase.storage.from(bucket).info(key);
+      return {
+        data: data
+          ? {
+              size: data.size ?? null,
+              contentType: data.contentType ?? null,
+            }
+          : null,
+        error,
+      };
+    },
+  });
 
-  if (uploadError) {
-    console.error("Supabase storage upload error:", uploadError);
-    throw new ServiceError(
-      `Failed to upload photo evidence: ${uploadError.message}`,
-      502,
-      "STORAGE_UPLOAD_ERROR",
-    );
-  }
-
-  // 5. Save metadata in TripEvidence
-  try {
-    const evidence = await prisma.tripEvidence.create({
-      data: {
-        organizationId: authContext.organizationId,
-        tripId,
-        uploadedById: authContext.userId,
-        evidenceType,
-        storageKey,
-        originalFileName: fileName.slice(0, 255),
-        mimeType,
-        fileSizeBytes: fileBuffer.byteLength,
-        odometerReading:
-          odometerReading !== null && odometerReading !== undefined
-            ? new Prisma.Decimal(odometerReading)
-            : null,
-      },
-    });
-
-    return evidence;
-  } catch (dbError) {
-    // Attempt cleanup if DB insert fails
-    await supabase.storage.from(bucket).remove([storageKey]).catch(() => {});
-    throw dbError;
-  }
+  // 5. Save metadata in TripEvidence (guarding against duplicate DB rows & cleaning up on failure)
+  return persistTripEvidenceWithCleanup({
+    storageKey: uploadResult.storageKey,
+    recoveredFromDuplicate: uploadResult.recoveredFromDuplicate,
+    findExistingRecord: (key) =>
+      prisma.tripEvidence.findFirst({
+        where: {
+          organizationId: authContext.organizationId,
+          tripId,
+          storageKey: key,
+        },
+      }),
+    createRecord: () =>
+      prisma.tripEvidence.create({
+        data: {
+          organizationId: authContext.organizationId,
+          tripId,
+          uploadedById: authContext.userId,
+          evidenceType,
+          storageKey: uploadResult.storageKey,
+          originalFileName: fileName.slice(0, 255),
+          mimeType,
+          fileSizeBytes: fileBuffer.byteLength,
+          odometerReading:
+            odometerReading !== null && odometerReading !== undefined
+              ? new Prisma.Decimal(odometerReading)
+              : null,
+        },
+      }),
+    removeObject: async (key) => {
+      await supabase.storage.from(bucket).remove([key]);
+    },
+  });
 }
 
 export async function getEvidenceSignedUrl(

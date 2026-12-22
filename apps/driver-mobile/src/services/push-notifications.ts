@@ -16,6 +16,22 @@ import type {
 
 export const DRIVER_NOTIFICATION_CHANNEL_ID = 'vifleet-driver-alerts';
 
+/**
+ * Android notification channel configuration for Expo SDK 58.
+ * `sound` is intentionally omitted: in `expo-notifications`, passing
+ * `sound: 'default'` triggers a lookup for a custom raw resource named
+ * `default`, whereas omitting `sound` uses Android's
+ * `Settings.System.DEFAULT_NOTIFICATION_URI` (and `sound: null` silences it).
+ */
+export const ANDROID_NOTIFICATION_CHANNEL_CONFIG: Notifications.NotificationChannelInput = {
+  name: 'Trip & Dispatch Alerts',
+  description:
+    'New trip assignments, schedule changes, cancellations, and manager requests.',
+  importance: Notifications.AndroidImportance.HIGH,
+  vibrationPattern: [0, 250, 150, 250],
+  lightColor: '#142B45',
+};
+
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EXPO_PUSH_TOKEN_REGEX =
@@ -316,15 +332,7 @@ export async function configureNativeNotifications(): Promise<void> {
     try {
       await Notifications.setNotificationChannelAsync(
         DRIVER_NOTIFICATION_CHANNEL_ID,
-        {
-          name: 'Trip & Dispatch Alerts',
-          description:
-            'New trip assignments, schedule changes, cancellations, and manager requests.',
-          importance: Notifications.AndroidImportance.HIGH,
-          sound: 'default',
-          vibrationPattern: [0, 250, 150, 250],
-          lightColor: '#142B45',
-        },
+        ANDROID_NOTIFICATION_CHANNEL_CONFIG,
       );
     } catch {
       // Never break app startup or GPS tracking if channel setup fails.

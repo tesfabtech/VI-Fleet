@@ -19,7 +19,9 @@ import type { EvidenceAssetInput } from '@/types/driver';
 import type { ActiveTripTrackingContext } from '@/types/tracking';
 import {
   type CachedUploadedEvidence,
+  FUTURE_TRIP_START_MESSAGE,
   isStaleModalRequest,
+  isTripScheduledForFutureDate,
   mapApiErrorMessage,
   shouldCloseModalOnAuthError,
   shouldResetModalForm,
@@ -34,6 +36,7 @@ import { ExecutionModalShell } from './ExecutionModalShell';
 export function StartTripModal({
   visible,
   tripId,
+  scheduledStart,
   vehicleCurrentOdometer,
   trackingContext,
   palette,
@@ -42,6 +45,7 @@ export function StartTripModal({
 }: {
   visible: boolean;
   tripId: string;
+  scheduledStart?: string | null;
   vehicleCurrentOdometer: number | null;
   trackingContext?: ActiveTripTrackingContext | null;
   palette: AppPalette;
@@ -118,6 +122,11 @@ export function StartTripModal({
 
   const handleSubmit = async () => {
     if (submittingRef.current) return;
+
+    if (isTripScheduledForFutureDate(scheduledStart)) {
+      setSubmitError(FUTURE_TRIP_START_MESSAGE);
+      return;
+    }
 
     const validation = validateStartTripForm({
       startOdometerRaw: odometerRaw,

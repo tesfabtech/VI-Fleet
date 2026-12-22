@@ -18,7 +18,7 @@ import {
 
 export function EvidencePhotoPicker({
   label = 'Photo Evidence (Optional)',
-  helperText = 'JPEG, PNG, or WebP • Max 5 MB',
+  helperText = 'JPEG, PNG, or WebP • Max 15 MB',
   value,
   onChange,
   disabled = false,

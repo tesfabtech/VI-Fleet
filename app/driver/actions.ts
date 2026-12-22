@@ -1,7 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
+import { prisma } from "@/lib/prisma";
+import { isUuid } from "@/lib/department-auth";
+import { requireDriverRole, resolveAuthContext } from "@/lib/driver-trip/auth-context";
 import { startTrip, completeTrip } from "@/lib/driver-trip/trip-execution-service";
 import { submitInterruptionReport } from "@/lib/driver-trip/interruption-service";
 import { submitCompletionRevision } from "@/lib/driver-trip/completion-review-service";
@@ -11,7 +13,11 @@ import {
   serializeCompletionReport,
   serializeCompletionRevision,
 } from "@/lib/driver-trip/serializer";
-import type { TripCompletionOutcome, TripInterruptionCategory } from "@/lib/driver-trip/types";
+import {
+  precheckStartTripBeforeEvidenceUpload,
+  type TripCompletionOutcome,
+  type TripInterruptionCategory,
+} from "@/lib/driver-trip/types";
 
 export type DriverActionResult = {
   ok: boolean;
@@ -58,6 +64,32 @@ export async function startTripAction(
     if (Number.isNaN(startOdometer)) {
       return { ok: false, error: "Starting odometer must be a valid number." };
     }
+    if (!isUuid(tripId)) {
+      return { ok: false, error: "Invalid trip ID format." };
+    }
+
+    const driver = requireDriverRole(authContext);
+
+    // Pre-check trip eligibility and departure date BEFORE uploading evidence
+    // so future-dated or ineligible trips never upload orphaned photos.
+    // The authoritative transactional check remains inside `startTrip()`.
+    await precheckStartTripBeforeEvidenceUpload({
+      driverId: driver.id,
+      loadTrip: () =>
+        prisma.trip.findFirst({
+          where: {
+            id: tripId,
+            organizationId: authContext.organizationId,
+            deletedAt: null,
+          },
+          select: {
+            id: true,
+            driverId: true,
+            status: true,
+            scheduledStart: true,
+          },
+        }),
+    });
 
     // Optional photo upload
     const file = formData.get("evidencePhoto") as File | null;

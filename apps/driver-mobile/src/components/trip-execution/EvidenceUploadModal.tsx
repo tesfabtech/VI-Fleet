@@ -155,7 +155,7 @@ export function EvidenceUploadModal({
     <ExecutionModalShell
       visible={visible}
       title="Upload Trip Evidence"
-      subtitle="Attach a JPEG, PNG, or WebP photo (max 5 MB) to private fleet storage."
+      subtitle="Attach a JPEG, PNG, or WebP photo (max 15 MB) to private fleet storage."
       palette={palette}
       onClose={onClose}
       disableClose={uploading}

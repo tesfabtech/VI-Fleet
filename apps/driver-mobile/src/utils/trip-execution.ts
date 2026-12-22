@@ -16,7 +16,24 @@ export const ALLOWED_EVIDENCE_MIME_TYPES = [
   'image/webp',
 ] as const;
 
-export const MAX_EVIDENCE_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_EVIDENCE_FILE_SIZE_MB = 15;
+export const MAX_EVIDENCE_FILE_SIZE_BYTES =
+  MAX_EVIDENCE_FILE_SIZE_MB * 1024 * 1024; // 15 MB
+
+// Must match the backend's authoritative business timezone in `lib/request-schedule.ts`
+// (`ADDIS_ABABA_TIMEZONE = "Africa/Addis_Ababa"`).
+// The backend remains the authoritative enforcer of the departure-date rule.
+export const BUSINESS_TIMEZONE = 'Africa/Addis_Ababa';
+export const FUTURE_TRIP_START_ERROR_CODE = 'FUTURE_SCHEDULED_DATE';
+export const FUTURE_TRIP_START_MESSAGE =
+  'This trip cannot be started before its scheduled departure date.';
+
+const businessDateFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: BUSINESS_TIMEZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
 export const MAX_ODOMETER_VALUE = 9_999_999;
 export const SUSPICIOUS_ODOMETER_DELTA_KM = 1500;
 export const MIN_INTERRUPTION_DESCRIPTION_LENGTH = 5;
@@ -130,6 +147,67 @@ const EVIDENCE_TYPE_SET = new Set<string>(
 
 export function canStartTrip(status: TripStatus | string): boolean {
   return status === 'SCHEDULED';
+}
+
+export function getBusinessDateKey(instant: Date): string {
+  const parts = businessDateFormatter.formatToParts(instant);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+  if (!year || !month || !day) {
+    throw new Error('Failed to format business date key.');
+  }
+  return `${year}-${month}-${day}`;
+}
+
+export function isTripScheduledForFutureDate(
+  scheduledStart?: string | Date | null,
+  now: Date = new Date(),
+): boolean {
+  if (!scheduledStart) return false;
+  const startDate =
+    typeof scheduledStart === 'string'
+      ? new Date(scheduledStart)
+      : scheduledStart;
+  if (Number.isNaN(startDate.getTime())) return false;
+  return getBusinessDateKey(startDate) > getBusinessDateKey(now);
+}
+
+export interface StartTripEligibility {
+  showAction: boolean;
+  canStart: boolean;
+  isFutureDate: boolean;
+  disabledReason: string | null;
+}
+
+export function getStartTripEligibility(
+  trip: Pick<DriverTripDetailResponse, 'status' | 'scheduledStart'>,
+  now: Date = new Date(),
+): StartTripEligibility {
+  if (!canStartTrip(trip.status)) {
+    return {
+      showAction: false,
+      canStart: false,
+      isFutureDate: false,
+      disabledReason: null,
+    };
+  }
+
+  if (isTripScheduledForFutureDate(trip.scheduledStart, now)) {
+    return {
+      showAction: true,
+      canStart: false,
+      isFutureDate: true,
+      disabledReason: FUTURE_TRIP_START_MESSAGE,
+    };
+  }
+
+  return {
+    showAction: true,
+    canStart: true,
+    isFutureDate: false,
+    disabledReason: null,
+  };
 }
 
 export function canReportInterruption(status: TripStatus | string): boolean {
@@ -374,7 +452,7 @@ export function validateEvidenceFile(params: {
         valid: false,
         normalizedMimeType: null,
         normalizedFileName: null,
-        error: `Image is ${sizeMb} MB, which exceeds the 5 MB limit. Please choose a smaller photo.`,
+        error: `Image is ${sizeMb} MB, which exceeds the ${MAX_EVIDENCE_FILE_SIZE_MB} MB limit. Please choose a smaller photo.`,
       };
     }
   }
@@ -611,7 +689,23 @@ export function mapApiErrorMessage(
         isAuthError: false,
       };
     }
+    if (err.status === 413) {
+      return {
+        title: 'File Too Large',
+        message:
+          err.message ||
+          `Image exceeds the maximum allowed size of ${MAX_EVIDENCE_FILE_SIZE_MB} MB. Please choose a smaller photo.`,
+        isAuthError: false,
+      };
+    }
     if (err.status === 422 || err.status === 400) {
+      if (err.code === FUTURE_TRIP_START_ERROR_CODE) {
+        return {
+          title: 'Cannot Start Yet',
+          message: err.message || FUTURE_TRIP_START_MESSAGE,
+          isAuthError: false,
+        };
+      }
       return {
         title: 'Validation Error',
         message: err.message || 'Please check the entered details and try again.',

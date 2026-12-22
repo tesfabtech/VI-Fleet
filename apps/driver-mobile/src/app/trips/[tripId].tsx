@@ -31,11 +31,11 @@ import type { DriverTripDetailResponse } from '@/types/driver';
 import {
   canCompleteTrip,
   canReportInterruption,
-  canStartTrip,
   canSubmitRevision,
   canUploadEvidence,
   defaultEvidenceTypeForTrip,
   formatFileSize,
+  getStartTripEligibility,
 } from '@/utils/trip-execution';
 import {
   formatDateTime,
@@ -188,7 +188,8 @@ export default function TripDetailScreen() {
       trip.notes,
   );
 
-  const showStart = canStartTrip(trip.status);
+  const startEligibility = getStartTripEligibility(trip);
+  const showStart = startEligibility.showAction;
   const showInterrupt = canReportInterruption(trip.status);
   const showComplete = canCompleteTrip(trip.status);
   const showRevision = canSubmitRevision(trip);
@@ -341,25 +342,55 @@ export default function TripDetailScreen() {
       <SectionCard title="Trip Actions" palette={palette}>
         {showStart ? (
           <View style={styles.actionsStack}>
-            <Text style={[styles.actionHint, { color: palette.textSecondary }]}>
-              Ready to depart? Enter the starting odometer reading to begin this
-              trip.
-            </Text>
+            {startEligibility.isFutureDate ? (
+              <View
+                style={[
+                  styles.statusNoteBox,
+                  {
+                    backgroundColor: palette.infoBg,
+                    borderColor: palette.infoBorder,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.statusNoteBody, { color: palette.infoText }]}
+                >
+                  {startEligibility.disabledReason}
+                </Text>
+              </View>
+            ) : (
+              <Text style={[styles.actionHint, { color: palette.textSecondary }]}>
+                Ready to depart? Enter the starting odometer reading to begin this
+                trip.
+              </Text>
+            )}
             <Pressable
               onPress={() => {
+                if (!startEligibility.canStart) return;
                 setFeedback(null);
                 setActiveModal('start');
               }}
+              disabled={!startEligibility.canStart}
               accessibilityRole="button"
+              accessibilityState={{ disabled: !startEligibility.canStart }}
               style={({ pressed }) => [
                 styles.primaryActionBtn,
                 {
-                  backgroundColor: Colors.brand.amber,
-                  opacity: pressed ? 0.88 : 1,
+                  backgroundColor: startEligibility.canStart
+                    ? Colors.brand.amber
+                    : palette.border,
+                  opacity: !startEligibility.canStart ? 0.6 : pressed ? 0.88 : 1,
                 },
               ]}
             >
-              <Text style={styles.primaryActionNavyText}>Start Trip</Text>
+              <Text
+                style={[
+                  styles.primaryActionNavyText,
+                  !startEligibility.canStart && { color: palette.textMuted },
+                ]}
+              >
+                Start Trip
+              </Text>
             </Pressable>
             {showEvidence ? (
               <Pressable
@@ -988,6 +1019,7 @@ export default function TripDetailScreen() {
       <StartTripModal
         visible={activeModal === 'start'}
         tripId={trip.id}
+        scheduledStart={trip.scheduledStart}
         vehicleCurrentOdometer={trip.vehicle.currentOdometer}
         trackingContext={{
           tripId: trip.id,

@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 
 import {
+  ANDROID_NOTIFICATION_CHANNEL_CONFIG,
   createPushNotificationManager,
   isValidExpoPushTokenFormat,
   parseSafeNotificationDestination,
@@ -77,6 +78,10 @@ function makeManagerDeps(overrides?: Partial<PushNotificationManagerDeps>) {
 test('push token format check and safe notification destination parsing block invalid/untrusted routes', () => {
   assert.equal(isValidExpoPushTokenFormat(TOKEN_1), true);
   assert.equal(isValidExpoPushTokenFormat('invalid'), false);
+  // Omitting `sound` uses Android's default notification sound in Expo SDK 58
+  // instead of searching for a custom raw resource file named 'default'.
+  assert.equal('sound' in ANDROID_NOTIFICATION_CHANNEL_CONFIG, false);
+  assert.equal(ANDROID_NOTIFICATION_CHANNEL_CONFIG.importance, 4);
 
   assert.deepEqual(
     parseSafeNotificationDestination({
