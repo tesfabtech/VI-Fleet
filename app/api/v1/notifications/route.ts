@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import {
   getAuthorizationContext,
+  hasGpsReportsAuthority,
+  hasOperationalGpsAuthority,
   hasTransportDispatchAuthority,
   PERMISSIONS,
 } from "@/lib/rbac";
@@ -55,6 +57,8 @@ export async function GET() {
         severity: true,
         title: true,
         message: true,
+        vehicleId: true,
+        geofenceId: true,
         entityType: true,
         entityId: true,
         actionUrl: true,
@@ -72,6 +76,11 @@ export async function GET() {
   ]);
 
   const canDispatch = hasTransportDispatchAuthority(authContext);
+  const canViewLiveTracking = hasOperationalGpsAuthority(
+    authContext,
+    PERMISSIONS.GPS_VIEW,
+  );
+  const canViewGpsReports = hasGpsReportsAuthority(authContext);
   const canViewOrgRequests = Boolean(
     authContext?.hasPermission(PERMISSIONS.ORG_VIEW) &&
       authContext?.hasPermission(PERMISSIONS.REQUESTS_VIEW),
@@ -101,6 +110,10 @@ export async function GET() {
   return NextResponse.json({
     unreadCount,
     notifications,
+    capabilities: {
+      canViewLiveTracking,
+      canViewGpsReports,
+    },
   });
 }
 

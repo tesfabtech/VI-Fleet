@@ -5,7 +5,7 @@ import {
   listOrganizationVehiclesForGeofenceSelector,
 } from "@/lib/geofences/service";
 import { requireOperationalGpsPageContext } from "@/lib/gps/access";
-import { PERMISSIONS } from "@/lib/rbac";
+import { hasGpsReportsAuthority, PERMISSIONS } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +23,6 @@ export default async function GeofencingPage({
     typeof params.geofenceId === "string" ? params.geofenceId : null;
   const requestedVehicleId =
     typeof params.vehicleId === "string" ? params.vehicleId : null;
-  const requestedTab = params.tab === "events" ? "events" : "zones";
 
   const [geofences, vehicles, initialEvents] = await Promise.all([
     listOrganizationGeofences(context.organizationId),
@@ -42,6 +41,19 @@ export default async function GeofencingPage({
     })),
   ]);
 
+  const verifiedGeofenceId =
+    requestedGeofenceId && geofences.some((g) => g.id === requestedGeofenceId)
+      ? requestedGeofenceId
+      : null;
+  const verifiedVehicleId =
+    requestedVehicleId && vehicles.some((v) => v.id === requestedVehicleId)
+      ? requestedVehicleId
+      : null;
+  const requestedTab =
+    params.tab === "events" || (verifiedVehicleId && params.tab !== "zones")
+      ? "events"
+      : "zones";
+
   return (
     <GeofencingWorkspace
       organizationName={context.organizationName}
@@ -49,9 +61,10 @@ export default async function GeofencingPage({
       initialVehicles={vehicles}
       initialEvents={initialEvents}
       initialTab={requestedTab}
-      initialSelectedGeofenceId={requestedGeofenceId}
-      initialEventVehicleId={requestedVehicleId}
+      initialSelectedGeofenceId={verifiedGeofenceId}
+      initialEventVehicleId={verifiedVehicleId}
       canManage={context.canManage}
+      canViewReports={hasGpsReportsAuthority(context.authContext)}
     />
   );
 }

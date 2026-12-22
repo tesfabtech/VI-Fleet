@@ -20,6 +20,7 @@ import {
   type PlaybackSpeedMultiplier,
   type PlaybackStatus,
 } from "@/lib/gps/playback-engine";
+import { resolveInitialPlaybackMs } from "@/lib/gps/deep-link";
 import HistoricalRouteMap from "./historical-route-map";
 
 interface TripHistoryWorkspaceProps {
@@ -28,6 +29,7 @@ interface TripHistoryWorkspaceProps {
   initialTrips: HistoricalTripOptionDTO[];
   initialSelectedVehicleId: string;
   initialSelectedTripId: string;
+  initialFocusAt?: string | null;
   initialRoute: HistoricalRouteResponseDTO | null;
 }
 
@@ -37,6 +39,7 @@ export default function TripHistoryWorkspace({
   initialTrips,
   initialSelectedVehicleId,
   initialSelectedTripId,
+  initialFocusAt = null,
   initialRoute,
 }: TripHistoryWorkspaceProps) {
   const [selectedVehicleId, setSelectedVehicleId] = useState(
@@ -81,8 +84,8 @@ export default function TripHistoryWorkspace({
 
   const [playbackStatus, setPlaybackStatus] = useState<PlaybackStatus>("STOPPED");
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeedMultiplier>(1);
-  const [playbackMs, setPlaybackMs] = useState<number>(
-    () => track.startMs ?? 0,
+  const [playbackMs, setPlaybackMs] = useState<number>(() =>
+    resolveInitialPlaybackMs(track.startMs, track.endMs, initialFocusAt),
   );
 
   const playbackStatusRef = useRef(playbackStatus);

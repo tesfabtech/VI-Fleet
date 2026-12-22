@@ -27,6 +27,7 @@ interface GeofencingWorkspaceProps {
   initialSelectedGeofenceId?: string | null;
   initialEventVehicleId?: string | null;
   canManage: boolean;
+  canViewReports?: boolean;
 }
 
 export default function GeofencingWorkspace({
@@ -38,6 +39,7 @@ export default function GeofencingWorkspace({
   initialSelectedGeofenceId = null,
   initialEventVehicleId = null,
   canManage,
+  canViewReports = false,
 }: GeofencingWorkspaceProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"zones" | "events">(initialTab);
@@ -324,6 +326,7 @@ export default function GeofencingWorkspace({
           initialGeofenceId={initialSelectedGeofenceId ?? "ALL"}
           initialVehicleId={initialEventVehicleId ?? "ALL"}
           refreshTrigger={eventsRefreshTrigger}
+          canViewReports={canViewReports}
           onFocusVehicle={(vId) => {
             router.push(`/transport/tracking?vehicleId=${encodeURIComponent(vId)}`);
           }}

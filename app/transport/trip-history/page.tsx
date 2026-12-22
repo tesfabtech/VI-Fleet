@@ -5,6 +5,7 @@ import {
   listHistoricalTripsForVehicle,
   listHistoricalVehiclesForOrganization,
 } from "@/lib/gps/history-service";
+import { resolveHistoryAtWindow } from "@/lib/gps/deep-link";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export default async function TripHistoryPage({
 
   const requestedTripId =
     typeof params.tripId === "string" ? params.tripId : "";
+  const atWindow = resolveHistoryAtWindow(params.at);
 
   const initialTrips = requestedVehicleId
     ? await listHistoricalTripsForVehicle(
@@ -46,6 +48,8 @@ export default async function TripHistoryPage({
     ? await getVehicleHistoricalRoute(context.organizationId, {
         vehicleId: requestedVehicleId,
         tripId: validInitialTripId || undefined,
+        start: !validInitialTripId ? atWindow?.start.toISOString() : undefined,
+        end: !validInitialTripId ? atWindow?.end.toISOString() : undefined,
       }).catch(() => null)
     : null;
 
@@ -56,6 +60,7 @@ export default async function TripHistoryPage({
       initialTrips={initialTrips}
       initialSelectedVehicleId={requestedVehicleId}
       initialSelectedTripId={validInitialTripId}
+      initialFocusAt={atWindow?.targetIso ?? null}
       initialRoute={initialRoute}
     />
   );

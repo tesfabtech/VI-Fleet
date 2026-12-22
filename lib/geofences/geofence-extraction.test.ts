@@ -468,12 +468,14 @@ test("Task 2 Regression Guard: Live Tracking and Geofencing workspaces remain cl
       ),
     ]);
 
-  // Live Tracking must stay free of embedded geofence CRUD/events UI & data fetching
+  // Live Tracking must stay free of embedded geofence CRUD/events UI & SSR full-list fetching
   assert.equal(trackingPageSrc.includes("listOrganizationGeofences"), false);
   assert.equal(trackingWsSrc.includes("GeofenceListPanel"), false);
   assert.equal(trackingWsSrc.includes("GeofenceEditorPanel"), false);
   assert.equal(trackingWsSrc.includes("GeofenceEventsPanel"), false);
-  assert.equal(trackingWsSrc.includes("/api/v1/transport/geofences"), false);
+  // Optional read-only "Zones" eye toggle must default OFF and fetch lazily only when toggled ON
+  assert.ok(trackingWsSrc.includes("useState(false)"));
+  assert.ok(trackingWsSrc.includes("handleToggleZones"));
 
   // Live Tracking keeps SSE, polling, map, and device management
   assert.ok(trackingWsSrc.includes("/api/v1/transport/tracking/stream"));

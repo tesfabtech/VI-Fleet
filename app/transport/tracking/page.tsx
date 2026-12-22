@@ -1,10 +1,14 @@
 import LiveTrackingWorkspace from "@/components/tracking/live-tracking-workspace";
+import {
+  getOrganizationAlertFocusContext,
+  getOrganizationGeofenceById,
+} from "@/lib/geofences/service";
 import { requireOperationalGpsPageContext } from "@/lib/gps/access";
 import {
   getLiveFleetSnapshot,
   listGpsDeviceAuditEvents,
 } from "@/lib/gps/query-service";
-import { PERMISSIONS } from "@/lib/rbac";
+import { hasGpsReportsAuthority, PERMISSIONS } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -18,19 +22,45 @@ export default async function LiveTrackingPage({
     requireOperationalGpsPageContext(PERMISSIONS.GPS_VIEW),
   ]);
 
-  const requestedVehicleId =
-    typeof params.vehicleId === "string" ? params.vehicleId : null;
+  const rawVehicleId =
+    typeof params.vehicleId === "string" ? params.vehicleId.trim() : null;
+  const rawFocusGeofenceId =
+    typeof params.focusGeofenceId === "string"
+      ? params.focusGeofenceId.trim()
+      : null;
+  const rawAlertId =
+    typeof params.alertId === "string" ? params.alertId.trim() : null;
 
-  const [vehicles, audits] = await Promise.all([
+  // Fetch ONLY the vehicles, audit trail, optional single Focus Fence, and optional single Alert Focus.
+  // Never fetch all geofences on initial SSR (lazy "Zones" eye toggle handles optional full-list loading).
+  const [vehicles, audits, focusGeofence, alertFocus] = await Promise.all([
     getLiveFleetSnapshot(context.organizationId),
     listGpsDeviceAuditEvents(context.organizationId, { limit: 40 }),
+    rawFocusGeofenceId
+      ? getOrganizationGeofenceById(context.organizationId, rawFocusGeofenceId)
+      : Promise.resolve(null),
+    rawAlertId
+      ? getOrganizationAlertFocusContext(
+          context.organizationId,
+          context.userId,
+          rawAlertId,
+        )
+      : Promise.resolve(null),
   ]);
+
+  const verifiedDeepLinkedVehicleId =
+    rawVehicleId && vehicles.some((v) => v.vehicleId === rawVehicleId)
+      ? rawVehicleId
+      : null;
 
   return (
     <LiveTrackingWorkspace
       organizationName={context.organizationName}
       initialVehicles={vehicles}
-      initialSelectedVehicleId={requestedVehicleId}
+      initialSelectedVehicleId={verifiedDeepLinkedVehicleId}
+      initialDeepLinkedVehicleId={verifiedDeepLinkedVehicleId}
+      initialFocusGeofence={focusGeofence}
+      initialAlertFocus={alertFocus}
       initialAudits={audits.map((a) => ({
         id: a.id,
         action: a.action,
@@ -42,6 +72,7 @@ export default async function LiveTrackingPage({
       }))}
       canManage={context.canManage}
       canOverride={context.canOverride}
+      canViewReports={hasGpsReportsAuthority(context.authContext)}
     />
   );
 }

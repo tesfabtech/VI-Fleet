@@ -7,7 +7,13 @@ import type {
   VehicleMovementStatus,
   VehicleTrackingStatus,
 } from "@prisma/client";
+import type { GeofenceDTO } from "@/lib/geofences/types";
 import type { LiveTrackingFilters, LiveVehicleDTO } from "@/lib/gps/types";
+import {
+  buildGeofencingVehicleUrl,
+  buildReplayMomentUrl,
+  type AlertFocusDTO,
+} from "@/lib/gps/deep-link";
 import {
   filterLiveVehicles,
   formatCoordinatePair,
@@ -27,9 +33,13 @@ interface LiveTrackingWorkspaceProps {
   organizationName: string;
   initialVehicles: LiveVehicleDTO[];
   initialSelectedVehicleId?: string | null;
+  initialDeepLinkedVehicleId?: string | null;
+  initialFocusGeofence?: GeofenceDTO | null;
+  initialAlertFocus?: AlertFocusDTO | null;
   initialAudits: TrackingAuditItem[];
   canManage: boolean;
   canOverride: boolean;
+  canViewReports?: boolean;
 }
 
 const MOVEMENT_BADGE: Record<VehicleMovementStatus, string> = {
@@ -73,9 +83,13 @@ export default function LiveTrackingWorkspace({
   organizationName,
   initialVehicles,
   initialSelectedVehicleId,
+  initialDeepLinkedVehicleId,
+  initialFocusGeofence = null,
+  initialAlertFocus = null,
   initialAudits,
   canManage,
   canOverride,
+  canViewReports = false,
 }: LiveTrackingWorkspaceProps) {
   const [vehicles, setVehicles] = useState<LiveVehicleDTO[]>(initialVehicles);
   const [selectedVehicleId, setSelectedVehicleId] = useState<string | null>(
@@ -85,6 +99,19 @@ export default function LiveTrackingWorkspace({
   const [focusSequence, setFocusSequence] = useState(() =>
     initialSelectedVehicleId ? 1 : 0,
   );
+  const [focusGeofence, setFocusGeofence] = useState<GeofenceDTO | null>(
+    initialFocusGeofence,
+  );
+  const [alertFocus, setAlertFocus] = useState<AlertFocusDTO | null>(
+    initialAlertFocus,
+  );
+  const [followVehicle, setFollowVehicle] = useState<boolean>(() =>
+    Boolean(initialDeepLinkedVehicleId && initialAlertFocus),
+  );
+  const [zonesVisible, setZonesVisible] = useState(false);
+  const [lazyZones, setLazyZones] = useState<GeofenceDTO[]>([]);
+  const [zonesLoading, setZonesLoading] = useState(false);
+  const [zonesError, setZonesError] = useState<string | null>(null);
   const [listCollapsed, setListCollapsed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [fullscreenPanelTab, setFullscreenPanelTab] = useState<
@@ -349,6 +376,42 @@ export default function LiveTrackingWorkspace({
     };
   }, [vehicles]);
 
+  const handleToggleZones = useCallback(async () => {
+    if (zonesVisible) {
+      setZonesVisible(false);
+      return;
+    }
+
+    setZonesVisible(true);
+    setZonesLoading(true);
+    setZonesError(null);
+    try {
+      const res = await fetch("/api/v1/transport/geofences?status=ACTIVE", {
+        cache: "no-store",
+      });
+      const json = await res.json().catch(() => null);
+      if (res.ok && json?.ok && Array.isArray(json.data?.geofences)) {
+        setLazyZones(json.data.geofences as GeofenceDTO[]);
+      } else {
+        setZonesError(
+          json?.error?.message ?? "Unable to load organization geofence zones.",
+        );
+      }
+    } catch {
+      setZonesError("Network error while loading organization geofence zones.");
+    } finally {
+      if (mountedRef.current) {
+        setZonesLoading(false);
+      }
+    }
+  }, [zonesVisible]);
+
+  const handleClearAlertFocus = useCallback(() => {
+    setAlertFocus(null);
+    setFocusGeofence(null);
+    setFollowVehicle(false);
+  }, []);
+
   function handleSelectFromList(vehicleId: string) {
     setSelectedVehicleId(vehicleId);
     setFocusSequence((n) => n + 1);
@@ -462,6 +525,63 @@ export default function LiveTrackingWorkspace({
       </section>
 
       {/* Filters bar (intentionally excludes department filter) */}
+      {initialDeepLinkedVehicleId ? (
+        (() => {
+          const target = vehicles.find(
+            (v) => v.vehicleId === initialDeepLinkedVehicleId,
+          );
+          if (!target) return null;
+          if (!hasValidCoordinates(target)) {
+            return (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+              >
+                Vehicle{" "}
+                <span className="font-semibold">
+                  {target.registrationNumber}
+                </span>{" "}
+                is currently{" "}
+                <span className="font-semibold">{target.trackingStatus}</span>{" "}
+                and has no recorded GPS coordinates yet.
+              </div>
+            );
+          }
+          if (
+            target.trackingStatus === "DISCONNECTED" ||
+            target.trackingStatus === "STALE"
+          ) {
+            return (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900"
+              >
+                Vehicle{" "}
+                <span className="font-semibold">
+                  {target.registrationNumber}
+                </span>{" "}
+                is currently{" "}
+                <span className="font-semibold">
+                  {target.trackingStatus.toLowerCase()}
+                </span>{" "}
+                (last fix {formatRelativeAge(target.lastRecordedAt)}). Showing
+                last known position.
+              </div>
+            );
+          }
+          return null;
+        })()
+      ) : null}
+
+      {zonesError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs text-red-800"
+        >
+          {zonesError}
+        </div>
+      ) : null}
+
       <section className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs">
         <input
           type="search"
@@ -622,7 +742,15 @@ export default function LiveTrackingWorkspace({
                 focusSequence={focusSequence}
                 isFullscreen={isFullscreen}
                 onToggleFullscreen={toggleFullscreen}
-                showGeofences={false}
+                geofences={zonesVisible ? lazyZones : []}
+                showGeofences={zonesVisible}
+                focusGeofence={focusGeofence}
+                deepLinkVehicleId={initialDeepLinkedVehicleId ?? null}
+                followVehicle={followVehicle}
+                onFollowVehicleChange={setFollowVehicle}
+                enableZonesToggle={true}
+                zonesLoading={zonesLoading}
+                onToggleZones={() => void handleToggleZones()}
               />
             </div>
           </div>
@@ -721,6 +849,65 @@ export default function LiveTrackingWorkspace({
                           </div>
                         </div>
 
+                        {alertFocus || focusGeofence ? (
+                          <div className="rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-950">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-[11px] font-bold uppercase tracking-wide text-rose-700">
+                                  {alertFocus ? "Alert Focus" : "Focus Fence"}
+                                </p>
+                                <p className="mt-0.5 font-semibold text-slate-950">
+                                  {alertFocus?.title ?? focusGeofence?.name}
+                                </p>
+                                <p className="mt-0.5 text-[11px] text-slate-700">
+                                  {focusGeofence
+                                    ? `${focusGeofence.purpose}${focusGeofence.restrictionRule ? ` • ${focusGeofence.restrictionRule}` : ""}`
+                                    : alertFocus?.restrictionRule ?? "Geofence Alert"}
+                                  {alertFocus?.occurredAt
+                                    ? ` • ${formatAbsoluteTime(alertFocus.occurredAt)}`
+                                    : ""}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={handleClearAlertFocus}
+                                className="shrink-0 rounded border border-rose-300 bg-white px-2 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                              >
+                                Clear Focus
+                              </button>
+                            </div>
+                            <div className="mt-2 flex flex-wrap items-center gap-2">
+                              {alertFocus?.geofenceId || focusGeofence?.id ? (
+                                <Link
+                                  href={`/transport/geofencing?geofenceId=${encodeURIComponent(
+                                    alertFocus?.geofenceId ??
+                                      focusGeofence?.id ??
+                                      "",
+                                  )}`}
+                                  className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-50"
+                                >
+                                  Open Geofence
+                                </Link>
+                              ) : null}
+                              {canViewReports &&
+                              (alertFocus?.vehicleId ||
+                                selectedVehicle?.vehicleId) ? (
+                                <Link
+                                  href={buildReplayMomentUrl({
+                                    vehicleId:
+                                      alertFocus?.vehicleId ??
+                                      selectedVehicle.vehicleId,
+                                    atIso: alertFocus?.occurredAt ?? null,
+                                  })}
+                                  className="rounded border border-blue-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-700 hover:bg-blue-50"
+                                >
+                                  Replay Moment
+                                </Link>
+                              ) : null}
+                            </div>
+                          </div>
+                        ) : null}
+
                         <div className="flex flex-wrap gap-2">
                           {hasValidCoordinates(selectedVehicle) ? (
                             <button
@@ -731,6 +918,26 @@ export default function LiveTrackingWorkspace({
                               Center on Map
                             </button>
                           ) : null}
+                          <button
+                            type="button"
+                            onClick={() => setFollowVehicle((v) => !v)}
+                            aria-pressed={followVehicle}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                              followVehicle
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                            }`}
+                          >
+                            {followVehicle ? "Following Vehicle" : "Follow Vehicle"}
+                          </button>
+                          <Link
+                            href={buildGeofencingVehicleUrl(
+                              selectedVehicle.vehicleId,
+                            )}
+                            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            View Geofence Events
+                          </Link>
                           <Link
                             href={`/transport/vehicles/${selectedVehicle.vehicleId}`}
                             className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-slate-50"
@@ -1005,6 +1212,24 @@ export default function LiveTrackingWorkspace({
                   Center on Map
                 </button>
               ) : null}
+              <button
+                type="button"
+                onClick={() => setFollowVehicle((v) => !v)}
+                aria-pressed={followVehicle}
+                className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  followVehicle
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                    : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                {followVehicle ? "Following Vehicle" : "Follow Vehicle"}
+              </button>
+              <Link
+                href={buildGeofencingVehicleUrl(selectedVehicle.vehicleId)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                View Geofence Events
+              </Link>
               <Link
                 href={`/transport/vehicles/${selectedVehicle.vehicleId}`}
                 className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
@@ -1013,6 +1238,70 @@ export default function LiveTrackingWorkspace({
               </Link>
             </div>
           </div>
+
+          {alertFocus || focusGeofence ? (
+            <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/80 p-3 text-xs text-rose-950">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-rose-800">
+                    {alertFocus ? "Alert Focus" : "Focus Fence"}
+                  </span>
+                  <span className="font-semibold text-slate-950">
+                    {alertFocus?.title ?? focusGeofence?.name}
+                  </span>
+                  {focusGeofence ? (
+                    <span className="rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                      {focusGeofence.purpose}
+                      {focusGeofence.restrictionRule
+                        ? ` • ${focusGeofence.restrictionRule}`
+                        : ""}
+                    </span>
+                  ) : alertFocus?.restrictionRule ? (
+                    <span className="rounded border border-rose-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                      {alertFocus.restrictionRule}
+                    </span>
+                  ) : null}
+                </div>
+                {alertFocus?.occurredAt ? (
+                  <p className="mt-1 text-[11px] text-slate-700">
+                    Triggered {formatAbsoluteTime(alertFocus.occurredAt)}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {alertFocus?.geofenceId || focusGeofence?.id ? (
+                  <Link
+                    href={`/transport/geofencing?geofenceId=${encodeURIComponent(
+                      alertFocus?.geofenceId ?? focusGeofence?.id ?? "",
+                    )}`}
+                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+                  >
+                    Open Geofence
+                  </Link>
+                ) : null}
+                {canViewReports &&
+                (alertFocus?.vehicleId || selectedVehicle?.vehicleId) ? (
+                  <Link
+                    href={buildReplayMomentUrl({
+                      vehicleId:
+                        alertFocus?.vehicleId ?? selectedVehicle.vehicleId,
+                      atIso: alertFocus?.occurredAt ?? null,
+                    })}
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+                  >
+                    Replay Moment
+                  </Link>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleClearAlertFocus}
+                  className="rounded-lg border border-rose-300 bg-white px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100"
+                >
+                  Clear Focus
+                </button>
+              </div>
+            </div>
+          ) : null}
 
           {selectedVehicle.activeTrip ? (
             <div className="my-4 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-950">
