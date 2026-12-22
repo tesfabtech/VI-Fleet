@@ -190,9 +190,9 @@ export interface MaintenanceRecordItem {
   maintenanceType: MaintenanceType;
   title: string;
   description: string | null;
-  actualCost: Prisma.Decimal | null;
+  actualCost: string | null;
   maintenanceDate: Date;
-  odometer: Prisma.Decimal | null;
+  odometer: string | null;
   serviceProvider: string | null;
   status: MaintenanceStatus;
   createdAt: Date;
@@ -285,9 +285,9 @@ export async function getMaintenanceRecordsPage(
     maintenanceType: r.maintenanceType,
     title: r.title,
     description: r.description,
-    actualCost: r.cost,
+    actualCost: r.cost?.toString() ?? null,
     maintenanceDate: r.maintenanceDate,
-    odometer: r.odometer,
+    odometer: r.odometer?.toString() ?? null,
     serviceProvider: r.serviceProvider,
     status: r.status,
     createdAt: r.createdAt,
@@ -317,9 +317,9 @@ export interface MaintenanceScheduleItem {
   title: string;
   description: string | null;
   intervalDays: number | null;
-  intervalKm: Prisma.Decimal | null;
+  intervalKm: string | null;
   lastServiceDate: Date | null;
-  lastServiceOdometer: Prisma.Decimal | null;
+  lastServiceOdometer: string | null;
   nextServiceDate: Date | null;
   nextServiceOdometer: string | null;
   status: MaintenanceStatus;
@@ -331,7 +331,7 @@ export interface MaintenanceScheduleItem {
     registrationNumber: string;
     make: string | null;
     model: string | null;
-    currentOdometer: Prisma.Decimal | null;
+    currentOdometer: string | null;
   };
 }
 
@@ -420,9 +420,9 @@ export async function getMaintenanceSchedulesPage(
     title: s.title,
     description: s.description,
     intervalDays: s.intervalDays,
-    intervalKm: s.intervalKm,
+    intervalKm: s.intervalKm?.toString() ?? null,
     lastServiceDate: s.lastServiceDate,
-    lastServiceOdometer: s.lastServiceOdometer,
+    lastServiceOdometer: s.lastServiceOdometer?.toString() ?? null,
     nextServiceDate: s.nextServiceDate,
     nextServiceOdometer: s.nextServiceOdometer?.toString() ?? null,
     status: s.status,
@@ -434,7 +434,7 @@ export async function getMaintenanceSchedulesPage(
       registrationNumber: s.vehicle?.registrationNumber ?? "—",
       make: s.vehicle?.make ?? null,
       model: s.vehicle?.model ?? null,
-      currentOdometer: s.vehicle?.currentOdometer ?? null,
+      currentOdometer: s.vehicle?.currentOdometer?.toString() ?? null,
     },
   }));
 
