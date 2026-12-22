@@ -109,6 +109,9 @@ export function buildOrganizationNavigation(
       : []),
     { label: "Fleet" },
     ...(canViewReports
+      ? [{ label: "Trip History", href: "/transport/trip-history" }]
+      : []),
+    ...(canViewReports
       ? [{ label: "Reports", href: "/organization/reports" }]
       : [{ label: "Reports" }]),
     ...(canManageSettings
@@ -150,7 +153,10 @@ export function buildTransportNavigation(
       ? [{ label: "Approvals Inbox", href: "/approvals" }]
       : []),
     ...(canViewLiveTracking
-      ? [{ label: "Live Tracking", href: "/transport/tracking" }]
+      ? [
+          { label: "Live Tracking", href: "/transport/tracking" },
+          { label: "Geofencing", href: "/transport/geofencing" },
+        ]
       : []),
     ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
     ...(canViewVehicles
@@ -164,7 +170,10 @@ export function buildTransportNavigation(
       : []),
     ...(canViewFuel ? [{ label: "Fuel Records" }] : []),
     ...(canViewReports
-      ? [{ label: "Reports", href: "/organization/reports" }]
+      ? [
+          { label: "Trip History", href: "/transport/trip-history" },
+          { label: "Reports", href: "/organization/reports" },
+        ]
       : [{ label: "Reports" }]),
   ];
 }

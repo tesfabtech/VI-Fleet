@@ -1,3 +1,4 @@
+import { getFocusGeofenceColor } from "@/lib/gps/deep-link";
 import type { GeoJsonPolygonGeometry, GeoJsonPosition } from "./geometry";
 import type { GeofenceDTO, GeofencePurposeValue } from "./types";
 
@@ -41,15 +42,18 @@ export function buildGeofencesGeoJson(
   geofences: GeofenceDTO[],
   options?: {
     selectedGeofenceId?: string | null;
+    excludeGeofenceId?: string | null;
     includeInactive?: boolean;
   },
 ): GeofenceFeatureCollection {
   const selectedId = options?.selectedGeofenceId ?? null;
+  const excludeId = options?.excludeGeofenceId ?? null;
   const includeInactive = options?.includeInactive ?? false;
 
   const features: GeofenceGeoJsonFeature[] = [];
   for (const gf of geofences) {
     if (gf.deletedAt) continue;
+    if (excludeId && gf.id === excludeId) continue;
     if (!includeInactive && gf.status !== "ACTIVE" && gf.id !== selectedId) {
       continue;
     }
@@ -127,6 +131,54 @@ export function buildDraftPolygonGeoJson(
   }
 
   return { type: "FeatureCollection", features };
+}
+
+export interface FocusGeofenceFeatureCollection {
+  type: "FeatureCollection";
+  features: Array<{
+    type: "Feature";
+    geometry: GeoJsonPolygonGeometry;
+    properties: {
+      geofenceId: string;
+      name: string;
+      color: string;
+      label: string;
+    };
+  }>;
+}
+
+export function buildFocusGeofenceGeoJson(
+  geofence: GeofenceDTO | null | undefined,
+): FocusGeofenceFeatureCollection {
+  if (!geofence || geofence.deletedAt) {
+    return { type: "FeatureCollection", features: [] };
+  }
+  const color = getFocusGeofenceColor(
+    geofence.purpose,
+    geofence.restrictionRule,
+  );
+  const ruleTag =
+    geofence.purpose === "RESTRICTED" && geofence.restrictionRule
+      ? geofence.restrictionRule === "NO_ENTRY"
+        ? " • NO ENTRY"
+        : " • NO EXIT"
+      : "";
+
+  return {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: geofence.geometry,
+        properties: {
+          geofenceId: geofence.id,
+          name: geofence.name,
+          color,
+          label: `Focus: ${geofence.name}${ruleTag}`,
+        },
+      },
+    ],
+  };
 }
 
 export function formatPolygonAreaLabel(areaSqMeters: number): string {

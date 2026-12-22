@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import {
   getAuthorizationContext,
+  hasGpsReportsAuthority,
   hasOperationalGpsAuthority,
   PERMISSIONS,
 } from "@/lib/rbac";
@@ -38,7 +39,8 @@ export default async function TransportLayout({
     authContext.hasPermission(PERMISSIONS.DRIVERS_VIEW) ||
     authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW) ||
     authContext.hasPermission(PERMISSIONS.FUEL_MANAGE) ||
-    hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_VIEW);
+    hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_VIEW) ||
+    hasGpsReportsAuthority(authContext);
 
   if (!hasTransportAccess) {
     notFound();

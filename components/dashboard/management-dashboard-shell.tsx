@@ -7,6 +7,14 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import DashboardSidebar, {
   type DashboardNavItem,
 } from "@/components/dashboard/dashboard-sidebar";
+import {
+  buildReplayMomentUrl,
+  getGeofenceAlertBadgeInfo,
+  isGeofenceAlertItem,
+  resolveNotificationPrimaryUrl,
+  type NotificationCapabilities,
+} from "@/lib/gps/deep-link";
+import type { GeofenceRestrictionRuleValue } from "@/lib/geofences/types";
 
 type ManagementDashboardShellProps = {
   brand: string;
@@ -27,10 +35,26 @@ type NotificationItem = {
   severity: string;
   title: string;
   message: string;
+  vehicleId?: string | null;
+  geofenceId?: string | null;
+  entityType?: string | null;
+  entityId?: string | null;
   actionUrl: string | null;
   readAt: string | null;
   occurredAt: string;
+  vehicleRegistrationNumber?: string | null;
+  vehicleLabel?: string | null;
+  geofenceName?: string | null;
+  restrictionRule?: GeofenceRestrictionRuleValue | null;
+  geofenceDeleted?: boolean;
 };
+
+const GEOFENCE_BADGE_TONE_CLASS = {
+  red: "border-rose-200 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200",
+  amber:
+    "border-amber-200 bg-amber-100 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+  blue: "border-sky-200 bg-sky-100 text-sky-800 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200",
+} as const;
 
 function syncThemeOnDocument() {
   if (typeof window === "undefined") return;
@@ -63,6 +87,11 @@ export default function ManagementDashboardShell({
   const [signingOut, setSigningOut] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("light");
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationCapabilities, setNotificationCapabilities] =
+    useState<NotificationCapabilities>({
+      canViewLiveTracking: false,
+      canViewGpsReports: false,
+    });
   const [unreadCount, setUnreadCount] = useState(0);
 
   const loadNotifications = useCallback(async () => {
@@ -72,12 +101,21 @@ export default function ManagementDashboardShell({
       const payload = (await res.json()) as {
         unreadCount?: number;
         notifications?: NotificationItem[];
+        capabilities?: Partial<NotificationCapabilities>;
       };
       if (typeof payload.unreadCount === "number") {
         setUnreadCount(payload.unreadCount);
       }
       if (Array.isArray(payload.notifications)) {
         setNotifications(payload.notifications);
+      }
+      if (payload.capabilities) {
+        setNotificationCapabilities({
+          canViewLiveTracking: Boolean(
+            payload.capabilities.canViewLiveTracking,
+          ),
+          canViewGpsReports: Boolean(payload.capabilities.canViewGpsReports),
+        });
       }
     } catch {
       // Non-fatal in shell
@@ -100,17 +138,30 @@ export default function ManagementDashboardShell({
         ),
       });
       if (!res.ok) return;
-      const nowIso = new Date().toISOString();
-      if (notificationId) {
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notificationId ? { ...n, readAt: n.readAt ?? nowIso } : n)),
-        );
-        setUnreadCount((c) => Math.max(0, c - 1));
-      } else {
-        setNotifications((prev) =>
-          prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })),
-        );
-        setUnreadCount(0);
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          unreadCount?: number;
+        } | null;
+        const nowIso = new Date().toISOString();
+        if (notificationId) {
+          setNotifications((prev) =>
+            prev.map((n) =>
+              n.id === notificationId ? { ...n, readAt: n.readAt ?? nowIso } : n,
+            ),
+          );
+          if (typeof data?.unreadCount === "number") {
+            setUnreadCount(data.unreadCount);
+          } else {
+            setUnreadCount((c) => Math.max(0, c - 1));
+          }
+        } else {
+          setNotifications((prev) =>
+            prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })),
+          );
+          setUnreadCount(
+            typeof data?.unreadCount === "number" ? data.unreadCount : 0,
+          );
+        }
       }
     } catch {
       // Ignore transient network errors
@@ -367,14 +418,44 @@ export default function ManagementDashboardShell({
                       <div className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
                         {notifications.map((n) => {
                           const isUnread = !n.readAt;
-                          const content = (
-                            <div
-                              className={`rounded-xl border p-3 text-xs transition ${
-                                isUnread
-                                  ? "border-blue-200 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40"
-                                  : "border-slate-100 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-800/50"
-                              }`}
-                            >
+                          const isGeofenceAlert = isGeofenceAlertItem(n);
+                          const badgeInfo = isGeofenceAlert
+                            ? getGeofenceAlertBadgeInfo({
+                                alertType: n.alertType,
+                                restrictionRule: n.restrictionRule,
+                              })
+                            : null;
+                          const primaryHref = resolveNotificationPrimaryUrl(
+                            n,
+                            notificationCapabilities,
+                          );
+                          const showReplayEvent =
+                            isGeofenceAlert &&
+                            Boolean(n.vehicleId) &&
+                            notificationCapabilities.canViewGpsReports;
+
+                          const cardBody = (
+                            <>
+                              {badgeInfo ? (
+                                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${GEOFENCE_BADGE_TONE_CLASS[badgeInfo.tone]}`}
+                                  >
+                                    {badgeInfo.label}
+                                  </span>
+                                  {n.geofenceName ? (
+                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-700/70 dark:text-slate-200">
+                                      {n.geofenceName}
+                                      {n.geofenceDeleted ? " (Archived)" : ""}
+                                    </span>
+                                  ) : null}
+                                  {n.vehicleRegistrationNumber ? (
+                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-800 dark:bg-slate-700/70 dark:text-slate-100">
+                                      {n.vehicleRegistrationNumber}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : null}
                               <div className="flex items-start justify-between gap-2">
                                 <span className="font-bold text-slate-900 dark:text-slate-100">
                                   {n.title}
@@ -389,6 +470,86 @@ export default function ManagementDashboardShell({
                               <p className="mt-1 text-[10px] text-slate-400">
                                 {new Date(n.occurredAt).toLocaleString()}
                               </p>
+                            </>
+                          );
+
+                          if (isGeofenceAlert) {
+                            return (
+                              <div
+                                key={n.id}
+                                className={`rounded-xl border p-3 text-xs transition ${
+                                  isUnread
+                                    ? "border-blue-200 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40"
+                                    : "border-slate-100 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-800/50"
+                                }`}
+                              >
+                                {primaryHref ? (
+                                  <Link
+                                    href={primaryHref}
+                                    onClick={() => {
+                                      if (isUnread) void markNotificationRead(n.id);
+                                      setNotificationOpen(false);
+                                    }}
+                                    className="block"
+                                  >
+                                    {cardBody}
+                                  </Link>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (isUnread) void markNotificationRead(n.id);
+                                    }}
+                                    className="block w-full text-left"
+                                  >
+                                    {cardBody}
+                                  </button>
+                                )}
+                                {primaryHref || showReplayEvent ? (
+                                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
+                                    {primaryHref &&
+                                    notificationCapabilities.canViewLiveTracking ? (
+                                      <Link
+                                        href={primaryHref}
+                                        onClick={() => {
+                                          if (isUnread) void markNotificationRead(n.id);
+                                          setNotificationOpen(false);
+                                        }}
+                                        className="rounded-md bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                                      >
+                                        {n.vehicleId ? "Track Live" : "Open Geofence"}
+                                      </Link>
+                                    ) : null}
+                                    {showReplayEvent && n.vehicleId ? (
+                                      <Link
+                                        href={buildReplayMomentUrl({
+                                          vehicleId: n.vehicleId,
+                                          atIso: n.occurredAt,
+                                        })}
+                                        onClick={() => {
+                                          if (isUnread) void markNotificationRead(n.id);
+                                          setNotificationOpen(false);
+                                        }}
+                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                                      >
+                                        Replay
+                                      </Link>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+                              </div>
+                            );
+                          }
+
+                          const content = (
+                            <div
+                              className={`rounded-xl border p-3 text-xs transition ${
+                                isUnread
+                                  ? "border-blue-200 bg-blue-50/70 dark:border-blue-800 dark:bg-blue-950/40"
+                                  : "border-slate-100 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-800/50"
+                              }`}
+                            >
+                              {cardBody}
                             </div>
                           );
 
