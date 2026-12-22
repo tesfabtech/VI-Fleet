@@ -1,6 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import {
+  buildReplayMomentUrl,
+  buildTrackLiveUrl,
+} from "@/lib/gps/deep-link";
 import type {
   GeofenceDTO,
   GeofenceEventDTO,
@@ -17,8 +22,9 @@ interface GeofenceEventsPanelProps {
   initialGeofenceId?: string;
   initialVehicleId?: string;
   refreshTrigger?: number;
-  onFocusVehicle: (vehicleId: string) => void;
+  onFocusVehicle?: (vehicleId: string) => void;
   onFocusGeofence: (geofenceId: string) => void;
+  canViewReports?: boolean;
 }
 
 function formatEventTime(iso: string): string {
@@ -38,8 +44,8 @@ export default function GeofenceEventsPanel({
   initialGeofenceId = "ALL",
   initialVehicleId = "ALL",
   refreshTrigger = 0,
-  onFocusVehicle,
   onFocusGeofence,
+  canViewReports = false,
 }: GeofenceEventsPanelProps) {
   const [geofenceId, setGeofenceId] = useState(initialGeofenceId);
   const [vehicleId, setVehicleId] = useState(initialVehicleId);
@@ -353,13 +359,28 @@ export default function GeofenceEventsPanel({
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right">
                     <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => onFocusVehicle(evt.vehicleId)}
-                        className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                      <Link
+                        href={buildTrackLiveUrl({
+                          vehicleId: evt.vehicleId,
+                          focusGeofenceId: evt.geofenceDeleted
+                            ? null
+                            : evt.geofenceId,
+                        })}
+                        className="rounded border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
                       >
-                        Vehicle
-                      </button>
+                        Track Live
+                      </Link>
+                      {canViewReports ? (
+                        <Link
+                          href={buildReplayMomentUrl({
+                            vehicleId: evt.vehicleId,
+                            atIso: evt.occurredAt,
+                          })}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          Replay
+                        </Link>
+                      ) : null}
                       {!evt.geofenceDeleted ? (
                         <button
                           type="button"

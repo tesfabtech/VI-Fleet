@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import MaintenanceContextPanel from "@/components/maintenance/maintenance-context-panel";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import {
@@ -9,10 +9,10 @@ import {
 
 export const dynamic = "force-dynamic";
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Helpers ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function formatDate(date: Date | null | undefined): string {
-  if (!date) return "—";
+  if (!date) return "ΓÇö";
   return new Intl.DateTimeFormat("en", {
     dateStyle: "medium",
     timeZone: "UTC",
@@ -20,9 +20,9 @@ function formatDate(date: Date | null | undefined): string {
 }
 
 function formatCurrency(amount: number | string | { toString(): string } | null | undefined): string {
-  if (amount === null || amount === undefined) return "—";
+  if (amount === null || amount === undefined) return "ΓÇö";
   const n = Number(amount.toString());
-  if (!Number.isFinite(n)) return "—";
+  if (!Number.isFinite(n)) return "ΓÇö";
   return n.toLocaleString("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -34,7 +34,7 @@ function sp(params: Record<string, string | string[] | undefined>, key: string):
   return typeof v === "string" ? v : "";
 }
 
-// ─── Summary card icon ────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Summary card icon ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function CardIcon({ type }: { type: "records" | "scheduled" | "upcoming" | "overdue" | "expenditure" }) {
   const d: Record<typeof type, string> = {
@@ -65,7 +65,7 @@ function CardIcon({ type }: { type: "records" | "scheduled" | "upcoming" | "over
   );
 }
 
-// ─── Status badge ─────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Status badge ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function VerifiedBadge() {
   return (
@@ -91,7 +91,7 @@ function TypeBadge({ type }: { type: string }) {
   );
 }
 
-// ─── Empty state ──────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Empty state ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 function EmptyState({ label }: { label: string }) {
   return (
@@ -120,7 +120,7 @@ function EmptyState({ label }: { label: string }) {
   );
 }
 
-// ─── Page ─────────────────────────────────────────────────────────────────────
+// ΓöÇΓöÇΓöÇ Page ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -226,7 +226,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
     },
   ];
 
-  // Tab link helper — preserves search, resets page
+  // Tab link helper ΓÇö preserves search, resets page
   function tabHref(t: string) {
     const qs = new URLSearchParams();
     if (t !== "all") qs.set("tab", t);
@@ -235,7 +235,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
     return `/transport/maintenance${str ? `?${str}` : ""}`;
   }
 
-  // Pagination link helper — preserves tab + search
+  // Pagination link helper ΓÇö preserves tab + search
   function pageHref(p: number) {
     const qs = new URLSearchParams();
     if (tab !== "all") qs.set("tab", tab);
@@ -258,7 +258,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
         organizations={organizations}
       />
 
-      {/* Page header — no action buttons */}
+      {/* Page header ΓÇö no action buttons */}
       <header>
         <p className="text-sm font-medium text-blue-700">Fleet operations</p>
         <h1 className="mt-0.5 text-2xl font-bold text-slate-950">Vehicle Maintenance</h1>
@@ -267,7 +267,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
         </p>
       </header>
 
-      {/* ── Summary Cards ────────────────────────────────────────────────────── */}
+      {/* ΓöÇΓöÇ Summary Cards ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {cards.map((card) => (
           <Link
@@ -300,7 +300,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
         ))}
       </div>
 
-      {/* ── Maintenance History ───────────────────────────────────────────────── */}
+      {/* ΓöÇΓöÇ Maintenance History ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ */}
       <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
         {/* Section header */}
         <div className="border-b border-slate-100 px-6 py-5">
@@ -348,7 +348,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
             <input
               name="search"
               defaultValue={search}
-              placeholder="Search by vehicle, description, or issue…"
+              placeholder="Search by vehicle, description, or issueΓÇª"
               className="w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]"
             />
             <button
@@ -449,7 +449,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
                       )}
                       <td className="px-3 py-3.5">
                         <p className="max-w-[200px] truncate text-sm text-slate-700" title={description ?? undefined}>
-                          {description || "—"}
+                          {description || "ΓÇö"}
                         </p>
                         {isCorrectiveOnly && item.title && item.issueCategory && (
                           <p className="mt-0.5 max-w-[200px] truncate text-[11px] text-slate-400" title={item.title}>
@@ -498,7 +498,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
         {history.pageCount > 1 && (
           <div className="flex items-center justify-between border-t border-slate-100 px-6 py-4">
             <p className="text-xs text-slate-500">
-              Page {history.page} of {history.pageCount} · {history.total} record
+              Page {history.page} of {history.pageCount} ┬╖ {history.total} record
               {history.total !== 1 ? "s" : ""}
             </p>
             <div className="flex gap-1.5">
@@ -507,7 +507,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
                   href={pageHref(history.page - 1)}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  ← Prev
+                  ΓåÉ Prev
                 </Link>
               )}
               {history.page < history.pageCount && (
@@ -515,7 +515,7 @@ export default async function MaintenanceDashboardPage({ searchParams }: Props) 
                   href={pageHref(history.page + 1)}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
-                  Next →
+                  Next ΓåÆ
                 </Link>
               )}
             </div>

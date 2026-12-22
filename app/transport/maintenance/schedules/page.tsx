@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import type { MaintenanceStatus, MaintenanceType } from "@prisma/client";
 import MaintenanceContextPanel from "@/components/maintenance/maintenance-context-panel";
 import MaintenanceFilters from "@/components/maintenance/maintenance-filters";

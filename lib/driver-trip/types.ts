@@ -57,6 +57,7 @@ export interface AuthContext {
   driver?: AuthenticatedDriverProfile | null;
   permissions?: ReadonlySet<string> | Set<string>;
   rbacContext?: AuthorizationContext | null;
+  mobileSessionId?: string | null;
 }
 
 export class ServiceError extends Error {
@@ -81,8 +82,8 @@ export class NotFoundError extends ServiceError {
 }
 
 export class UnauthorizedError extends ServiceError {
-  constructor(message = "Authentication required") {
-    super(message, 401, "UNAUTHORIZED");
+  constructor(message = "Authentication required", code = "UNAUTHORIZED") {
+    super(message, 401, code);
     this.name = "UnauthorizedError";
   }
 }
@@ -95,8 +96,8 @@ export class ForbiddenError extends ServiceError {
 }
 
 export class ConflictError extends ServiceError {
-  constructor(message = "Conflicting state or duplicate operation") {
-    super(message, 409, "CONFLICT");
+  constructor(message = "Conflicting state or duplicate operation", code = "CONFLICT") {
+    super(message, 409, code);
     this.name = "ConflictError";
   }
 }

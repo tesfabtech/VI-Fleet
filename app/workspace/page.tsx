@@ -103,7 +103,9 @@ export default async function CustomWorkspaceDashboardPage() {
                 href={
                   data.requestsSummary.canReview
                     ? "/organization/requests"
-                    : "/department/requests"
+                    : data.requestsSummary.canCreate
+                      ? "/department/requests/new"
+                      : "/workspace"
                 }
                 className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-blue-300"
               >
@@ -315,16 +317,18 @@ export default async function CustomWorkspaceDashboardPage() {
                       {data.requestsSummary.recentRequests.map((req) => (
                         <tr key={req.id} className="hover:bg-slate-50">
                           <td className="py-3 pr-4">
-                            <Link
-                              href={
-                                data.requestsSummary?.canReview
-                                  ? `/organization/requests/${req.id}`
-                                  : `/department/requests/${req.id}`
-                              }
-                              className="font-semibold text-slate-900 hover:text-blue-600"
-                            >
-                              {req.purpose}
-                            </Link>
+                            {data.requestsSummary?.canReview ? (
+                              <Link
+                                href={`/organization/requests/${req.id}`}
+                                className="font-semibold text-slate-900 hover:text-blue-600"
+                              >
+                                {req.purpose}
+                              </Link>
+                            ) : (
+                              <span className="font-semibold text-slate-900">
+                                {req.purpose}
+                              </span>
+                            )}
                             <p className="text-xs text-slate-500">
                               {req.origin} → {req.destination}
                             </p>

@@ -194,8 +194,19 @@ export default async function DepartmentRequestDetailPage({
   const categoryLabel = getCategoryDefinition(request.category).label;
   const maxVehicleCapacity = maxVeh._max.seatingCapacity ?? 0;
   const meta = decodeSpecialRequirements(request.specialRequirements);
+  const reqPermissionScope = {
+    organizationId: request.organizationId,
+    departmentId: request.departmentId,
+  };
+  const canCreate = Boolean(
+    authContext?.hasPermission(PERMISSIONS.REQUESTS_CREATE, reqPermissionScope),
+  );
+  const canCancelPerm = Boolean(
+    authContext?.hasPermission(PERMISSIONS.REQUESTS_CANCEL, reqPermissionScope),
+  );
   const canEdit =
     isOwner &&
+    canCreate &&
     canEditTransportationRequest(
       request.status,
       request.deletedAt,
@@ -203,9 +214,11 @@ export default async function DepartmentRequestDetailPage({
     );
   const canCancel =
     isOwner &&
+    canCancelPerm &&
     canCancelTransportationRequest(request.status, request.trip?.status, request.deletedAt);
   const canSoftDelete =
     isOwner &&
+    canCancelPerm &&
     canSoftDeleteTransportationRequest(request.status, request.trip?.status, request.deletedAt);
   const isEditing = canEdit && query.edit === "1";
 
@@ -306,12 +319,14 @@ export default async function DepartmentRequestDetailPage({
                     : "Edit Request"}
               </Link>
             )}
-            <Link
-              href={`/department/requests/new?cloneFrom=${request.id}`}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Clone / Request Again
-            </Link>
+            {canCreate && (
+              <Link
+                href={`/department/requests/new?cloneFrom=${request.id}`}
+                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Clone / Request Again
+              </Link>
+            )}
             {canSoftDelete && <SoftDeleteButton requestId={request.id} redirectAfter />}
           </div>
         )}
@@ -872,13 +887,15 @@ export default async function DepartmentRequestDetailPage({
 
       {isOwner && !canEdit && !request.deletedAt && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600">
-          {workflowInstance && request.status === "PENDING"
-            ? "Editing is locked once the approval workflow has started."
-            : (
-              <>
-                Editing is locked because this request is <strong>{request.status}</strong>.
-              </>
-            )}
+          {!canCreate
+            ? "You have read-only access to this request."
+            : workflowInstance && request.status === "PENDING"
+              ? "Editing is locked once the approval workflow has started."
+              : (
+                <>
+                  Editing is locked because this request is <strong>{request.status}</strong>.
+                </>
+              )}
         </div>
       )}
 
