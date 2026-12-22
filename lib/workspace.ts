@@ -229,11 +229,18 @@ export function buildCustomRoleNavigation(
     });
   }
   if (canViewGpsReports) {
-    items.push({
-      label: "Tracking Reports",
-      href: "/organization/reports",
-      group: "Fleet & Operations",
-    });
+    items.push(
+      {
+        label: "Trip History",
+        href: "/transport/trip-history",
+        group: "Fleet & Operations",
+      },
+      {
+        label: "Tracking Reports",
+        href: "/organization/reports",
+        group: "Fleet & Operations",
+      },
+    );
   }
 
   if (canExecuteTrips) {

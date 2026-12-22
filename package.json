@@ -13,6 +13,7 @@
     "test:driver-trip": "node --import tsx --test lib/driver-trip/driver-trip.test.ts",
     "test:trips": "node --import tsx --test lib/trips/scheduling-integrity.test.ts",
     "test:gps": "node --import tsx --test lib/gps/gps.test.ts lib/gps/gps-integration.test.ts",
+    "test:history": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/gps/history.test.ts lib/gps/history-integration.test.ts",
     "test:geofences": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/geofences/geometry.test.ts lib/geofences/geofence-integration.test.ts"
   },
   "dependencies": {

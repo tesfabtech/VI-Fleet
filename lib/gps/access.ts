@@ -86,8 +86,9 @@ export async function requireOperationalGpsPageContext(
   return ctx;
 }
 
-export async function resolveGpsReportsContext(): Promise<GpsReportsAccessContext | null> {
-  const authContext = await getAuthorizationContext();
+export function authorizeGpsReportsAccess(
+  authContext: AuthorizationContext | null | undefined,
+): GpsReportsAccessContext | null {
   if (!authContext || authContext.isSystemAdministrator || !authContext.organizationId) {
     return null;
   }
@@ -103,6 +104,11 @@ export async function resolveGpsReportsContext(): Promise<GpsReportsAccessContex
     organizationName: authContext.organizationName ?? "Organization",
     authContext,
   };
+}
+
+export async function resolveGpsReportsContext(): Promise<GpsReportsAccessContext | null> {
+  const authContext = await getAuthorizationContext();
+  return authorizeGpsReportsAccess(authContext);
 }
 
 export async function requireGpsReportsPageContext(): Promise<GpsReportsAccessContext> {

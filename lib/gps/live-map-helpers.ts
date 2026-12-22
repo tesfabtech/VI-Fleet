@@ -1,3 +1,4 @@
+import type { StyleSpecification } from "maplibre-gl";
 import type {
   LiveTrackingFilters,
   LiveVehicleDTO,
@@ -9,6 +10,29 @@ export const DEFAULT_PUBLIC_MAP_STYLE_URL =
   "https://tiles.openfreemap.org/styles/liberty";
 
 export const ADDIS_ABABA_CENTER: [number, number] = [38.7578, 9.0054];
+
+export const FALLBACK_OSM_RASTER_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {
+    osm: {
+      type: "raster",
+      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tileSize: 256,
+      attribution: "© OpenStreetMap contributors",
+    },
+  },
+  layers: [
+    {
+      id: "osm-base",
+      type: "raster",
+      source: "osm",
+    },
+  ],
+};
+
+export function resolveMapWorkerUrl(origin: string, version: string): string {
+  return `${origin}/api/v1/transport/tracking/worker?v=${encodeURIComponent(version)}`;
+}
 
 export function resolveMapStyleUrl(): string {
   const configured = process.env.NEXT_PUBLIC_MAP_STYLE_URL?.trim();

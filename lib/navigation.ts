@@ -109,6 +109,9 @@ export function buildOrganizationNavigation(
       : []),
     { label: "Fleet" },
     ...(canViewReports
+      ? [{ label: "Trip History", href: "/transport/trip-history" }]
+      : []),
+    ...(canViewReports
       ? [{ label: "Reports", href: "/organization/reports" }]
       : [{ label: "Reports" }]),
     ...(canManageSettings
@@ -164,7 +167,10 @@ export function buildTransportNavigation(
       : []),
     ...(canViewFuel ? [{ label: "Fuel Records" }] : []),
     ...(canViewReports
-      ? [{ label: "Reports", href: "/organization/reports" }]
+      ? [
+          { label: "Trip History", href: "/transport/trip-history" },
+          { label: "Reports", href: "/organization/reports" },
+        ]
       : [{ label: "Reports" }]),
   ];
 }
