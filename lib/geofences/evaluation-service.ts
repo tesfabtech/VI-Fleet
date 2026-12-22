@@ -507,7 +507,7 @@ export async function evaluateGeofencesForAcceptedFixes(
                 violationAlertSeverity: geofence.violation_alert_severity,
               });
 
-              const actionUrl = `/transport/tracking?tab=events&geofenceId=${geofence.id}&vehicleId=${vehicleId}`;
+              const actionUrl = `/transport/geofencing?tab=events&geofenceId=${geofence.id}&vehicleId=${vehicleId}`;
 
               if (recipientUserIds.length > 0) {
                 for (const recipientUserId of recipientUserIds) {

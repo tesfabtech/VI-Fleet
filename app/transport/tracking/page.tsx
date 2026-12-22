@@ -1,9 +1,4 @@
 import LiveTrackingWorkspace from "@/components/tracking/live-tracking-workspace";
-import {
-  listOrganizationGeofenceEvents,
-  listOrganizationGeofences,
-  listOrganizationVehiclesForGeofenceSelector,
-} from "@/lib/geofences/service";
 import { requireOperationalGpsPageContext } from "@/lib/gps/access";
 import {
   getLiveFleetSnapshot,
@@ -25,32 +20,11 @@ export default async function LiveTrackingPage({
 
   const requestedVehicleId =
     typeof params.vehicleId === "string" ? params.vehicleId : null;
-  const requestedGeofenceId =
-    typeof params.geofenceId === "string" ? params.geofenceId : null;
-  const requestedTab =
-    params.tab === "geofences" || params.tab === "events"
-      ? params.tab
-      : "fleet";
 
-  const [vehicles, audits, geofences, geofenceVehicles, initialGeofenceEvents] =
-    await Promise.all([
-      getLiveFleetSnapshot(context.organizationId),
-      listGpsDeviceAuditEvents(context.organizationId, { limit: 40 }),
-      listOrganizationGeofences(context.organizationId),
-      listOrganizationVehiclesForGeofenceSelector(context.organizationId),
-      listOrganizationGeofenceEvents(context.organizationId, {
-        geofenceId: requestedGeofenceId ?? undefined,
-        vehicleId: requestedVehicleId ?? undefined,
-        page: 1,
-        pageSize: 20,
-      }).catch(() => ({
-        events: [],
-        totalCount: 0,
-        page: 1,
-        pageSize: 20,
-        totalPages: 1,
-      })),
-    ]);
+  const [vehicles, audits] = await Promise.all([
+    getLiveFleetSnapshot(context.organizationId),
+    listGpsDeviceAuditEvents(context.organizationId, { limit: 40 }),
+  ]);
 
   return (
     <LiveTrackingWorkspace
@@ -66,11 +40,6 @@ export default async function LiveTrackingPage({
         deviceIdentifier: a.gpsDevice?.deviceIdentifier ?? null,
         vehicleRegistrationNumber: a.vehicle?.registrationNumber ?? null,
       }))}
-      initialGeofences={geofences}
-      initialGeofenceVehicles={geofenceVehicles}
-      initialGeofenceEvents={initialGeofenceEvents}
-      initialTab={requestedTab}
-      initialSelectedGeofenceId={requestedGeofenceId}
       canManage={context.canManage}
       canOverride={context.canOverride}
     />

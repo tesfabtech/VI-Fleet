@@ -386,6 +386,23 @@ function getDefaultNavIcon(label: string): ReactNode {
         </svg>
       );
 
+    case "geofencing":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <polygon points="12 3 20 8 18 19 6 19 4 8" />
+          <circle cx="12" cy="12" r="2" />
+        </svg>
+      );
+
     case "trip history":
       return (
         <svg

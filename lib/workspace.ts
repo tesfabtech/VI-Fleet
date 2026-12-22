@@ -191,11 +191,18 @@ export function buildCustomRoleNavigation(
   const canViewGpsReports = hasGpsReportsAuthority(authContext);
 
   if (canViewLiveTracking) {
-    items.push({
-      label: "Live Tracking",
-      href: "/transport/tracking",
-      group: "Fleet & Operations",
-    });
+    items.push(
+      {
+        label: "Live Tracking",
+        href: "/transport/tracking",
+        group: "Fleet & Operations",
+      },
+      {
+        label: "Geofencing",
+        href: "/transport/geofencing",
+        group: "Fleet & Operations",
+      },
+    );
   }
   if (canViewTrips) {
     items.push({

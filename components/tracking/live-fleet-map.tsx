@@ -53,6 +53,7 @@ interface LiveFleetMapProps {
   onSelectGeofence?: (geofenceId: string) => void;
   focusGeofenceSequence?: number;
   drawingState?: GeofenceDrawingState | null;
+  showVehicleLegend?: boolean;
 }
 
 const SOURCE_ID = "vi-fleet-vehicles";
@@ -117,6 +118,7 @@ export default function LiveFleetMap({
   onSelectGeofence,
   focusGeofenceSequence = 0,
   drawingState = null,
+  showVehicleLegend = true,
 }: LiveFleetMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -485,6 +487,17 @@ export default function LiveFleetMap({
             bounds.extend(f.geometry.coordinates);
           }
           map.fitBounds(bounds, { padding: 64, maxZoom: 15, duration: 500 });
+        } else if (latestGeofenceGeoJsonRef.current.features.length > 0) {
+          initialFitDoneRef.current = true;
+          const bounds = new LngLatBounds();
+          for (const f of latestGeofenceGeoJsonRef.current.features) {
+            for (const pos of f.geometry.coordinates[0] ?? []) {
+              bounds.extend(pos);
+            }
+          }
+          if (!bounds.isEmpty()) {
+            map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
+          }
         }
       }
     };
@@ -848,33 +861,41 @@ export default function LiveFleetMap({
         </div>
       ) : null}
 
-      <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-700 shadow-sm">
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Moving
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Stationary
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-orange-600" /> Stale
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Disconnected
-        </span>
-        {showGeofences ? (
-          <>
-            <span className="mx-0.5 text-slate-300">|</span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs border border-sky-700 bg-sky-500/30" />{" "}
-              Operational Zone
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-red-700 bg-red-500/30" />{" "}
-              Restricted Zone
-            </span>
-          </>
-        ) : null}
-      </div>
+      {(showVehicleLegend || showGeofences) ? (
+        <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-700 shadow-sm">
+          {showVehicleLegend ? (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Moving
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Stationary
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-orange-600" /> Stale
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Disconnected
+              </span>
+            </>
+          ) : null}
+          {showGeofences ? (
+            <>
+              {showVehicleLegend ? (
+                <span className="mx-0.5 text-slate-300">|</span>
+              ) : null}
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs border border-sky-700 bg-sky-500/30" />{" "}
+                Operational Zone
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-red-700 bg-red-500/30" />{" "}
+                Restricted Zone
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

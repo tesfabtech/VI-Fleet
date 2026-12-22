@@ -153,7 +153,10 @@ export function buildTransportNavigation(
       ? [{ label: "Approvals Inbox", href: "/approvals" }]
       : []),
     ...(canViewLiveTracking
-      ? [{ label: "Live Tracking", href: "/transport/tracking" }]
+      ? [
+          { label: "Live Tracking", href: "/transport/tracking" },
+          { label: "Geofencing", href: "/transport/geofencing" },
+        ]
       : []),
     ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
     ...(canViewVehicles
