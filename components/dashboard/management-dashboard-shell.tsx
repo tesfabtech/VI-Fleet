@@ -9,10 +9,12 @@ import DashboardSidebar, {
 } from "@/components/dashboard/dashboard-sidebar";
 import {
   buildReplayMomentUrl,
-  buildTrackLiveUrl,
+  getGeofenceAlertBadgeInfo,
   isGeofenceAlertItem,
+  resolveNotificationPrimaryUrl,
   type NotificationCapabilities,
 } from "@/lib/gps/deep-link";
+import type { GeofenceRestrictionRuleValue } from "@/lib/geofences/types";
 
 type ManagementDashboardShellProps = {
   brand: string;
@@ -40,7 +42,19 @@ type NotificationItem = {
   actionUrl: string | null;
   readAt: string | null;
   occurredAt: string;
+  vehicleRegistrationNumber?: string | null;
+  vehicleLabel?: string | null;
+  geofenceName?: string | null;
+  restrictionRule?: GeofenceRestrictionRuleValue | null;
+  geofenceDeleted?: boolean;
 };
+
+const GEOFENCE_BADGE_TONE_CLASS = {
+  red: "border-rose-200 bg-rose-100 text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200",
+  amber:
+    "border-amber-200 bg-amber-100 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200",
+  blue: "border-sky-200 bg-sky-100 text-sky-800 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200",
+} as const;
 
 function syncThemeOnDocument() {
   if (typeof window === "undefined") return;
@@ -124,17 +138,30 @@ export default function ManagementDashboardShell({
         ),
       });
       if (!res.ok) return;
-      const nowIso = new Date().toISOString();
-      if (notificationId) {
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === notificationId ? { ...n, readAt: n.readAt ?? nowIso } : n)),
-        );
-        setUnreadCount((c) => Math.max(0, c - 1));
-      } else {
-        setNotifications((prev) =>
-          prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })),
-        );
-        setUnreadCount(0);
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          unreadCount?: number;
+        } | null;
+        const nowIso = new Date().toISOString();
+        if (notificationId) {
+          setNotifications((prev) =>
+            prev.map((n) =>
+              n.id === notificationId ? { ...n, readAt: n.readAt ?? nowIso } : n,
+            ),
+          );
+          if (typeof data?.unreadCount === "number") {
+            setUnreadCount(data.unreadCount);
+          } else {
+            setUnreadCount((c) => Math.max(0, c - 1));
+          }
+        } else {
+          setNotifications((prev) =>
+            prev.map((n) => ({ ...n, readAt: n.readAt ?? nowIso })),
+          );
+          setUnreadCount(
+            typeof data?.unreadCount === "number" ? data.unreadCount : 0,
+          );
+        }
       }
     } catch {
       // Ignore transient network errors
@@ -391,12 +418,17 @@ export default function ManagementDashboardShell({
                       <div className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
                         {notifications.map((n) => {
                           const isUnread = !n.readAt;
-                          const isGeofenceAlert =
-                            isGeofenceAlertItem(n) && Boolean(n.vehicleId);
-                          const showTrackLive =
-                            isGeofenceAlert &&
-                            Boolean(n.vehicleId) &&
-                            notificationCapabilities.canViewLiveTracking;
+                          const isGeofenceAlert = isGeofenceAlertItem(n);
+                          const badgeInfo = isGeofenceAlert
+                            ? getGeofenceAlertBadgeInfo({
+                                alertType: n.alertType,
+                                restrictionRule: n.restrictionRule,
+                              })
+                            : null;
+                          const primaryHref = resolveNotificationPrimaryUrl(
+                            n,
+                            notificationCapabilities,
+                          );
                           const showReplayEvent =
                             isGeofenceAlert &&
                             Boolean(n.vehicleId) &&
@@ -404,6 +436,26 @@ export default function ManagementDashboardShell({
 
                           const cardBody = (
                             <>
+                              {badgeInfo ? (
+                                <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${GEOFENCE_BADGE_TONE_CLASS[badgeInfo.tone]}`}
+                                  >
+                                    {badgeInfo.label}
+                                  </span>
+                                  {n.geofenceName ? (
+                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-700/70 dark:text-slate-200">
+                                      {n.geofenceName}
+                                      {n.geofenceDeleted ? " (Archived)" : ""}
+                                    </span>
+                                  ) : null}
+                                  {n.vehicleRegistrationNumber ? (
+                                    <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-slate-800 dark:bg-slate-700/70 dark:text-slate-100">
+                                      {n.vehicleRegistrationNumber}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : null}
                               <div className="flex items-start justify-between gap-2">
                                 <span className="font-bold text-slate-900 dark:text-slate-100">
                                   {n.title}
@@ -421,7 +473,7 @@ export default function ManagementDashboardShell({
                             </>
                           );
 
-                          if (showTrackLive || showReplayEvent) {
+                          if (isGeofenceAlert) {
                             return (
                               <div
                                 key={n.id}
@@ -431,9 +483,9 @@ export default function ManagementDashboardShell({
                                     : "border-slate-100 bg-slate-50/60 dark:border-slate-700 dark:bg-slate-800/50"
                                 }`}
                               >
-                                {n.actionUrl ? (
+                                {primaryHref ? (
                                   <Link
-                                    href={n.actionUrl}
+                                    href={primaryHref}
                                     onClick={() => {
                                       if (isUnread) void markNotificationRead(n.id);
                                       setNotificationOpen(false);
@@ -443,47 +495,48 @@ export default function ManagementDashboardShell({
                                     {cardBody}
                                   </Link>
                                 ) : (
-                                  <div
+                                  <button
+                                    type="button"
                                     onClick={() => {
                                       if (isUnread) void markNotificationRead(n.id);
                                     }}
+                                    className="block w-full text-left"
                                   >
                                     {cardBody}
-                                  </div>
+                                  </button>
                                 )}
-                                <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
-                                  {showTrackLive && n.vehicleId ? (
-                                    <Link
-                                      href={buildTrackLiveUrl({
-                                        vehicleId: n.vehicleId,
-                                        focusGeofenceId: n.geofenceId,
-                                        alertId: n.id,
-                                      })}
-                                      onClick={() => {
-                                        if (isUnread) void markNotificationRead(n.id);
-                                        setNotificationOpen(false);
-                                      }}
-                                      className="rounded-md bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
-                                    >
-                                      Track Live
-                                    </Link>
-                                  ) : null}
-                                  {showReplayEvent && n.vehicleId ? (
-                                    <Link
-                                      href={buildReplayMomentUrl({
-                                        vehicleId: n.vehicleId,
-                                        atIso: n.occurredAt,
-                                      })}
-                                      onClick={() => {
-                                        if (isUnread) void markNotificationRead(n.id);
-                                        setNotificationOpen(false);
-                                      }}
-                                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
-                                    >
-                                      Replay Event
-                                    </Link>
-                                  ) : null}
-                                </div>
+                                {primaryHref || showReplayEvent ? (
+                                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
+                                    {primaryHref &&
+                                    notificationCapabilities.canViewLiveTracking ? (
+                                      <Link
+                                        href={primaryHref}
+                                        onClick={() => {
+                                          if (isUnread) void markNotificationRead(n.id);
+                                          setNotificationOpen(false);
+                                        }}
+                                        className="rounded-md bg-blue-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
+                                      >
+                                        {n.vehicleId ? "Track Live" : "Open Geofence"}
+                                      </Link>
+                                    ) : null}
+                                    {showReplayEvent && n.vehicleId ? (
+                                      <Link
+                                        href={buildReplayMomentUrl({
+                                          vehicleId: n.vehicleId,
+                                          atIso: n.occurredAt,
+                                        })}
+                                        onClick={() => {
+                                          if (isUnread) void markNotificationRead(n.id);
+                                          setNotificationOpen(false);
+                                        }}
+                                        className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200"
+                                      >
+                                        Replay
+                                      </Link>
+                                    ) : null}
+                                  </div>
+                                ) : null}
                               </div>
                             );
                           }

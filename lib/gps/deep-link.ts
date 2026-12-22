@@ -87,6 +87,86 @@ export function getFocusGeofenceColor(
   return "#0EA5E9";
 }
 
+export interface GeofenceAlertBadgeInfo {
+  label: string;
+  tone: "red" | "amber" | "blue";
+}
+
+/**
+ * Resolves the rule/severity badge label and color tone for a geofence alert item:
+ * - RESTRICTED NO_ENTRY violation -> red
+ * - RESTRICTED NO_EXIT violation -> amber
+ * - OPERATIONAL entry/exit -> blue
+ */
+export function getGeofenceAlertBadgeInfo(item: {
+  alertType: string;
+  restrictionRule?: GeofenceRestrictionRuleValue | null;
+}): GeofenceAlertBadgeInfo {
+  if (
+    item.alertType === "GEOFENCE_RESTRICTED_ENTRY_VIOLATION" ||
+    item.restrictionRule === "NO_ENTRY"
+  ) {
+    return { label: "NO_ENTRY Violation", tone: "red" };
+  }
+  if (
+    item.alertType === "GEOFENCE_RESTRICTED_EXIT_VIOLATION" ||
+    item.restrictionRule === "NO_EXIT"
+  ) {
+    return { label: "NO_EXIT Violation", tone: "amber" };
+  }
+  if (item.alertType === "GEOFENCE_ENTRY") {
+    return { label: "Operational Entry", tone: "blue" };
+  }
+  if (item.alertType === "GEOFENCE_EXIT") {
+    return { label: "Operational Exit", tone: "blue" };
+  }
+  return { label: "Geofence Alert", tone: "blue" };
+}
+
+/**
+ * Resolves the primary navigation destination when a user clicks a notification card.
+ * Geofence alerts route to Live Tracking deep-linking when `gps:view` is granted and
+ * vehicle context is present, falling back safely to Geofencing or existing `actionUrl`.
+ */
+export function resolveNotificationPrimaryUrl(
+  item: {
+    id: string;
+    alertType: string;
+    vehicleId?: string | null;
+    geofenceId?: string | null;
+    geofenceDeleted?: boolean;
+    entityType?: string | null;
+    actionUrl: string | null;
+  },
+  capabilities: Pick<NotificationCapabilities, "canViewLiveTracking">,
+): string | null {
+  if (!isGeofenceAlertItem(item)) {
+    return item.actionUrl;
+  }
+
+  const activeGeofenceId = item.geofenceDeleted ? null : item.geofenceId;
+
+  if (capabilities.canViewLiveTracking) {
+    if (item.vehicleId) {
+      return buildTrackLiveUrl({
+        vehicleId: item.vehicleId,
+        focusGeofenceId: activeGeofenceId,
+        alertId: item.id,
+      });
+    }
+    if (activeGeofenceId) {
+      return `/transport/geofencing?geofenceId=${encodeURIComponent(activeGeofenceId)}`;
+    }
+    return "/transport/tracking";
+  }
+
+  if (activeGeofenceId) {
+    return `/transport/geofencing?geofenceId=${encodeURIComponent(activeGeofenceId)}`;
+  }
+
+  return item.actionUrl;
+}
+
 const HISTORY_AT_HALF_WINDOW_MS = 2 * 60 * 60 * 1000;
 
 export interface HistoryAtWindow {
