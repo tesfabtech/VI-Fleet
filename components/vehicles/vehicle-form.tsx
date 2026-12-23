@@ -42,6 +42,7 @@ export type VehicleFormValues = {
   fuelType?: string | null;
   seatingCapacity?: number | null;
   currentOdometer?: string | null;
+  serviceMileage?: string | null;
   notes?: string | null;
 };
 
@@ -58,6 +59,7 @@ type FormFields = {
   fuelType: string;
   seatingCapacity: string;
   currentOdometer: string;
+  serviceMileage: string;
   notes: string;
 };
 
@@ -107,6 +109,7 @@ export default function VehicleForm({
     fuelType: values.fuelType ?? "",
     seatingCapacity: values.seatingCapacity?.toString() ?? "",
     currentOdometer: values.currentOdometer ?? "",
+    serviceMileage: values.serviceMileage ?? "",
     notes: values.notes ?? "",
   }));
 
@@ -535,6 +538,27 @@ export default function VehicleForm({
               className={inputClass}
             />
             {fieldError("currentOdometer")}
+          </div>
+          <div>
+            <label
+              htmlFor="serviceMileage"
+              className="mb-1 block text-sm font-medium text-slate-700"
+            >
+              Service mileage interval (km)
+            </label>
+            <input
+              id="serviceMileage"
+              name="serviceMileage"
+              type="number"
+              min="0"
+              step="0.01"
+              value={fields.serviceMileage}
+              onChange={handleChange}
+              aria-invalid={Boolean(state.errors.serviceMileage)}
+              aria-describedby={describedBy("serviceMileage")}
+              className={inputClass}
+            />
+            {fieldError("serviceMileage")}
           </div>
         </div>
       </section>

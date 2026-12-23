@@ -187,7 +187,7 @@ async function assertMandatoryNormalActiveForAdditionalCategory(
 /**
  * Creates a new organization-owned ApprovalWorkflow along with its initial DRAFT version (v1).
  * For TRANSPORTATION_REQUEST:
- * - Enforces one customized workflow per predefined category (max 5).
+ * - Enforces one customized workflow per predefined category (max 7).
  * - Automatically generates the canonical workflow name from the category.
  * - Requires NORMAL to be published & active before creating additional category workflows.
  * - Starts in DRAFT status (never ACTIVE before publication).
@@ -268,9 +268,9 @@ export async function createWorkflowDraft(input: CreateWorkflowDraftInput) {
           deletedAt: null,
         },
       });
-      if (existingCount >= 5) {
+      if (existingCount >= 7) {
         throw new WorkflowConflictError(
-          "Maximum limit reached: an organization can have at most five customized workflows (one per category).",
+          "Maximum limit reached: an organization can have at most seven customized workflows (one per category).",
         );
       }
     }

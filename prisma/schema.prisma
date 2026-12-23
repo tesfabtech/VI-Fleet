@@ -101,6 +101,70 @@ enum TransportationRequestStatus {
   UNFULFILLABLE
 }
 
+// ============================================================
+// FUEL & MAINTENANCE ENUMS
+// ============================================================
+
+enum FuelType {
+  PETROL
+  DIESEL
+  ELECTRICITY
+}
+
+enum FuelRequestType {
+  TRIP_BASED
+  DAILY_OPERATION
+}
+
+enum FuelRequestStatus {
+  PENDING
+  APPROVED
+  PURCHASED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+enum PurchaseReportStatus {
+  SUBMITTED
+  VERIFIED
+  RETURNED
+  REJECTED
+}
+
+enum VerificationStatus {
+  PENDING
+  VERIFIED
+  RETURNED
+}
+
+enum MaintenanceRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  COMPLETED
+  CANCELLED
+}
+
+// ============================================================
+// MAINTENANCE EXECUTION STATUS
+// ============================================================
+
+enum MaintenanceExecutionStatus {
+  APPROVED
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum CostReportStatus {
+  SUBMITTED
+  VERIFIED
+  RETURNED
+  REJECTED
+}
+
 enum TripStatus {
   SCHEDULED
   IN_PROGRESS
@@ -217,6 +281,13 @@ enum MaintenanceType {
   OTHER
 }
 
+enum MaintenanceUrgency {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
 enum MaintenanceStatus {
   SCHEDULED
   COMPLETED
@@ -311,6 +382,8 @@ enum TransportationRequestCategory {
   EXECUTIVE
   FIELD_OPERATION
   LOGISTICS
+  FUEL_REQUEST
+  MAINTENANCE_REQUEST
 }
 
 enum WorkflowOwnershipType {
@@ -412,15 +485,72 @@ enum ArchiveAction {
   HARD_DELETE
 }
 
+enum VehiclePowertrainType {
+  PETROL
+  DIESEL
+  HYBRID
+  PLUGIN_HYBRID
+  ELECTRIC
+}
+
+enum EnergyCategory {
+  FUEL
+  ELECTRICITY
+}
+
+enum EnergyType {
+  PETROL
+  DIESEL
+  ELECTRICITY
+}
+
+enum EnergyMeasurementUnit {
+  LITERS
+  KWH
+}
+
+enum EnergyRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
+}
+
+enum ChargingSourceType {
+  ORGANIZATION_STATION
+  PUBLIC_STATION
+  HOME_REIMBURSEMENT
+  FREE_CHARGING
+  OTHER
+}
+
+enum EnergyAuditAction {
+  CREATED
+  UPDATED
+  SOFT_DELETED
+  REQUEST_CREATED
+  REQUEST_APPROVED
+  REQUEST_REJECTED
+  REQUEST_CANCELLED
+  REQUEST_FULFILLED
+}
+
 // ============================================================
 // ORGANIZATION
 // ============================================================
 
 model Organization {
-  id          String             @id @default(uuid()) @db.Uuid
-  name        String             @db.VarChar(150)
-  description String?
-  status      OrganizationStatus @default(ACTIVE)
+  id                               String             @id @default(uuid()) @db.Uuid
+  name                             String             @db.VarChar(150)
+  description                      String?
+  status                           OrganizationStatus @default(ACTIVE)
+  currency                         String             @default("ETB") @db.VarChar(10)
+  smallVehicleConsumptionLPer100Km Decimal            @default(10) @map("small_vehicle_consumption_l_per_100km") @db.Decimal(8, 3)
+  largeVehicleConsumptionLPer100Km Decimal            @default(15) @map("large_vehicle_consumption_l_per_100km") @db.Decimal(8, 3)
+  fuelReservePercent               Decimal            @default(0) @map("fuel_reserve_percent") @db.Decimal(5, 2)
+  fuelSettingsUpdatedById          String?            @map("fuel_settings_updated_by_id") @db.Uuid
+  fuelSettingsUpdatedBy            User?              @relation("FuelSettingsUpdatedBy", fields: [fuelSettingsUpdatedById], references: [id], onDelete: SetNull)
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -463,8 +593,17 @@ model Organization {
   geofenceEvents              GeofenceEvent[]
   maintenanceRecords          MaintenanceRecord[]
   maintenanceSchedules        MaintenanceSchedule[]
-  fuelRecords                 FuelRecord[]
+  energyRequests              EnergyRequest[]
+  energyUsageRecords          EnergyUsageRecord[]
+  energyAuditEvents           EnergyAuditEvent[]
   alerts                      Alert[]
+  fuelRecords                 FuelRecord[]
+  fuelRequests                FuelRequest[]
+  fuelPurchaseReports         FuelPurchaseReport[]
+  maintenanceRequests         MaintenanceRequest[]
+  maintenanceCostReports      MaintenanceCostReport[]
+  fuelPrices                  FuelPrice[]
+  expenditureEvidence         ExpenditureEvidence[]
   departmentRegistrationLinks DepartmentRegistrationLink[]
   departmentUserApplications  DepartmentUserApplication[]
 
@@ -473,6 +612,10 @@ model Organization {
   tripCompletionReports         TripCompletionReport[]
   tripEvidence                  TripEvidence[]
   tripCompletionReportRevisions TripCompletionReportRevision[]
+
+  organizationLocations OrganizationLocation[]
+  locations             Location[]
+  routeSnapshots        RouteSnapshot[]
 
   approvalWorkflows               ApprovalWorkflow[]
   approvalWorkflowVersions        ApprovalWorkflowVersion[]
@@ -723,7 +866,23 @@ model User {
   reviewedDepartmentUserApplications DepartmentUserApplication[]  @relation("DepartmentUserApplicationReviewedBy")
   createdDepartmentUserApplication   DepartmentUserApplication?   @relation("DepartmentUserApplicationCreatedUser")
 
+  createdOrganizationLocations OrganizationLocation[] @relation("OrganizationLocationCreatedBy")
+
   passwordResetTokens PasswordResetToken[]
+
+  fuelRecords                          FuelRecord[]            @relation("FuelRecordRecordedBy")
+  fuelRequestsRequestedBy              FuelRequest[]           @relation("FuelRequestRequestedBy")
+  fuelRequestsApprovedBy               FuelRequest[]           @relation("FuelRequestApprovedBy")
+  fuelPurchaseReportsSubmittedBy       FuelPurchaseReport[]    @relation("FuelPurchaseReportSubmittedBy")
+  fuelPurchaseReportsVerifiedBy        FuelPurchaseReport[]    @relation("FuelPurchaseReportVerifiedBy")
+  maintenanceRequestsRequestedBy       MaintenanceRequest[]    @relation("MaintenanceRequestRequestedBy")
+  maintenanceRequestsApprovedBy        MaintenanceRequest[]    @relation("MaintenanceRequestApprovedBy")
+  maintenanceRequestsBeneficiary       MaintenanceRequest[]    @relation("MaintenanceRequestBeneficiary")
+  maintenanceRequestsAssignedPersonnel MaintenanceRequest[]    @relation("MaintenanceRequestAssignedPersonnel")
+  maintenanceCostReportsSubmittedBy    MaintenanceCostReport[] @relation("MaintenanceCostReportSubmittedBy")
+  maintenanceCostReportsVerifiedBy     MaintenanceCostReport[] @relation("MaintenanceCostReportVerifiedBy")
+  expenditureEvidence                  ExpenditureEvidence[]   @relation("ExpenditureEvidenceUploadedBy")
+  maintenanceRecordsReportedBy         MaintenanceRecord[]     @relation("MaintenanceRecordReportedBy")
 
   changedTripStatuses       TripStatusHistory[]      @relation("TripStatusChangedBy")
   reviewedTripInterruptions TripInterruptionReport[] @relation("TripInterruptionReviewedBy")
@@ -746,6 +905,12 @@ model User {
   smartphoneTrackingSessions    SmartphoneTrackingSession[]
   manualVehicleOverrides        VehicleTrackingState[]      @relation("VehicleTrackingManualOverrideBy")
   gpsDeviceAuditEvents          GPSDeviceAuditEvent[]       @relation("GPSDeviceAuditActor")
+  requestedEnergyRequests       EnergyRequest[]             @relation("EnergyRequestRequestedBy")
+  reviewedEnergyRequests        EnergyRequest[]             @relation("EnergyRequestReviewedBy")
+  recordedEnergyUsage           EnergyUsageRecord[]         @relation("EnergyUsageRecordedBy")
+  updatedEnergyUsage            EnergyUsageRecord[]         @relation("EnergyUsageUpdatedBy")
+  energyAuditEvents             EnergyAuditEvent[]          @relation("EnergyAuditActor")
+  fuelSettingsUpdates           Organization[]              @relation("FuelSettingsUpdatedBy")
   mobileAuthSessions            MobileAuthSession[]
 
   @@unique([organizationId, id])
@@ -892,9 +1057,24 @@ model Vehicle {
   status       VehicleStatus       @default(ACTIVE)
   availability VehicleAvailability @default(AVAILABLE)
 
-  fuelType        String?  @map("fuel_type") @db.VarChar(50)
-  seatingCapacity Int?     @map("seating_capacity")
-  currentOdometer Decimal? @map("current_odometer") @db.Decimal(12, 2)
+  powertrainType     VehiclePowertrainType? @map("powertrain_type")
+  fuelType           String?                @map("fuel_type") @db.VarChar(50)
+  batteryCapacityKwh Decimal?               @map("battery_capacity_kwh") @db.Decimal(10, 2)
+  tankCapacityLiters Decimal?               @map("tank_capacity_liters") @db.Decimal(10, 2)
+  seatingCapacity    Int?                   @map("seating_capacity")
+  currentOdometer    Decimal?               @map("current_odometer") @db.Decimal(12, 2)
+
+  // Preventive maintenance mileage tracking
+  lastServiceOdometer    Decimal?   @map("last_service_odometer") @db.Decimal(12, 2)
+  serviceMileage         Decimal?   @map("service_mileage") @db.Decimal(12, 2)
+  nextServiceOdometer    Decimal?   @map("next_service_odometer") @db.Decimal(12, 2)
+  remainingMileage       Decimal?   @map("remaining_mileage") @db.Decimal(12, 2)
+  remainingMileagePercentage Decimal? @map("remaining_mileage_percentage") @db.Decimal(6, 2)
+
+  // Expected consumption baselines for intelligence reporting
+  expectedFuelConsumptionKmPerLiter    Decimal? @map("expected_fuel_consumption_km_per_liter") @db.Decimal(6, 2)
+  expectedElectricityKwhPer100Km       Decimal? @map("expected_electricity_kwh_per_100km") @db.Decimal(6, 2)
+  consumptionDeviationThresholdPercent Int?     @default(20) @map("consumption_deviation_threshold_percent")
 
   notes String?
 
@@ -915,7 +1095,13 @@ model Vehicle {
   geofenceEvents             GeofenceEvent[]
   maintenanceRecords         MaintenanceRecord[]
   maintenanceSchedules       MaintenanceSchedule[]
+  energyRequests             EnergyRequest[]
+  energyUsageRecords         EnergyUsageRecord[]
   fuelRecords                FuelRecord[]
+  fuelRequests               FuelRequest[]
+  fuelPurchaseReports        FuelPurchaseReport[]
+  maintenanceRequests        MaintenanceRequest[]
+  maintenanceCostReports     MaintenanceCostReport[]
   alerts                     Alert[]
 
   @@unique([organizationId, id])
@@ -963,6 +1149,10 @@ model Driver {
   interruptionReports       TripInterruptionReport[]       @relation("TripInterruptionReportedBy")
   completionReports         TripCompletionReport[]         @relation("TripCompletionSubmittedBy")
   completionReportRevisions TripCompletionReportRevision[] @relation("TripCompletionRevisionSubmittedBy")
+  fuelRequests              FuelRequest[]                  @relation("FuelRequestDriver")
+  fuelPurchaseActions       FuelRequest[]                  @relation("FuelRequestPurchaseActionBy")
+  maintenanceRequests       MaintenanceRequest[]           @relation("MaintenanceRequestDriver")
+  maintenanceSchedules      MaintenanceSchedule[]          @relation("MaintenanceScheduleDriver")
 
   @@unique([organizationId, id])
   @@unique([organizationId, userId])
@@ -1018,8 +1208,22 @@ model TransportationRequest {
   description String
   category    TransportationRequestCategory @default(NORMAL)
 
-  origin      String @db.VarChar(255)
-  destination String @db.VarChar(255)
+  origin                 String    @db.VarChar(255)
+  destination            String    @db.VarChar(255)
+  originCountryName      String?   @map("origin_country_name")
+  originCountryCode      String?   @map("origin_country_code") @db.VarChar(2)
+  originPlaceId          String?   @map("origin_place_id")
+  originLatitude         Decimal?  @map("origin_latitude") @db.Decimal(10, 7)
+  originLongitude        Decimal?  @map("origin_longitude") @db.Decimal(10, 7)
+  destinationCountryName String?   @map("destination_country_name")
+  destinationCountryCode String?   @map("destination_country_code") @db.VarChar(2)
+  destinationPlaceId     String?   @map("destination_place_id")
+  destinationLatitude    Decimal?  @map("destination_latitude") @db.Decimal(10, 7)
+  destinationLongitude   Decimal?  @map("destination_longitude") @db.Decimal(10, 7)
+  estimatedDistanceKm    Decimal?  @map("estimated_distance_km") @db.Decimal(12, 2)
+  distanceSource         String?   @map("distance_source")
+  routeProvider          String?   @map("route_provider")
+  routeCalculatedAt      DateTime? @map("route_calculated_at") @db.Timestamptz(6)
 
   passengerCount Int @map("passenger_count")
 
@@ -1082,7 +1286,10 @@ model Trip {
   startOdometer Decimal? @map("start_odometer") @db.Decimal(12, 2)
   endOdometer   Decimal? @map("end_odometer") @db.Decimal(12, 2)
 
-  distanceKm Decimal? @map("distance_km") @db.Decimal(12, 2)
+  distanceKm           Decimal?  @map("distance_km") @db.Decimal(12, 2)
+  distanceSource       String?   @map("distance_source")
+  routeProvider        String?   @map("route_provider")
+  distanceCalculatedAt DateTime? @map("distance_calculated_at") @db.Timestamptz(6)
 
   notes String?
 
@@ -1108,6 +1315,9 @@ model Trip {
   smartphoneTrackingSessions SmartphoneTrackingSession[]
   trackingStateVehicles      VehicleTrackingState[]
   trackingSummary            TripTrackingSummary?
+  energyUsageRecords         EnergyUsageRecord[]
+  fuelRequests               FuelRequest[]
+  routeSnapshots             RouteSnapshot[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, transportationRequestId])
@@ -1115,6 +1325,121 @@ model Trip {
   @@index([organizationId, driverId, scheduledStart])
   @@index([organizationId, status, scheduledStart])
   @@map("trips")
+}
+
+// ============================================================
+// LOCATION & ROUTE
+// ============================================================
+
+enum LocationType {
+  REGION
+  ZONE
+  CITY
+  TOWN
+  DESTINATION
+  DEPOT
+  OFFICE
+  WAREHOUSE
+  PROJECT_SITE
+  OTHER
+}
+
+enum JourneyType {
+  ONE_WAY
+  ROUND_TRIP
+  MULTI_STOP
+  DIFFERENT_RETURN_LOCATION
+}
+
+enum LocationDataSource {
+  PREDEFINED
+  ORGANIZATION
+  EXTERNAL
+}
+
+model Location {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String? @map("organization_id") @db.Uuid
+
+  name             String             @db.VarChar(200)
+  alternativeNames String?            @map("alternative_names") @db.Text
+  region           String?            @db.VarChar(100)
+  zone             String?            @db.VarChar(100)
+  countryCode      String             @default("ET") @map("country_code") @db.VarChar(10)
+  latitude         Decimal?           @db.Decimal(10, 7)
+  longitude        Decimal?           @db.Decimal(10, 7)
+  placeId          String?            @map("place_id") @db.VarChar(200)
+  locationType     LocationType       @default(DESTINATION) @map("location_type")
+  isActive         Boolean            @default(true) @map("is_active")
+  dataSource       LocationDataSource @default(PREDEFINED) @map("data_source")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([countryCode, isActive])
+  @@index([region, zone])
+  @@index([organizationId, locationType, isActive])
+  @@index([name])
+  @@map("locations")
+}
+
+model OrganizationLocation {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+
+  name             String   @db.VarChar(200)
+  description      String?
+  address          String?
+  latitude         Decimal? @db.Decimal(10, 7)
+  longitude        Decimal? @db.Decimal(10, 7)
+  placeId          String?  @map("place_id") @db.VarChar(200)
+  locationCategory String?  @map("location_category") @db.VarChar(100)
+  isActive         Boolean  @default(true) @map("is_active")
+  createdById      String   @map("created_by_id") @db.Uuid
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  createdBy    User         @relation("OrganizationLocationCreatedBy", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, isActive])
+  @@index([organizationId, locationCategory])
+  @@map("organization_locations")
+}
+
+model RouteSnapshot {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  tripId         String? @map("trip_id") @db.Uuid
+
+  journeyType        JourneyType @map("journey_type")
+  origin             String      @db.VarChar(200)
+  destination        String      @db.VarChar(200)
+  originPlaceId      String?     @map("origin_place_id") @db.VarChar(200)
+  destinationPlaceId String?     @map("destination_place_id") @db.VarChar(200)
+  intermediateStops  Json?       @map("intermediate_stops") @db.JsonB
+  legDistances       Json?       @map("leg_distances") @db.JsonB
+  totalDistanceKm    Decimal     @map("total_distance_km") @db.Decimal(12, 2)
+  coordinates        Json?       @db.JsonB
+  provider           String      @db.VarChar(100)
+  calculatedAt       DateTime    @map("calculated_at") @db.Timestamptz(6)
+  isSuperseded       Boolean     @default(false) @map("is_superseded")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  trip         Trip?        @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: SetNull)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, tripId])
+  @@index([organizationId, calculatedAt(sort: Desc)])
+  @@index([organizationId, isSuperseded])
+  @@map("route_snapshots")
 }
 
 // ============================================================
@@ -1531,6 +1856,9 @@ model MaintenanceRecord {
 
   serviceProvider String? @map("service_provider") @db.VarChar(200)
 
+  reportedById String?   @map("reported_by_id") @db.Uuid
+  reportedAt   DateTime? @map("reported_at") @db.Timestamptz(6)
+
   status MaintenanceStatus @default(COMPLETED)
 
   notes String?
@@ -1543,6 +1871,12 @@ model MaintenanceRecord {
 
   vehicle Vehicle @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
 
+  reportedBy User? @relation("MaintenanceRecordReportedBy", fields: [organizationId, reportedById], references: [organizationId, id], onDelete: SetNull)
+
+  maintenanceRequestsAsLinkedRecord MaintenanceRequest[]    @relation("MaintenanceRequestToRecord")
+  maintenanceCostReports            MaintenanceCostReport[] @relation("MaintenanceCostReportToRecord")
+
+  @@unique([organizationId, id])
   @@index([organizationId, vehicleId, maintenanceDate(sort: Desc)])
   @@index([organizationId, vehicleId])
   @@map("maintenance_records")
@@ -1574,6 +1908,8 @@ model MaintenanceSchedule {
 
   status MaintenanceStatus @default(SCHEDULED)
 
+  driverId String? @map("driver_id") @db.Uuid
+
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
@@ -1582,48 +1918,153 @@ model MaintenanceSchedule {
 
   vehicle Vehicle @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
 
+  driver Driver? @relation("MaintenanceScheduleDriver", fields: [driverId], references: [id], onDelete: SetNull)
+
+  maintenanceRequests MaintenanceRequest[] @relation("MaintenanceRequestLinkedSchedule")
+
+  @@unique([organizationId, id])
   @@index([organizationId, vehicleId])
+  @@index([organizationId, driverId])
   @@index([organizationId, nextServiceDate])
   @@index([organizationId, nextServiceOdometer])
   @@map("maintenance_schedules")
 }
 
 // ============================================================
-// FUEL RECORD
+// ENERGY REQUEST
 // ============================================================
 
-model FuelRecord {
-  id String @id @default(uuid()) @db.Uuid
-
+model EnergyRequest {
+  id             String @id @default(uuid()) @db.Uuid
   organizationId String @map("organization_id") @db.Uuid
   vehicleId      String @map("vehicle_id") @db.Uuid
 
-  fuelDate DateTime @map("fuel_date") @db.Timestamptz(6)
+  energyCategory     EnergyCategory        @map("energy_category")
+  energyType         EnergyType            @map("energy_type")
+  requestedQuantity  Decimal               @map("requested_quantity") @db.Decimal(12, 3)
+  measurementUnit    EnergyMeasurementUnit @map("measurement_unit")
+  estimatedUnitPrice Decimal?              @map("estimated_unit_price") @db.Decimal(12, 4)
+  estimatedTotalCost Decimal?              @map("estimated_total_cost") @db.Decimal(14, 2)
+  requestDate        DateTime              @map("request_date") @db.Timestamptz(6)
+  purpose            String                @db.VarChar(300)
+  chargingSourceType ChargingSourceType?   @map("charging_source_type")
+  notes              String?               @db.Text
 
-  fuelType String? @map("fuel_type") @db.VarChar(50)
-
-  quantityLiters Decimal  @map("quantity_liters") @db.Decimal(12, 3)
-  pricePerLiter  Decimal? @map("price_per_liter") @db.Decimal(12, 3)
-  totalCost      Decimal? @map("total_cost") @db.Decimal(12, 2)
-
-  odometer Decimal? @db.Decimal(12, 2)
-
-  stationName   String? @map("station_name") @db.VarChar(200)
-  receiptNumber String? @map("receipt_number") @db.VarChar(100)
-
-  notes String?
+  requestedById      String              @map("requested_by_id") @db.Uuid
+  reviewedById       String?             @map("reviewed_by_id") @db.Uuid
+  approvalDate       DateTime?           @map("approval_date") @db.Timestamptz(6)
+  rejectionReason    String?             @map("rejection_reason") @db.Text
+  cancellationReason String?             @map("cancellation_reason") @db.Text
+  status             EnergyRequestStatus @default(PENDING)
+  idempotencyKey     String?             @map("idempotency_key") @db.VarChar(150)
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle      Vehicle             @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  requestedBy  User                @relation("EnergyRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
+  reviewedBy   User?               @relation("EnergyRequestReviewedBy", fields: [organizationId, reviewedById], references: [organizationId, id], onDelete: Restrict)
+  usageRecords EnergyUsageRecord[]
+  auditEvents  EnergyAuditEvent[]
 
-  vehicle Vehicle @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  @@unique([organizationId, id])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, status, requestDate(sort: Desc)])
+  @@index([organizationId, vehicleId, requestDate(sort: Desc)])
+  @@index([organizationId, requestedById])
+  @@map("energy_requests")
+}
 
-  @@index([organizationId, vehicleId, fuelDate(sort: Desc)])
-  @@index([organizationId, vehicleId])
-  @@map("fuel_records")
+// ============================================================
+// ENERGY USAGE RECORD
+// ============================================================
+
+model EnergyUsageRecord {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  vehicleId      String @map("vehicle_id") @db.Uuid
+
+  energyRequestId String? @map("energy_request_id") @db.Uuid
+  tripId          String? @map("trip_id") @db.Uuid
+
+  energyCategory  EnergyCategory        @map("energy_category")
+  energyType      EnergyType            @map("energy_type")
+  quantity        Decimal               @db.Decimal(12, 3)
+  measurementUnit EnergyMeasurementUnit @map("measurement_unit")
+  unitPrice       Decimal               @default(0) @map("unit_price") @db.Decimal(12, 4)
+  totalCost       Decimal               @default(0) @map("total_cost") @db.Decimal(14, 2)
+  isZeroCost      Boolean               @default(false) @map("is_zero_cost")
+  isFullTank      Boolean               @default(false) @map("is_full_tank")
+
+  transactionDate                DateTime            @map("transaction_date") @db.Timestamptz(6)
+  odometer                       Decimal?            @db.Decimal(12, 2)
+  odometerCorrectionReason       String?             @map("odometer_correction_reason") @db.Text
+  stationProvider                String?             @map("station_provider") @db.VarChar(200)
+  chargingSourceType             ChargingSourceType? @map("charging_source_type")
+  chargingSessionDurationMinutes Int?                @map("charging_session_duration_minutes")
+  paymentReference               String?             @map("payment_reference") @db.VarChar(150)
+  receiptNumber                  String?             @map("receipt_number") @db.VarChar(100)
+  receiptStorageKey              String?             @map("receipt_storage_key") @db.VarChar(500)
+  receiptFileName                String?             @map("receipt_file_name") @db.VarChar(255)
+  receiptMimeType                String?             @map("receipt_mime_type") @db.VarChar(100)
+  receiptSizeBytes               Int?                @map("receipt_size_bytes")
+
+  recordedById   String? @map("recorded_by_id") @db.Uuid
+  updatedById    String? @map("updated_by_id") @db.Uuid
+  notes          String? @db.Text
+  idempotencyKey String? @map("idempotency_key") @db.VarChar(150)
+
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle       Vehicle            @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  energyRequest EnergyRequest?     @relation(fields: [organizationId, energyRequestId], references: [organizationId, id], onDelete: Restrict)
+  trip          Trip?              @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: Restrict)
+  recordedBy    User?              @relation("EnergyUsageRecordedBy", fields: [organizationId, recordedById], references: [organizationId, id], onDelete: Restrict)
+  updatedBy     User?              @relation("EnergyUsageUpdatedBy", fields: [organizationId, updatedById], references: [organizationId, id], onDelete: Restrict)
+  auditEvents   EnergyAuditEvent[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, idempotencyKey])
+  @@index([organizationId, vehicleId, transactionDate(sort: Desc)])
+  @@index([organizationId, energyCategory, transactionDate(sort: Desc)])
+  @@index([organizationId, energyType, transactionDate(sort: Desc)])
+  @@index([organizationId, transactionDate(sort: Desc)])
+  @@index([organizationId, energyRequestId])
+  @@map("energy_usage_records")
+}
+
+// ============================================================
+// ENERGY AUDIT EVENT
+// ============================================================
+
+model EnergyAuditEvent {
+  id              String            @id @default(uuid()) @db.Uuid
+  organizationId  String            @map("organization_id") @db.Uuid
+  entityType      String            @map("entity_type") @db.VarChar(50)
+  usageRecordId   String?           @map("usage_record_id") @db.Uuid
+  energyRequestId String?           @map("energy_request_id") @db.Uuid
+  action          EnergyAuditAction
+  actorId         String?           @map("actor_id") @db.Uuid
+  actorLabel      String            @map("actor_label") @db.VarChar(150)
+  reason          String?           @db.Text
+  previousValues  Json?             @map("previous_values") @db.JsonB
+  newValues       Json?             @map("new_values") @db.JsonB
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization  Organization       @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  usageRecord   EnergyUsageRecord? @relation(fields: [organizationId, usageRecordId], references: [organizationId, id], onDelete: Restrict)
+  energyRequest EnergyRequest?     @relation(fields: [organizationId, energyRequestId], references: [organizationId, id], onDelete: Restrict)
+  actor         User?              @relation("EnergyAuditActor", fields: [organizationId, actorId], references: [organizationId, id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([organizationId, usageRecordId, createdAt(sort: Desc)])
+  @@index([organizationId, energyRequestId, createdAt(sort: Desc)])
+  @@map("energy_audit_events")
 }
 
 // ============================================================
@@ -2284,62 +2725,348 @@ model ArchiveAuditEvent {
 }
 
 // ============================================================
-// MOBILE AUTH SESSION & REFRESH TOKEN (Issue #70 Phase 2)
+// FUEL RECORD
+// ============================================================
+
+model FuelRecord {
+  id               String    @id @default(uuid()) @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  vehicleId        String    @map("vehicle_id") @db.Uuid
+  fuelType         FuelType  @map("fuel_type")
+  quantityLiters   Decimal   @map("quantity_liters") @db.Decimal(10, 3)
+  unitPrice        Decimal?  @map("unit_price") @db.Decimal(10, 4)
+  totalCost        Decimal   @db.Decimal(12, 2)
+  odometer         Decimal?  @map("odometer") @db.Decimal(12, 2)
+  transactionDate  DateTime  @map("transaction_date") @db.Timestamptz(6)
+  stationProvider  String?   @map("station_provider") @db.VarChar(200)
+  receiptNumber    String?   @map("receipt_number") @db.VarChar(100)
+  paymentReference String?   @map("payment_reference") @db.VarChar(200)
+  isFullTank       Boolean   @default(false) @map("is_full_tank")
+  recordedById     String    @map("recorded_by_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt        DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle        Vehicle             @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  recordedBy     User                @relation("FuelRecordRecordedBy", fields: [organizationId, recordedById], references: [organizationId, id], onDelete: Restrict)
+  purchaseReport FuelPurchaseReport? @relation("FuelPurchaseReportFuelRecords")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, vehicleId, transactionDate(sort: Desc)])
+  @@index([organizationId, fuelType])
+  @@index([organizationId, recordedById])
+  @@map("fuel_records")
+}
+
+// ============================================================
+// FUEL REQUEST
+// ============================================================
+
+model FuelRequest {
+  id                    String            @id @default(uuid()) @db.Uuid
+  organizationId        String            @map("organization_id") @db.Uuid
+  vehicleId             String            @map("vehicle_id") @db.Uuid
+  driverId              String?           @map("driver_id") @db.Uuid
+  tripId                String?           @map("trip_id") @db.Uuid
+  requestType           FuelRequestType   @map("request_type")
+  fuelType              FuelType          @map("fuel_type")
+  estimatedLiters       Decimal           @map("estimated_liters") @db.Decimal(10, 3)
+  estimatedUnitPrice    Decimal?          @map("estimated_unit_price") @db.Decimal(10, 4)
+  estimatedTotalCost    Decimal           @map("estimated_total_cost") @db.Decimal(12, 2)
+  currentOdometer       Decimal?          @map("current_odometer") @db.Decimal(12, 2)
+  distanceKm            Decimal?          @map("distance_km") @db.Decimal(12, 2)
+  consumptionRate       Decimal?          @map("consumption_rate") @db.Decimal(12, 4)
+  consumptionRateSource String?           @map("consumption_rate_source") @db.VarChar(100)
+  calculationSnapshot   Json?             @map("calculation_snapshot") @db.JsonB
+  purpose               String            @db.VarChar(200)
+  requestedDate         DateTime          @map("requested_date") @db.Timestamptz(6)
+  status                FuelRequestStatus @default(PENDING) @map("status")
+  approvedById          String?           @map("approved_by_id") @db.Uuid
+  approvedAt            DateTime?         @map("approved_at") @db.Timestamptz(6)
+  rejectionReason       String?           @map("rejection_reason") @db.VarChar(500)
+  purchaseActionAt      DateTime?         @map("purchase_action_at") @db.Timestamptz(6)
+  purchaseActionById    String?           @map("purchase_action_by_id") @db.Uuid
+  requestedById         String            @map("requested_by_id") @db.Uuid
+  idempotencyKey        String?           @unique @map("idempotency_key") @db.VarChar(255)
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?         @map("deleted_at") @db.Timestamptz(6)
+
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle          Vehicle             @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  driver           Driver?             @relation("FuelRequestDriver", fields: [organizationId, driverId], references: [organizationId, id], onDelete: SetNull)
+  trip             Trip?               @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: SetNull)
+  requestedBy      User                @relation("FuelRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
+  approvedBy       User?               @relation("FuelRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  purchaseActionBy Driver?             @relation("FuelRequestPurchaseActionBy", fields: [organizationId, purchaseActionById], references: [organizationId, id], onDelete: SetNull)
+  purchaseReport   FuelPurchaseReport? @relation("FuelRequestPurchaseReport")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, vehicleId, status])
+  @@index([organizationId, requestedById])
+  @@index([organizationId, tripId])
+  @@map("fuel_requests")
+}
+
+// ============================================================
+// FUEL PURCHASE REPORT
+// ============================================================
+
+model FuelPurchaseReport {
+  id                 String               @id @default(uuid()) @db.Uuid
+  organizationId     String               @map("organization_id") @db.Uuid
+  fuelRequestId      String               @map("fuel_request_id") @db.Uuid
+  vehicleId          String               @map("vehicle_id") @db.Uuid
+  fuelRecordId       String?              @map("fuel_record_id") @db.Uuid
+  actualLiters       Decimal              @map("actual_liters") @db.Decimal(10, 3)
+  actualUnitPrice    Decimal              @map("actual_unit_price") @db.Decimal(10, 4)
+  actualTotalCost    Decimal              @map("actual_total_cost") @db.Decimal(12, 2)
+  actualOdometer     Decimal?             @map("actual_odometer") @db.Decimal(12, 2)
+  transactionDate    DateTime             @map("transaction_date") @db.Timestamptz(6)
+  stationProvider    String?              @map("station_provider") @db.VarChar(200)
+  receiptNumber      String?              @map("receipt_number") @db.VarChar(100)
+  paymentReference   String?              @map("payment_reference") @db.VarChar(200)
+  status             PurchaseReportStatus @default(SUBMITTED) @map("status")
+  submittedById      String               @map("submitted_by_id") @db.Uuid
+  submittedAt        DateTime             @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  verifiedById       String?              @map("verified_by_id") @db.Uuid
+  verifiedAt         DateTime?            @map("verified_at") @db.Timestamptz(6)
+  verificationStatus VerificationStatus   @default(PENDING) @map("verification_status")
+  verificationNotes  String?              @map("verification_notes") @db.VarChar(1000)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt          DateTime?            @map("deleted_at") @db.Timestamptz(6)
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  fuelRequest  FuelRequest           @relation("FuelRequestPurchaseReport", fields: [organizationId, fuelRequestId], references: [organizationId, id], onDelete: Restrict)
+  vehicle      Vehicle               @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  fuelRecord   FuelRecord?           @relation("FuelPurchaseReportFuelRecords", fields: [organizationId, fuelRecordId], references: [organizationId, id], onDelete: SetNull)
+  submittedBy  User                  @relation("FuelPurchaseReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
+  verifiedBy   User?                 @relation("FuelPurchaseReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  evidence     ExpenditureEvidence[] @relation("ExpenditureEvidenceFuelPurchaseReport")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, fuelRequestId])
+  @@unique([organizationId, fuelRecordId])
+  @@index([organizationId, fuelRequestId])
+  @@index([organizationId, status])
+  @@index([organizationId, verificationStatus])
+  @@index([organizationId, submittedById])
+  @@map("fuel_purchase_reports")
+}
+
+// ============================================================
+// MAINTENANCE REQUEST
+// ============================================================
+
+model MaintenanceRequest {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  organizationId       String                     @map("organization_id") @db.Uuid
+  vehicleId            String                     @map("vehicle_id") @db.Uuid
+  maintenanceType      MaintenanceType            @map("maintenance_type")
+  title                String                     @db.VarChar(200)
+  description          String?
+  issueCategory        String?                    @map("issue_category") @db.VarChar(100)
+  urgency              MaintenanceUrgency         @default(MEDIUM) @map("urgency")
+  estimatedCost        Decimal?                   @map("estimated_cost") @db.Decimal(12, 2)
+  odometer             Decimal?                   @db.Decimal(12, 2)
+  requestedDate        DateTime                   @map("requested_date") @db.Timestamptz(6)
+  preferredServiceDate DateTime?                  @map("preferred_service_date") @db.Timestamptz(6)
+  scheduledDate        DateTime?                  @map("scheduled_date") @db.Timestamptz(6)
+  workshop             String?                    @map("workshop") @db.VarChar(200)
+  assignedPersonnelId  String?                    @map("assigned_personnel_id") @db.Uuid
+  schedulingNotes      String?                    @map("scheduling_notes") @db.VarChar(1000)
+  status               MaintenanceRequestStatus   @default(PENDING) @map("status")
+  executionStatus      MaintenanceExecutionStatus @default(APPROVED) @map("execution_status")
+  requestedById        String                     @map("requested_by_id") @db.Uuid
+  beneficiaryId        String?                    @map("beneficiary_id") @db.Uuid
+  driverId             String?                    @map("driver_id") @db.Uuid
+  approvedById         String?                    @map("approved_by_id") @db.Uuid
+  approvedAt           DateTime?                  @map("approved_at") @db.Timestamptz(6)
+  rejectionReason      String?                    @map("rejection_reason") @db.VarChar(500)
+  linkedScheduleId     String?                    @map("linked_schedule_id") @db.Uuid
+  linkedRecordId       String?                    @map("linked_record_id") @db.Uuid
+  idempotencyKey       String?                    @unique @map("idempotency_key") @db.VarChar(255)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?                  @map("deleted_at") @db.Timestamptz(6)
+
+  organization      Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle           Vehicle                @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  requestedBy       User                   @relation("MaintenanceRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
+  beneficiary       User?                  @relation("MaintenanceRequestBeneficiary", fields: [organizationId, beneficiaryId], references: [organizationId, id], onDelete: SetNull)
+  driver            Driver?                @relation("MaintenanceRequestDriver", fields: [organizationId, driverId], references: [organizationId, id], onDelete: SetNull)
+  assignedPersonnel User?                  @relation("MaintenanceRequestAssignedPersonnel", fields: [organizationId, assignedPersonnelId], references: [organizationId, id], onDelete: SetNull)
+  approvedBy        User?                  @relation("MaintenanceRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  linkedSchedule    MaintenanceSchedule?   @relation("MaintenanceRequestLinkedSchedule", fields: [organizationId, linkedScheduleId], references: [organizationId, id], onDelete: SetNull)
+  linkedRecord      MaintenanceRecord?     @relation("MaintenanceRequestToRecord", fields: [organizationId, linkedRecordId], references: [organizationId, id], onDelete: SetNull)
+  costReport        MaintenanceCostReport? @relation("MaintenanceRequestCostReport")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, vehicleId, status])
+  @@index([organizationId, requestedById])
+  @@index([organizationId, beneficiaryId])
+  @@index([organizationId, driverId])
+  @@index([organizationId, maintenanceType])
+  @@map("maintenance_requests")
+}
+
+// ============================================================
+// MAINTENANCE COST REPORT
+// ============================================================
+
+model MaintenanceCostReport {
+  id                   String             @id @default(uuid()) @db.Uuid
+  organizationId       String             @map("organization_id") @db.Uuid
+  maintenanceRequestId String             @map("maintenance_request_id") @db.Uuid
+  vehicleId            String             @map("vehicle_id") @db.Uuid
+  maintenanceRecordId  String?            @map("maintenance_record_id") @db.Uuid
+  actualCost           Decimal            @map("actual_cost") @db.Decimal(12, 2)
+  partsCost            Decimal?           @map("parts_cost") @db.Decimal(12, 2)
+  labourCost           Decimal?           @map("labour_cost") @db.Decimal(12, 2)
+  otherCharges         Decimal?           @map("other_charges") @db.Decimal(12, 2)
+  serviceProvider      String?            @map("service_provider") @db.VarChar(200)
+  serviceDate          DateTime           @map("service_date") @db.Timestamptz(6)
+  odometer             Decimal?           @db.Decimal(12, 2)
+  description          String?
+  status               CostReportStatus   @default(SUBMITTED) @map("status")
+  submittedById        String             @map("submitted_by_id") @db.Uuid
+  submittedAt          DateTime           @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  verifiedById         String?            @map("verified_by_id") @db.Uuid
+  verifiedAt           DateTime?          @map("verified_at") @db.Timestamptz(6)
+  verificationStatus   VerificationStatus @default(PENDING) @map("verification_status")
+  verificationNotes    String?            @map("verification_notes") @db.VarChar(1000)
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt            DateTime?          @map("deleted_at") @db.Timestamptz(6)
+
+  organization       Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  maintenanceRequest MaintenanceRequest    @relation("MaintenanceRequestCostReport", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict)
+  vehicle            Vehicle               @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  maintenanceRecord  MaintenanceRecord?    @relation("MaintenanceCostReportToRecord", fields: [organizationId, maintenanceRecordId], references: [organizationId, id], onDelete: SetNull)
+  submittedBy        User                  @relation("MaintenanceCostReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
+  verifiedBy         User?                 @relation("MaintenanceCostReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  evidence           ExpenditureEvidence[] @relation("ExpenditureEvidenceMaintenanceCostReport")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, maintenanceRequestId])
+  @@index([organizationId, maintenanceRequestId])
+  @@index([organizationId, status])
+  @@index([organizationId, verificationStatus])
+  @@index([organizationId, submittedById])
+  @@map("maintenance_cost_reports")
+}
+
+// ============================================================
+// FUEL PRICE
+// ============================================================
+
+model FuelPrice {
+  id             String    @id @default(uuid()) @db.Uuid
+  organizationId String    @map("organization_id") @db.Uuid
+  currency       String    @default("ETB") @map("currency") @db.VarChar(10)
+  fuelType       FuelType  @map("fuel_type")
+  pricePerLiter  Decimal   @map("price_per_liter") @db.Decimal(10, 4)
+  source         String    @map("source") @db.VarChar(100)
+  sourceRegion   String?   @map("source_region") @db.VarChar(100)
+  sourceCountry  String?   @map("source_country") @db.VarChar(100)
+  notes          String?   @map("notes") @db.VarChar(1000)
+  effectiveFrom  DateTime  @map("effective_from") @db.Timestamptz(6)
+  effectiveTo    DateTime? @map("effective_to") @db.Timestamptz(6)
+  isCurrent      Boolean   @default(false) @map("is_current")
+  fetchedAt      DateTime? @map("fetched_at") @db.Timestamptz(6)
+  fetchError     String?   @map("fetch_error") @db.VarChar(1000)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, fuelType, isCurrent])
+  @@index([organizationId, effectiveFrom])
+  @@map("fuel_prices")
+}
+
+// ============================================================
+// EXPENDITURE EVIDENCE
+// ============================================================
+
+model ExpenditureEvidence {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  entityType     String   @map("entity_type") @db.VarChar(50)
+  entityId       String   @map("entity_id") @db.Uuid
+  storageKey     String   @map("storage_key") @db.VarChar(500)
+  fileName       String   @map("file_name") @db.VarChar(255)
+  mimeType       String   @map("mime_type") @db.VarChar(100)
+  sizeBytes      Int      @map("size_bytes")
+  uploadedById   String   @map("uploaded_by_id") @db.Uuid
+  uploadedAt     DateTime @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+
+  organization           Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  uploadedBy             User                    @relation("ExpenditureEvidenceUploadedBy", fields: [organizationId, uploadedById], references: [organizationId, id], onDelete: Restrict)
+  fuelPurchaseReports    FuelPurchaseReport[]    @relation("ExpenditureEvidenceFuelPurchaseReport")
+  maintenanceCostReports MaintenanceCostReport[] @relation("ExpenditureEvidenceMaintenanceCostReport")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, entityType, entityId])
+  @@index([organizationId, uploadedById])
+  @@map("expenditure_evidence")
+}
+
+// ============================================================
+// MOBILE AUTH
 // ============================================================
 
 model MobileAuthSession {
-  id             String @id @default(uuid()) @db.Uuid
-  organizationId String @map("organization_id") @db.Uuid
-  userId         String @map("user_id") @db.Uuid
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  organizationId   String    @map("organization_id") @db.Uuid
+  deviceId         String    @map("device_id") @db.VarChar(255)
+  deviceName       String?   @map("device_name") @db.VarChar(255)
+  deviceModel      String?   @map("device_model") @db.VarChar(255)
+  osVersion        String?   @map("os_version") @db.VarChar(100)
+  appVersion       String?   @map("app_version") @db.VarChar(50)
+  fcmToken         String?   @map("fcm_token") @db.VarChar(500)
+  lastIpAddress    String?   @map("last_ip_address") @db.VarChar(100)
+  lastActivityAt   DateTime? @map("last_activity_at") @db.Timestamptz(6)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason    String?   @map("revoked_reason") @db.VarChar(255)
+  geofenceEnabled  Boolean   @default(true) @map("geofence_enabled")
+  geofenceViolated Boolean   @default(false) @map("geofence_violated")
 
-  deviceName String? @map("device_name") @db.VarChar(150)
-  platform   String? @db.VarChar(32)
-  appVersion String? @map("app_version") @db.VarChar(50)
-
-  expiresAt       DateTime  @map("expires_at") @db.Timestamptz(6)
-  lastUsedAt      DateTime? @map("last_used_at") @db.Timestamptz(6)
-  lastRefreshedAt DateTime? @map("last_refreshed_at") @db.Timestamptz(6)
-
-  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
-  revokedReason String?   @map("revoked_reason") @db.VarChar(100)
-
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-
-  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  user          User                 @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
-  refreshTokens MobileRefreshToken[]
+  user            User                 @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Cascade)
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  refreshTokens   MobileRefreshToken[]
 
   @@unique([organizationId, id])
-  @@index([userId, revokedAt, expiresAt])
-  @@index([organizationId, userId, createdAt])
+  @@unique([deviceId, userId])
+  @@index([organizationId, userId])
   @@index([expiresAt])
+  @@index([deviceId])
   @@map("mobile_auth_sessions")
 }
 
 model MobileRefreshToken {
-  id             String @id @default(uuid()) @db.Uuid
-  organizationId String @map("organization_id") @db.Uuid
-  sessionId      String @map("session_id") @db.Uuid
+  id            String    @id @default(uuid()) @db.Uuid
+  sessionId     String    @map("session_id") @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  tokenHash     String    @unique @map("token_hash") @db.VarChar(255)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedReason String?   @map("revoked_reason") @db.VarChar(255)
+  replacedBy    String?   @map("replaced_by") @db.Uuid
 
-  tokenHash  String @unique @map("token_hash") @db.VarChar(128)
-  generation Int    @default(0)
+  session      MobileAuthSession @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
-  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
-  usedAt    DateTime? @map("used_at") @db.Timestamptz(6)
-  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
-
-  replacedByTokenId String? @unique @map("replaced_by_token_id") @db.Uuid
-
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-
-  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  session         MobileAuthSession   @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
-  replacedByToken MobileRefreshToken? @relation("MobileRefreshTokenRotation", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
-  replacesToken   MobileRefreshToken? @relation("MobileRefreshTokenRotation")
-
-  @@index([sessionId, revokedAt])
+  @@unique([organizationId, id])
   @@index([organizationId, sessionId])
   @@index([expiresAt])
+  @@index([tokenHash])
   @@map("mobile_refresh_tokens")
 }

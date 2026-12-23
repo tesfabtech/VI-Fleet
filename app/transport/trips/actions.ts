@@ -430,6 +430,10 @@ export async function scheduleOrReassignTrip(
               scheduledEnd,
               status: "SCHEDULED",
               notes: null,
+              distanceKm: request.estimatedDistanceKm,
+              distanceSource: request.distanceSource,
+              routeProvider: request.routeProvider,
+              distanceCalculatedAt: request.routeCalculatedAt,
             },
             select: { id: true, notes: true },
           });

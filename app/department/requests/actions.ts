@@ -41,6 +41,7 @@ import {
   type ScheduleValidationMode,
   validateRequestSchedule,
 } from "@/lib/request-schedule";
+import { findCountry } from "@/lib/locations/countries";
 
 export type RequestActionState = {
   ok?: boolean;
@@ -94,6 +95,19 @@ function validateRequestForm(formData: FormData, mode: ScheduleValidationMode) {
   const description = get("description");
   const origin = get("origin");
   const destination = get("destination");
+  const originCountryCode = get("originCountryCode").toUpperCase();
+  const destinationCountryCode = get("destinationCountryCode").toUpperCase();
+  const originCountry = findCountry(originCountryCode);
+  const destinationCountry = findCountry(destinationCountryCode);
+  const originPlaceId = get("originPlaceId") || null;
+  const destinationPlaceId = get("destinationPlaceId") || null;
+  const originLat = get("originLat") ? Number(get("originLat")) : null;
+  const originLng = get("originLng") ? Number(get("originLng")) : null;
+  const destLat = get("destLat") ? Number(get("destLat")) : null;
+  const destLng = get("destLng") ? Number(get("destLng")) : null;
+  const estimatedDistanceKm = get("estimatedDistanceKm") ? Number(get("estimatedDistanceKm")) : null;
+  const distanceSource = get("distanceSource");
+  const routeProvider = get("routeProvider");
   const passengerCount = Number(get("passengerCount"));
   const rawRequestedStart = get("requestedStart");
   const rawRequestedEnd = get("requestedEnd");
@@ -129,6 +143,16 @@ function validateRequestForm(formData: FormData, mode: ScheduleValidationMode) {
     fieldErrors.origin = "Origin / pickup point is required (max 255 chars).";
   if (destination.length < 2 || destination.length > 255)
     fieldErrors.destination = "Destination is required (max 255 chars).";
+  if (!originCountry) fieldErrors.originCountryCode = "Select a valid departure country.";
+  if (!destinationCountry) fieldErrors.destinationCountryCode = "Select a valid destination country.";
+  if (!originPlaceId || originLat === null || originLng === null)
+    fieldErrors.origin = "Select a departure location from the suggestions.";
+  if (!destinationPlaceId || destLat === null || destLng === null)
+    fieldErrors.destination = "Select a destination location from the suggestions.";
+  if (!estimatedDistanceKm || estimatedDistanceKm <= 0)
+    fieldErrors.estimatedDistanceKm = "Calculate an estimated road distance before submitting.";
+  if (distanceSource !== "MAP_CALCULATED" || routeProvider !== "OSRM")
+    fieldErrors.estimatedDistanceKm = "The estimated distance must be calculated by the route provider.";
   if (
     !Number.isInteger(passengerCount) ||
     passengerCount < 1 ||
@@ -172,6 +196,20 @@ function validateRequestForm(formData: FormData, mode: ScheduleValidationMode) {
       description,
       origin,
       destination,
+      originCountryName: originCountry?.name ?? null,
+      originCountryCode: originCountry?.code ?? null,
+      originPlaceId,
+      originLatitude: originLat,
+      originLongitude: originLng,
+      destinationCountryName: destinationCountry?.name ?? null,
+      destinationCountryCode: destinationCountry?.code ?? null,
+      destinationPlaceId,
+      destinationLatitude: destLat,
+      destinationLongitude: destLng,
+      estimatedDistanceKm,
+      distanceSource,
+      routeProvider,
+      routeCalculatedAt: estimatedDistanceKm ? new Date() : null,
       passengerCount,
       requestedStart,
       requestedEnd,
@@ -283,6 +321,20 @@ export async function createTransportationRequest(
           description: data.description,
           origin: data.origin,
           destination: data.destination,
+          originCountryName: data.originCountryName,
+          originCountryCode: data.originCountryCode,
+          originPlaceId: data.originPlaceId,
+          originLatitude: data.originLatitude,
+          originLongitude: data.originLongitude,
+          destinationCountryName: data.destinationCountryName,
+          destinationCountryCode: data.destinationCountryCode,
+          destinationPlaceId: data.destinationPlaceId,
+          destinationLatitude: data.destinationLatitude,
+          destinationLongitude: data.destinationLongitude,
+          estimatedDistanceKm: data.estimatedDistanceKm,
+          distanceSource: data.distanceSource,
+          routeProvider: data.routeProvider,
+          routeCalculatedAt: data.routeCalculatedAt,
           passengerCount: data.passengerCount,
           requestedStart: data.requestedStart,
           requestedEnd: data.requestedEnd,
@@ -299,6 +351,20 @@ export async function createTransportationRequest(
         description: data.description,
         origin: data.origin,
         destination: data.destination,
+        originCountryName: data.originCountryName,
+        originCountryCode: data.originCountryCode,
+        originPlaceId: data.originPlaceId,
+        originLatitude: data.originLatitude,
+        originLongitude: data.originLongitude,
+        destinationCountryName: data.destinationCountryName,
+        destinationCountryCode: data.destinationCountryCode,
+        destinationPlaceId: data.destinationPlaceId,
+        destinationLatitude: data.destinationLatitude,
+        destinationLongitude: data.destinationLongitude,
+        estimatedDistanceKm: data.estimatedDistanceKm,
+        distanceSource: data.distanceSource,
+        routeProvider: data.routeProvider,
+        routeCalculatedAt: data.routeCalculatedAt,
         passengerCount: data.passengerCount,
         requestedStart: data.requestedStart.toISOString(),
         requestedEnd: data.requestedEnd.toISOString(),
@@ -444,6 +510,20 @@ export async function updateTransportationRequest(
           description: data.description,
           origin: data.origin,
           destination: data.destination,
+          originCountryName: data.originCountryName,
+          originCountryCode: data.originCountryCode,
+          originPlaceId: data.originPlaceId,
+          originLatitude: data.originLatitude,
+          originLongitude: data.originLongitude,
+          destinationCountryName: data.destinationCountryName,
+          destinationCountryCode: data.destinationCountryCode,
+          destinationPlaceId: data.destinationPlaceId,
+          destinationLatitude: data.destinationLatitude,
+          destinationLongitude: data.destinationLongitude,
+          estimatedDistanceKm: data.estimatedDistanceKm,
+          distanceSource: data.distanceSource,
+          routeProvider: data.routeProvider,
+          routeCalculatedAt: data.routeCalculatedAt,
           passengerCount: data.passengerCount,
           requestedStart: data.requestedStart,
           requestedEnd: data.requestedEnd,
@@ -748,6 +828,20 @@ export async function resubmitTransportationRequest(
           description: data.description,
           origin: data.origin,
           destination: data.destination,
+          originCountryName: data.originCountryName,
+          originCountryCode: data.originCountryCode,
+          originPlaceId: data.originPlaceId,
+          originLatitude: data.originLatitude,
+          originLongitude: data.originLongitude,
+          destinationCountryName: data.destinationCountryName,
+          destinationCountryCode: data.destinationCountryCode,
+          destinationPlaceId: data.destinationPlaceId,
+          destinationLatitude: data.destinationLatitude,
+          destinationLongitude: data.destinationLongitude,
+          estimatedDistanceKm: data.estimatedDistanceKm,
+          distanceSource: data.distanceSource,
+          routeProvider: data.routeProvider,
+          routeCalculatedAt: data.routeCalculatedAt,
           passengerCount: data.passengerCount,
           requestedStart: data.requestedStart,
           requestedEnd: data.requestedEnd,

@@ -92,6 +92,25 @@ export async function getDriverDashboardData(authContext: AuthContext) {
   const inProgressTrips = serializedTrips.filter((t) => t.status === "IN_PROGRESS");
   const completedTrips = serializedTrips.filter((t) => t.status === "COMPLETED").reverse();
 
+  const [pendingFuelRequests, approvedFuelRequests] = await Promise.all([
+    prisma.fuelRequest.count({
+      where: {
+        organizationId: authContext.organizationId,
+        driverId: driver.id,
+        status: "PENDING",
+        deletedAt: null,
+      },
+    }),
+    prisma.fuelRequest.count({
+      where: {
+        organizationId: authContext.organizationId,
+        driverId: driver.id,
+        status: "APPROVED",
+        deletedAt: null,
+      },
+    }),
+  ]);
+
   return {
     driver,
     activeTrip,
@@ -101,6 +120,8 @@ export async function getDriverDashboardData(authContext: AuthContext) {
       inProgress: inProgressTrips.length,
       completed: completedTrips.length,
       total: serializedTrips.length,
+      pendingFuelRequests,
+      approvedFuelRequests,
     },
     scheduledTrips,
     completedTrips: completedTrips.slice(0, 20),

@@ -207,6 +207,11 @@ export default async function VehicleDetailsPage({
     ["Fuel type", vehicle.fuelType ?? "—"],
     ["Seating capacity", vehicle.seatingCapacity?.toString() ?? "—"],
     ["Current odometer", vehicle.currentOdometer ? `${vehicle.currentOdometer.toString()} km` : "Not recorded"],
+    ["Last service odometer", vehicle.lastServiceOdometer ? `${vehicle.lastServiceOdometer.toString()} km` : "Not recorded"],
+    ["Service mileage interval", vehicle.serviceMileage ? `${vehicle.serviceMileage.toString()} km` : "Not set"],
+    ["Next service odometer", vehicle.nextServiceOdometer ? `${vehicle.nextServiceOdometer.toString()} km` : "Not recorded"],
+    ["Remaining mileage", vehicle.remainingMileage ? `${vehicle.remainingMileage.toString()} km` : "Not recorded"],
+    ["Remaining mileage %", vehicle.remainingMileagePercentage ? `${vehicle.remainingMileagePercentage.toString()}%` : "Not recorded"],
     ["Created", formatDate(vehicle.createdAt)],
     ["Last updated", formatDate(vehicle.updatedAt)],
   ];

@@ -1,55 +1,53 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { decodeSpecialRequirements } from "@/lib/department-auth";
 import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
 import { getDriverDashboardData } from "@/lib/driver-trip/driver-trip-query-service";
-import { ActiveTripCard } from "@/components/driver/active-trip-card";
-import { TripCard } from "@/components/driver/trip-card";
-import { decodeSpecialRequirements } from "@/lib/department-auth";
 import {
   serializeActiveTripCardData,
   serializeTripListItem,
 } from "@/lib/driver-trip/serializer";
-import Link from "next/link";
+import { ActiveTripCard } from "@/components/driver/active-trip-card";
+import { TripCard } from "@/components/driver/trip-card";
 
-export default async function DriverHomePage() {
+export async function DriverDashboardContent() {
   let dashboardData;
   try {
-    const authContext = await resolveAuthContext();
-    dashboardData = await getDriverDashboardData(authContext);
+    dashboardData = await getDriverDashboardData(await resolveAuthContext());
   } catch {
     redirect("/login");
   }
 
   const { driver, activeTrip, nextScheduledTrip, counts, scheduledTrips } = dashboardData;
+  const { pendingFuelRequests = 0, approvedFuelRequests = 0 } = counts;
   const prominentTrip = activeTrip || nextScheduledTrip;
+  const otherScheduledTrips = prominentTrip
+    ? scheduledTrips.filter((trip) => trip.id !== prominentTrip.id)
+    : scheduledTrips;
 
   let contactName = "";
   let contactPhone = "";
   let isUrgent = false;
-
   if (prominentTrip) {
-    const req = prominentTrip.transportationRequest;
-    const meta = decodeSpecialRequirements(req.specialRequirements);
+    const request = prominentTrip.transportationRequest;
+    const meta = decodeSpecialRequirements(request.specialRequirements);
     contactName =
       meta.contactName ||
-      [req.requestedBy?.firstName, req.requestedBy?.lastName].filter(Boolean).join(" ").trim() ||
+      [request.requestedBy?.firstName, request.requestedBy?.lastName]
+        .filter(Boolean)
+        .join(" ")
+        .trim() ||
       "Passenger Contact";
-    contactPhone = meta.contactPhone || req.requestedBy?.phone || "";
+    contactPhone = meta.contactPhone || request.requestedBy?.phone || "";
     isUrgent = meta.priority === "URGENT";
   }
 
-  const otherScheduledTrips = prominentTrip
-    ? scheduledTrips.filter((t) => t.id !== prominentTrip.id)
-    : scheduledTrips;
-
-  // Explicitly serialize trip across Server/Client Component boundary
-  // Converts all Prisma Decimal objects (startOdometer, distanceKm, vehicle.currentOdometer) to JS numbers
   const serializedProminentTrip = prominentTrip
     ? serializeActiveTripCardData(prominentTrip)
     : null;
 
   return (
     <div className="space-y-5">
-      {/* Welcome Banner */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -68,8 +66,6 @@ export default async function DriverHomePage() {
               Manage your active driving duties, record odometers, and view your schedule.
             </p>
           </div>
-
-          {/* Quick Status Pill */}
           <div className="flex items-center gap-2 text-xs">
             <div className="rounded-xl bg-[#F4F6F8] px-3 py-2 text-center">
               <span className="text-[10px] text-slate-400 block font-medium uppercase">Active</span>
@@ -83,16 +79,22 @@ export default async function DriverHomePage() {
               <span className="text-[10px] text-slate-400 block font-medium uppercase">Done</span>
               <span className="text-base font-black text-emerald-700">{counts.completed}</span>
             </div>
+            <div className="rounded-xl bg-[#F4F6F8] px-3 py-2 text-center">
+              <span className="text-[10px] text-slate-400 block font-medium uppercase">Pending Fuel</span>
+              <span className="text-base font-black text-[#245B85]">{pendingFuelRequests}</span>
+            </div>
+            <div className="rounded-xl bg-[#F4F6F8] px-3 py-2 text-center">
+              <span className="text-[10px] text-slate-400 block font-medium uppercase">Approved Fuel</span>
+              <span className="text-base font-black text-emerald-700">{approvedFuelRequests}</span>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Prominent Active or Next Trip */}
       <section className="space-y-2">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
           {activeTrip ? "Current Active Trip" : "Next Scheduled Assignment"}
         </h2>
-
         {serializedProminentTrip ? (
           <ActiveTripCard
             trip={serializedProminentTrip}
@@ -102,31 +104,24 @@ export default async function DriverHomePage() {
           />
         ) : (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-            </div>
             <h3 className="text-sm font-bold text-slate-800">No Active or Upcoming Trips</h3>
             <p className="text-xs text-slate-500 max-w-sm mx-auto">
-              You currently have no scheduled driving duties. When your Transport Manager assigns you to a trip, it will appear here instantly.
+              You currently have no scheduled driving duties. When your Transport Manager assigns you to a trip, it will appear here.
             </p>
           </div>
         )}
       </section>
 
-      {/* Upcoming Trips List */}
       {otherScheduledTrips.length > 0 && (
         <section className="space-y-3 pt-2">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-bold uppercase tracking-wider text-slate-500">
               Other Upcoming Trips ({otherScheduledTrips.length})
             </h2>
-            <Link href="/driver/trips" className="text-xs font-bold text-[#245B85] hover:underline">
+            <Link href="/dashboard/trips" className="text-xs font-bold text-[#245B85] hover:underline">
               View All →
             </Link>
           </div>
-
           <div className="space-y-2.5">
             {otherScheduledTrips.slice(0, 3).map((trip) => (
               <TripCard key={trip.id} trip={serializeTripListItem(trip)} />
@@ -136,4 +131,8 @@ export default async function DriverHomePage() {
       )}
     </div>
   );
+}
+
+export default async function LegacyDriverPage() {
+  redirect("/dashboard");
 }
