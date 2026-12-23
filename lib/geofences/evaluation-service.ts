@@ -10,6 +10,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 import { GPS_CONFIG } from "@/lib/gps/validation";
+import { buildTrackLiveUrl } from "@/lib/gps/deep-link";
 import { prisma } from "@/lib/prisma";
 import {
   createIdempotentAlert,
@@ -507,7 +508,10 @@ export async function evaluateGeofencesForAcceptedFixes(
                 violationAlertSeverity: geofence.violation_alert_severity,
               });
 
-              const actionUrl = `/transport/tracking?tab=events&geofenceId=${geofence.id}&vehicleId=${vehicleId}`;
+              const actionUrl = buildTrackLiveUrl({
+                vehicleId,
+                focusGeofenceId: geofence.id,
+              });
 
               if (recipientUserIds.length > 0) {
                 for (const recipientUserId of recipientUserIds) {

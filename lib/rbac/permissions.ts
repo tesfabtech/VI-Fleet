@@ -63,8 +63,41 @@ export const PERMISSIONS = {
   MAINTENANCE_UPDATE: "maintenance:update" as OrganizationPermissionCode,
   MAINTENANCE_DELETE: "maintenance:delete" as OrganizationPermissionCode,
 
-  // Fuel & Expenses
+  // Fuel & Expenses / Energy Management
   FUEL_MANAGE: "fuel:manage" as OrganizationPermissionCode,
+  ENERGY_VIEW: "energy:view" as OrganizationPermissionCode,
+  ENERGY_RECORD: "energy:record" as OrganizationPermissionCode,
+  ENERGY_REQUEST: "energy:request" as OrganizationPermissionCode,
+  ENERGY_APPROVE: "energy:approve" as OrganizationPermissionCode,
+
+  // Fuel Requests
+  FUEL_REQUEST_CREATE: "fuel:request:create" as OrganizationPermissionCode,
+  FUEL_REQUEST_VIEW: "fuel:request:view" as OrganizationPermissionCode,
+  FUEL_REQUEST_APPROVE: "fuel:request:approve" as OrganizationPermissionCode,
+  FUEL_REQUEST_REJECT: "fuel:request:reject" as OrganizationPermissionCode,
+
+  // Fuel Purchase Reports
+  FUEL_PURCHASE_REPORT_CREATE: "fuel:purchase-report:create" as OrganizationPermissionCode,
+  FUEL_PURCHASE_REPORT_VIEW: "fuel:purchase-report:view" as OrganizationPermissionCode,
+  FUEL_PURCHASE_REPORT_VERIFY: "fuel:purchase-report:verify" as OrganizationPermissionCode,
+
+  // Fuel Prices
+  FUEL_PRICE_VIEW: "fuel:price:view" as OrganizationPermissionCode,
+  FUEL_PRICE_MANAGE: "fuel:price:manage" as OrganizationPermissionCode,
+
+  // Maintenance Requests
+  MAINTENANCE_REQUEST_CREATE: "maintenance:request:create" as OrganizationPermissionCode,
+  MAINTENANCE_REQUEST_VIEW: "maintenance:request:view" as OrganizationPermissionCode,
+  MAINTENANCE_REQUEST_APPROVE: "maintenance:request:approve" as OrganizationPermissionCode,
+  MAINTENANCE_REQUEST_REJECT: "maintenance:request:reject" as OrganizationPermissionCode,
+
+  // Maintenance Cost Reports
+  MAINTENANCE_COST_REPORT_CREATE: "maintenance:cost-report:create" as OrganizationPermissionCode,
+  MAINTENANCE_COST_REPORT_VIEW: "maintenance:cost-report:view" as OrganizationPermissionCode,
+  MAINTENANCE_COST_REPORT_VERIFY: "maintenance:cost-report:verify" as OrganizationPermissionCode,
+
+  // Expenditure Evidence
+  EXPENDITURE_EVIDENCE_VIEW: "expenditure:evidence:view" as OrganizationPermissionCode,
 
   // GPS & Live Tracking
   GPS_VIEW: "gps:view" as OrganizationPermissionCode,

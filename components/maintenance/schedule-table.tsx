@@ -8,11 +8,11 @@ type ScheduleRow = {
   title: string;
   maintenanceType: MaintenanceType;
   intervalDays: number | null;
-  intervalKm: Prisma.Decimal | null;
+  intervalKm: string | null;
   lastServiceDate: Date | null;
-  lastServiceOdometer: Prisma.Decimal | null;
+  lastServiceOdometer: string | null;
   nextServiceDate: Date | null;
-  nextServiceOdometer: Prisma.Decimal | null;
+  nextServiceOdometer: string | null;
   status: MaintenanceStatus;
   deletedAt: Date | null;
   vehicle: {
@@ -20,7 +20,7 @@ type ScheduleRow = {
     registrationNumber: string;
     make: string | null;
     model: string | null;
-    currentOdometer: Prisma.Decimal | null;
+    currentOdometer: string | null;
   };
 };
 
@@ -85,10 +85,10 @@ export default function MaintenanceScheduleTable({
               <MaintenanceStatusBadge status={displayStatus(schedule)} />
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
-              <div><dt className="text-slate-500">Interval</dt><dd className="mt-0.5 text-slate-800">{schedule.intervalDays ? `${schedule.intervalDays} days` : "—"}{schedule.intervalKm ? ` · ${schedule.intervalKm.toString()} km` : ""}</dd></div>
+              <div><dt className="text-slate-500">Interval</dt><dd className="mt-0.5 text-slate-800">{schedule.intervalDays ? `${schedule.intervalDays} days` : "—"}{schedule.intervalKm ? ` · ${schedule.intervalKm} km` : ""}</dd></div>
               <div><dt className="text-slate-500">Last service</dt><dd className="mt-0.5 text-slate-800">{formatDate(schedule.lastServiceDate)}</dd></div>
               <div><dt className="text-slate-500">Next service</dt><dd className="mt-0.5 text-slate-800">{formatDate(schedule.nextServiceDate)}</dd></div>
-              <div><dt className="text-slate-500">Next odometer</dt><dd className="mt-0.5 text-slate-800">{schedule.nextServiceOdometer?.toString() ?? "—"}</dd></div>
+              <div><dt className="text-slate-500">Next odometer</dt><dd className="mt-0.5 text-slate-800">{schedule.nextServiceOdometer ?? "—"}</dd></div>
             </dl>
           </article>
         ))}
@@ -113,11 +113,11 @@ export default function MaintenanceScheduleTable({
               <tr key={schedule.id} className="hover:bg-slate-50">
                 <td className="px-4 py-3 font-medium text-slate-900">{schedule.title}</td>
                 <td className="px-4 py-3 text-slate-600">{schedule.vehicle.registrationNumber}</td>
-                <td className="px-4 py-3 text-slate-600">{schedule.intervalDays ? `${schedule.intervalDays} days` : "—"}{schedule.intervalKm ? ` / ${schedule.intervalKm.toString()} km` : ""}</td>
+                <td className="px-4 py-3 text-slate-600">{schedule.intervalDays ? `${schedule.intervalDays} days` : "—"}{schedule.intervalKm ? ` / ${schedule.intervalKm} km` : ""}</td>
                 <td className="px-4 py-3 text-slate-600">{formatDate(schedule.lastServiceDate)}</td>
-                <td className="px-4 py-3 text-slate-600">{schedule.lastServiceOdometer?.toString() ?? "—"}</td>
+                <td className="px-4 py-3 text-slate-600">{schedule.lastServiceOdometer ?? "—"}</td>
                 <td className="px-4 py-3 text-slate-600">{formatDate(schedule.nextServiceDate)}</td>
-                <td className="px-4 py-3 text-slate-600">{schedule.nextServiceOdometer?.toString() ?? "—"}</td>
+                <td className="px-4 py-3 text-slate-600">{schedule.nextServiceOdometer ?? "—"}</td>
                 <td className="px-4 py-3"><MaintenanceStatusBadge status={displayStatus(schedule)} /></td>
                 <td className="px-4 py-3 text-right"><Link href={`/transport/maintenance/schedules/${schedule.id}`} className="font-semibold text-blue-700 hover:underline">View</Link></td>
               </tr>

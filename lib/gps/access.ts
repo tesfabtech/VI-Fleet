@@ -49,10 +49,10 @@ export type SysAdminSupportGpsAccess =
       };
     };
 
-export async function resolveOperationalGpsContext(
+export function authorizeOperationalGpsAccess(
+  authContext: AuthorizationContext | null | undefined,
   requiredPermission: OperationalGpsPermission = PERMISSIONS.GPS_VIEW,
-): Promise<OperationalGpsAccessContext | null> {
-  const authContext = await getAuthorizationContext();
+): OperationalGpsAccessContext | null {
   if (!authContext || authContext.isSystemAdministrator || !authContext.organizationId) {
     return null;
   }
@@ -73,6 +73,13 @@ export async function resolveOperationalGpsContext(
   };
 }
 
+export async function resolveOperationalGpsContext(
+  requiredPermission: OperationalGpsPermission = PERMISSIONS.GPS_VIEW,
+): Promise<OperationalGpsAccessContext | null> {
+  const authContext = await getAuthorizationContext();
+  return authorizeOperationalGpsAccess(authContext, requiredPermission);
+}
+
 export async function requireOperationalGpsPageContext(
   requiredPermission: OperationalGpsPermission = PERMISSIONS.GPS_VIEW,
 ): Promise<OperationalGpsAccessContext> {
@@ -86,8 +93,9 @@ export async function requireOperationalGpsPageContext(
   return ctx;
 }
 
-export async function resolveGpsReportsContext(): Promise<GpsReportsAccessContext | null> {
-  const authContext = await getAuthorizationContext();
+export function authorizeGpsReportsAccess(
+  authContext: AuthorizationContext | null | undefined,
+): GpsReportsAccessContext | null {
   if (!authContext || authContext.isSystemAdministrator || !authContext.organizationId) {
     return null;
   }
@@ -103,6 +111,11 @@ export async function resolveGpsReportsContext(): Promise<GpsReportsAccessContex
     organizationName: authContext.organizationName ?? "Organization",
     authContext,
   };
+}
+
+export async function resolveGpsReportsContext(): Promise<GpsReportsAccessContext | null> {
+  const authContext = await getAuthorizationContext();
+  return authorizeGpsReportsAccess(authContext);
 }
 
 export async function requireGpsReportsPageContext(): Promise<GpsReportsAccessContext> {

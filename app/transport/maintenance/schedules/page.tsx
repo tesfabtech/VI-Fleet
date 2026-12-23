@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import type { MaintenanceStatus, MaintenanceType } from "@prisma/client";
 import MaintenanceContextPanel from "@/components/maintenance/maintenance-context-panel";
 import MaintenanceFilters from "@/components/maintenance/maintenance-filters";
@@ -8,7 +8,7 @@ import { getMaintenancePageState } from "@/lib/maintenance/access";
 import {
   getMaintenanceSchedulesPage,
 } from "@/lib/maintenance/queries";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const typeValues = ["PREVENTIVE", "CORRECTIVE", "INSPECTION", "OTHER"] as const;
@@ -66,15 +66,25 @@ export default async function MaintenanceSchedulesPage({
     page,
     filters,
   );
-  const authContext = isSystemAdministrator ? null : await getAuthorizationContext();
-  const canCreate =
-    isSystemAdministrator ||
-    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_CREATE));
+  const view = value(params.view);
+  if (view === "upcoming" || view === "overdue") {
+    result.schedules = result.schedules.filter((schedule) => {
+      const alert = getMaintenanceScheduleAlert({
+        status: schedule.status,
+        deletedAt: schedule.deletedAt,
+        nextServiceDate: schedule.nextServiceDate,
+        nextServiceOdometer: schedule.nextServiceOdometer,
+        currentOdometer: schedule.vehicle.currentOdometer,
+      });
+      return alert?.toLowerCase() === view;
+    });
+  }
   const values = {
     search: filters.search ?? "",
     type: filters.type ?? "",
     vehicleId: filters.vehicleId ?? "",
     status: filters.status ?? "",
+    view,
   };
   const success = value(params.success);
 
@@ -103,14 +113,12 @@ export default async function MaintenanceSchedulesPage({
           >
             Dashboard
           </Link>
-          {canCreate && (
-            <Link
-              href="/transport/maintenance/schedules/new"
-              className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-            >
-              Add schedule
-            </Link>
-          )}
+          <Link
+            href="/transport/maintenance/schedules/new"
+            className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Add schedule
+          </Link>
         </div>
       </header>
       {success === "created" && (
@@ -128,7 +136,7 @@ export default async function MaintenanceSchedulesPage({
         vehicles={result.vehicles}
         values={values}
       />
-      <MaintenanceScheduleTable schedules={result.schedules} canCreate={canCreate} />
+      <MaintenanceScheduleTable schedules={result.schedules} />
       <MaintenancePagination
         action="/transport/maintenance/schedules"
         page={result.page}

@@ -7,8 +7,8 @@ type RecordRow = {
   title: string;
   maintenanceType: MaintenanceType;
   maintenanceDate: Date;
-  odometer: Prisma.Decimal | null;
-  cost: Prisma.Decimal | null;
+  odometer: string | null;
+  cost: string | null;
   serviceProvider: string | null;
   status: MaintenanceStatus;
   vehicle: {

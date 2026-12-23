@@ -353,6 +353,131 @@ function getDefaultNavIcon(label: string): ReactNode {
         </svg>
       );
 
+    // ── Fuel Management ────────────────────────────────────────────────────
+    // Lucide: fuel
+    case "fuel requests":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M3 22h12" />
+          <path d="M4 9h10" />
+          <path d="M4 5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v17H4V5z" />
+          <path d="M14 8h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1V9a2 2 0 0 0-2-2h-1" />
+          <path d="M9 13v3" />
+        </svg>
+      );
+
+    // Lucide: receipt-text
+    case "fuel purchase reports":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z" />
+          <path d="M14 8H8" />
+          <path d="M16 12H8" />
+          <path d="M13 16H8" />
+        </svg>
+      );
+
+    // Lucide: tags
+    case "fuel prices":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l3.58-3.58c.94-.94.94-2.48 0-3.42L9 5z" />
+          <path d="M6 9.01V9" />
+          <path d="M15 5l1.5 1.5" />
+          <path d="M22 15l-4.58-4.58c-.94-.94-2.48-.94-3.42 0l-3.58 3.58c-.94.94-.94 2.48 0 3.42L14 21" />
+          <path d="M12.5 8.5l5 5" />
+        </svg>
+      );
+
+    // ── Maintenance ─────────────────────────────────────────────────────────
+    // Lucide: gauge
+    case "maintenance dashboard":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20z" />
+          <path d="M12 12l3.5-5" />
+          <path d="M6.4 10a6 6 0 0 1 11.2 0" />
+        </svg>
+      );
+
+    // Lucide: clipboard-list
+    case "maintenance requests":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <rect x="8" y="2" width="8" height="4" rx="1" />
+          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+          <path d="M12 11h4" />
+          <path d="M12 16h4" />
+          <path d="M8 11h.01" />
+          <path d="M8 16h.01" />
+        </svg>
+      );
+
+    // Lucide: chart-column
+    case "maintenance cost reports":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M3 3v18h18" />
+          <path d="M18 17V9" />
+          <path d="M13 17V5" />
+          <path d="M8 17v-3" />
+        </svg>
+      );
+
     case "fuel records":
       return (
         <svg
@@ -383,6 +508,41 @@ function getDefaultNavIcon(label: string): ReactNode {
         >
           <path d="M12 21s-6-5.33-6-10a6 6 0 1112 0c0 4.67-6 10-6 10z" />
           <circle cx="12" cy="11" r="2.2" />
+        </svg>
+      );
+
+    case "geofencing":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <polygon points="12 3 20 8 18 19 6 19 4 8" />
+          <circle cx="12" cy="12" r="2" />
+        </svg>
+      );
+
+    case "trip history":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M12 7v5l3 2" />
         </svg>
       );
 

@@ -16,6 +16,7 @@ import {
   NotFoundError,
   ValidationError,
 } from "@/lib/driver-trip/types";
+import type { AlertFocusDTO } from "@/lib/gps/deep-link";
 import { GPS_CONFIG } from "@/lib/gps/validation";
 import { prisma } from "@/lib/prisma";
 import {
@@ -1183,5 +1184,67 @@ export async function listOrganizationGeofenceEvents(
     page,
     pageSize,
     totalPages,
+  };
+}
+
+/**
+ * Resolves an Alert deep-link strictly scoped to the authenticated organization and recipient/org-wide alert.
+ * Gracefully returns null for malformed UUIDs, missing, deleted, or cross-org alert IDs.
+ */
+export async function getOrganizationAlertFocusContext(
+  organizationId: string,
+  userId: string,
+  alertId: string,
+): Promise<AlertFocusDTO | null> {
+  if (!isValidUuid(alertId)) {
+    return null;
+  }
+
+  const alert = await prisma.alert.findFirst({
+    where: {
+      id: alertId,
+      organizationId,
+      deletedAt: null,
+      OR: [{ recipientUserId: userId }, { recipientUserId: null }],
+    },
+    select: {
+      id: true,
+      alertType: true,
+      severity: true,
+      title: true,
+      message: true,
+      vehicleId: true,
+      geofenceId: true,
+      occurredAt: true,
+      geofence: {
+        select: {
+          name: true,
+          purpose: true,
+          restrictionRule: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
+
+  if (!alert) {
+    return null;
+  }
+
+  const validGeofence =
+    alert.geofence && alert.geofence.deletedAt === null ? alert.geofence : null;
+
+  return {
+    id: alert.id,
+    alertType: alert.alertType,
+    severity: alert.severity,
+    title: alert.title,
+    message: alert.message,
+    vehicleId: alert.vehicleId,
+    geofenceId: validGeofence ? alert.geofenceId : null,
+    geofenceName: validGeofence?.name ?? null,
+    purpose: validGeofence?.purpose ?? null,
+    restrictionRule: validGeofence?.restrictionRule ?? null,
+    occurredAt: alert.occurredAt.toISOString(),
   };
 }

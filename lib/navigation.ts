@@ -109,6 +109,9 @@ export function buildOrganizationNavigation(
       : []),
     { label: "Fleet" },
     ...(canViewReports
+      ? [{ label: "Trip History", href: "/transport/trip-history" }]
+      : []),
+    ...(canViewReports
       ? [{ label: "Reports", href: "/organization/reports" }]
       : [{ label: "Reports" }]),
     ...(canManageSettings
@@ -137,12 +140,31 @@ export function buildTransportNavigation(
     authContext.hasPermission(PERMISSIONS.MAINTENANCE_VIEW);
   const canViewFuel =
     authContext.isSystemAdministrator ||
-    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE);
+    authContext.hasPermission(PERMISSIONS.FUEL_MANAGE) ||
+    authContext.hasPermission(PERMISSIONS.FUEL_REQUEST_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VIEW) ||
+    authContext.hasPermission(PERMISSIONS.FUEL_PRICE_VIEW);
   const canViewLiveTracking = hasOperationalGpsAuthority(
     authContext,
     PERMISSIONS.GPS_VIEW,
   );
   const canViewReports = hasGpsReportsAuthority(authContext);
+
+  const canViewMaintenanceRequests =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_VIEW);
+  const canViewMaintenanceCostReports =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VIEW);
+  const canViewFuelRequests =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.FUEL_REQUEST_VIEW);
+  const canViewFuelPurchaseReports =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VIEW);
+  const canViewFuelPrices =
+    authContext.isSystemAdministrator ||
+    authContext.hasPermission(PERMISSIONS.FUEL_PRICE_VIEW);
 
   return [
     { label: "Overview", href: "/transport" },
@@ -150,7 +172,10 @@ export function buildTransportNavigation(
       ? [{ label: "Approvals Inbox", href: "/approvals" }]
       : []),
     ...(canViewLiveTracking
-      ? [{ label: "Live Tracking", href: "/transport/tracking" }]
+      ? [
+          { label: "Live Tracking", href: "/transport/tracking" },
+          { label: "Geofencing", href: "/transport/geofencing" },
+        ]
       : []),
     ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
     ...(canViewVehicles
@@ -159,12 +184,57 @@ export function buildTransportNavigation(
     ...(canViewDrivers
       ? [{ label: "Drivers", href: "/transport/drivers" }]
       : []),
-    ...(canViewMaintenance
-      ? [{ label: "Maintenance", href: "/transport/maintenance" }]
+    ...(canViewFuel
+      ? [
+          {
+            label: "Fuel Requests",
+            href: "/transport/fuel/requests",
+            group: "Fuel Management",
+          },
+          {
+            label: "Fuel Purchase Reports",
+            href: "/transport/fuel/purchase-reports",
+            group: "Fuel Management",
+          },
+          {
+            label: "Fuel Prices",
+            href: "/transport/fuel/prices",
+            group: "Fuel Management",
+          },
+        ]
       : []),
-    ...(canViewFuel ? [{ label: "Fuel Records" }] : []),
+    ...(canViewMaintenance || canViewMaintenanceRequests || canViewMaintenanceCostReports
+      ? [
+          {
+            label: "Maintenance Dashboard",
+            href: "/transport/maintenance",
+            group: "MAINTENANCE",
+          },
+          ...(canViewMaintenanceRequests
+            ? [
+                {
+                  label: "Maintenance Requests",
+                  href: "/transport/maintenance/requests",
+                  group: "MAINTENANCE",
+                },
+              ]
+            : []),
+          ...(canViewMaintenanceCostReports
+            ? [
+                {
+                  label: "Maintenance Cost Reports",
+                  href: "/transport/maintenance/cost-reports",
+                  group: "MAINTENANCE",
+                },
+              ]
+            : []),
+        ]
+      : []),
     ...(canViewReports
-      ? [{ label: "Reports", href: "/organization/reports" }]
+      ? [
+          { label: "Trip History", href: "/transport/trip-history" },
+          { label: "Reports", href: "/organization/reports" },
+        ]
       : [{ label: "Reports" }]),
   ];
 }

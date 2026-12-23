@@ -46,8 +46,35 @@ export type OrganizationPermissionCode =
   | "maintenance:create"
   | "maintenance:update"
   | "maintenance:delete"
-  // Fuel & Expenses
+  // Fuel & Expenses / Energy Management
   | "fuel:manage"
+  | "energy:view"
+  | "energy:record"
+  | "energy:request"
+  | "energy:approve"
+  // Fuel Requests
+  | "fuel:request:create"
+  | "fuel:request:view"
+  | "fuel:request:approve"
+  | "fuel:request:reject"
+  // Fuel Purchase Reports
+  | "fuel:purchase-report:create"
+  | "fuel:purchase-report:view"
+  | "fuel:purchase-report:verify"
+  // Fuel Prices
+  | "fuel:price:view"
+  | "fuel:price:manage"
+  // Maintenance Requests
+  | "maintenance:request:create"
+  | "maintenance:request:view"
+  | "maintenance:request:approve"
+  | "maintenance:request:reject"
+  // Maintenance Cost Reports
+  | "maintenance:cost-report:create"
+  | "maintenance:cost-report:view"
+  | "maintenance:cost-report:verify"
+  // Expenditure Evidence
+  | "expenditure:evidence:view"
   // GPS & Live Tracking
   | "gps:view"
   | "gps:manage"

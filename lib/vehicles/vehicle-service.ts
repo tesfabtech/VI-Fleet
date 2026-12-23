@@ -1,6 +1,7 @@
 import "server-only";
 
-import type { GPSSourceType, Prisma } from "@prisma/client";
+import type { GPSSourceType } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
 import {
@@ -23,9 +24,104 @@ import {
 import { validateVehicleTripState } from "@/lib/vehicles/business-logic";
 import type { VehicleGpsFormInput } from "@/lib/vehicles/gps-assignment";
 import type { VehicleFieldErrors, VehicleInput } from "@/lib/vehicles/validation";
+import { SERVICE_INTERVAL_KM } from "@/lib/maintenance/business-logic";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function parseDecimal(value: string | null): Prisma.Decimal | null {
+  if (!value) return null;
+  return new Prisma.Decimal(value);
+}
+
+/**
+ * Calculates mileage tracking fields for initial vehicle registration.
+ * Sets up the first service cycle with current odometer as baseline.
+ */
+function calculateMileageTracking(
+  currentOdometer: string | null,
+  serviceMileage: string | null,
+  existingLastServiceOdometer?: string | null,
+): {
+  lastServiceOdometer: Prisma.Decimal | null;
+  nextServiceOdometer: Prisma.Decimal | null;
+  remainingMileage: Prisma.Decimal | null;
+  remainingMileagePercentage: Prisma.Decimal | null;
+} {
+  const current = currentOdometer ? new Prisma.Decimal(currentOdometer) : null;
+  const service = serviceMileage ? new Prisma.Decimal(serviceMileage) : null;
+
+  if (!current || !service) {
+    return {
+      lastServiceOdometer: null,
+      nextServiceOdometer: null,
+      remainingMileage: null,
+      remainingMileagePercentage: null,
+    };
+  }
+
+  // Use existing last service odometer if provided (update case), otherwise
+  // use current odometer as the initial service baseline (create case).
+  const lastServiceOdometer = existingLastServiceOdometer
+    ? new Prisma.Decimal(existingLastServiceOdometer)
+    : current;
+
+  // Next service = last service + service mileage interval
+  const nextServiceOdometer = lastServiceOdometer.add(service);
+
+  // Remaining = next service - current odometer
+  const remainingMileage = nextServiceOdometer.sub(current);
+
+  // Remaining percentage = (remaining / service mileage) * 100
+  const remainingMileagePercentage = remainingMileage
+    .div(service)
+    .mul(new Prisma.Decimal(100));
+
+  return {
+    lastServiceOdometer,
+    nextServiceOdometer,
+    remainingMileage,
+    remainingMileagePercentage,
+  };
+}
+
+/**
+ * AUTHORITATIVE: Recalculates ONLY remaining mileage fields when current odometer changes.
+ * Preserves the existing service cycle (lastServiceOdometer, nextServiceOdometer, serviceMileage).
+ *
+ * This is used for ordinary odometer updates (manual edits, trip completions).
+ * DO NOT use this when resetting the service cycle after preventive maintenance verification.
+ *
+ * @param currentOdometer - New current odometer reading
+ * @param existingNextServiceOdometer - Existing next service odometer (from current cycle)
+ * @param existingServiceMileage - Existing service mileage interval
+ * @returns Only remainingMileage and remainingMileagePercentage (other fields unchanged)
+ */
+export function recalculateRemainingMileage(
+  currentOdometer: Prisma.Decimal | number | string,
+  existingNextServiceOdometer: Prisma.Decimal | number | string,
+  existingServiceMileage: Prisma.Decimal | number | string,
+): {
+  remainingMileage: Prisma.Decimal;
+  remainingMileagePercentage: Prisma.Decimal;
+} {
+  const current = new Prisma.Decimal(currentOdometer.toString());
+  const nextService = new Prisma.Decimal(existingNextServiceOdometer.toString());
+  const service = new Prisma.Decimal(existingServiceMileage.toString());
+
+  // Remaining = next service - current odometer
+  const remainingMileage = nextService.sub(current);
+
+  // Remaining percentage = (remaining / service mileage) * 100
+  const remainingMileagePercentage = remainingMileage
+    .div(service)
+    .mul(new Prisma.Decimal(100));
+
+  return {
+    remainingMileage,
+    remainingMileagePercentage,
+  };
+}
 
 export type CreatedGpsDeviceTokenInfo = {
   id: string;
@@ -290,10 +386,16 @@ export async function createVehicleWithGps(
         };
       }
 
+      const mileageTracking = calculateMileageTracking(
+        vehicleInput.currentOdometer,
+        vehicleInput.serviceMileage ?? SERVICE_INTERVAL_KM.toString(),
+      );
+
       const vehicle = await tx.vehicle.create({
         data: {
           ...vehicleInput,
           organizationId: actor.organizationId,
+          ...mileageTracking,
         },
         select: { id: true },
       });
@@ -360,11 +462,19 @@ export async function updateVehicleWithGps(
     txResult = await prisma.$transaction(async (tx) => {
       await lockVehicleRows(tx, actor.organizationId, [vehicleId]);
 
-      const vehicle = await tx.vehicle.findFirst({
+      const existing = await tx.vehicle.findFirst({
         where: { id: vehicleId, organizationId: actor.organizationId, deletedAt: null },
-        select: { id: true },
+        select: {
+          id: true,
+          currentOdometer: true,
+          lastServiceOdometer: true,
+          serviceMileage: true,
+          nextServiceOdometer: true,
+          remainingMileage: true,
+          remainingMileagePercentage: true,
+        },
       });
-      if (!vehicle) {
+      if (!existing) {
         return { kind: "error", message: "Vehicle not found." };
       }
 
@@ -408,13 +518,82 @@ export async function updateVehicleWithGps(
         }
       }
 
+      // Odometer rollback validation: new reading must not be lower than existing
+      if (vehicleInput.currentOdometer !== null && existing.currentOdometer !== null) {
+        const newOdometer = new Prisma.Decimal(vehicleInput.currentOdometer);
+        const currentOdometer = existing.currentOdometer;
+        if (newOdometer.lessThan(currentOdometer)) {
+          tripErrors.currentOdometer = `Odometer cannot be rolled back below the current reading of ${currentOdometer.toString()} km.`;
+        }
+      }
+
       if (Object.keys(tripErrors).length > 0) {
         return { kind: "field-errors", errors: tripErrors };
       }
 
+      // Recalculate mileage tracking when odometer or service mileage changes
+      const effectiveServiceMileage =
+        vehicleInput.serviceMileage ??
+        existing.serviceMileage?.toString() ??
+        SERVICE_INTERVAL_KM.toString();
+
+      let mileageUpdate: Partial<{
+        serviceMileage: string;
+        lastServiceOdometer: Prisma.Decimal;
+        nextServiceOdometer: Prisma.Decimal;
+        remainingMileage: Prisma.Decimal;
+        remainingMileagePercentage: Prisma.Decimal;
+      }> = {};
+
+      // Determine if we need full recalculation (serviceMileage changed) or just remaining mileage
+      const serviceMileageChanged =
+        vehicleInput.serviceMileage !== null &&
+        vehicleInput.serviceMileage !== existing.serviceMileage?.toString();
+
+      if (serviceMileageChanged) {
+        // Full recalculation: service mileage changed, need to recalculate entire service cycle
+        const fullTracking = calculateMileageTracking(
+          vehicleInput.currentOdometer ?? existing.currentOdometer?.toString() ?? null,
+          effectiveServiceMileage,
+          existing.lastServiceOdometer?.toString() ?? null,
+        );
+        mileageUpdate = {
+          serviceMileage: effectiveServiceMileage,
+          lastServiceOdometer: fullTracking.lastServiceOdometer ?? undefined,
+          nextServiceOdometer: fullTracking.nextServiceOdometer ?? undefined,
+          remainingMileage: fullTracking.remainingMileage ?? undefined,
+          remainingMileagePercentage: fullTracking.remainingMileagePercentage ?? undefined,
+        };
+      } else if (
+        vehicleInput.currentOdometer !== null &&
+        existing.nextServiceOdometer !== null &&
+        existing.serviceMileage !== null
+      ) {
+        // Partial recalculation: only current odometer changed, preserve service cycle
+        const newOdometer = new Prisma.Decimal(vehicleInput.currentOdometer);
+        const recalculated = recalculateRemainingMileage(
+          newOdometer,
+          existing.nextServiceOdometer,
+          existing.serviceMileage,
+        );
+        mileageUpdate = {
+          serviceMileage: effectiveServiceMileage,
+          remainingMileage: recalculated.remainingMileage,
+          remainingMileagePercentage: recalculated.remainingMileagePercentage,
+        };
+      } else {
+        // No odometer or service mileage provided, just preserve existing serviceMileage
+        mileageUpdate = {
+          serviceMileage: effectiveServiceMileage,
+        };
+      }
+
       const updated = await tx.vehicle.updateMany({
         where: { id: vehicleId, organizationId: actor.organizationId, deletedAt: null },
-        data: vehicleInput,
+        data: {
+          ...vehicleInput,
+          ...mileageUpdate,
+        },
       });
       if (!updated.count) {
         return { kind: "error", message: "Vehicle not found." };

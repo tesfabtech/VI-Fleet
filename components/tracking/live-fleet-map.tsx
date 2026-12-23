@@ -28,6 +28,7 @@ import {
 } from "@/lib/geofences/geometry";
 import {
   buildDraftPolygonGeoJson,
+  buildFocusGeofenceGeoJson,
   buildGeofencesGeoJson,
 } from "@/lib/geofences/map-helpers";
 import type { GeofenceDTO, GeofencePurposeValue } from "@/lib/geofences/types";
@@ -52,11 +53,20 @@ interface LiveFleetMapProps {
   selectedGeofenceId?: string | null;
   onSelectGeofence?: (geofenceId: string) => void;
   focusGeofenceSequence?: number;
+  focusGeofence?: GeofenceDTO | null;
+  deepLinkVehicleId?: string | null;
+  followVehicle?: boolean;
+  onFollowVehicleChange?: (follow: boolean) => void;
+  enableZonesToggle?: boolean;
+  zonesLoading?: boolean;
+  onToggleZones?: () => void;
   drawingState?: GeofenceDrawingState | null;
+  showVehicleLegend?: boolean;
 }
 
 const SOURCE_ID = "vi-fleet-vehicles";
 const GEOFENCE_SOURCE_ID = "vi-fleet-geofences";
+const GEOFENCE_FOCUS_SOURCE_ID = "vi-fleet-geofence-focus";
 const GEOFENCE_DRAFT_SOURCE_ID = "vi-fleet-geofence-draft";
 const ARROW_ICON_ID = "vi-fleet-arrow";
 
@@ -116,7 +126,15 @@ export default function LiveFleetMap({
   selectedGeofenceId = null,
   onSelectGeofence,
   focusGeofenceSequence = 0,
+  focusGeofence = null,
+  deepLinkVehicleId = null,
+  followVehicle = false,
+  onFollowVehicleChange,
+  enableZonesToggle = false,
+  zonesLoading = false,
+  onToggleZones,
   drawingState = null,
+  showVehicleLegend = true,
 }: LiveFleetMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
@@ -125,6 +143,10 @@ export default function LiveFleetMap({
   const fallbackAppliedRef = useRef(false);
   const onSelectRef = useRef(onSelectVehicle);
   const onSelectGeofenceRef = useRef(onSelectGeofence);
+  const onFollowVehicleChangeRef = useRef(onFollowVehicleChange);
+  const deepLinkVehicleIdRef = useRef(deepLinkVehicleId);
+  const vehiclesRef = useRef(vehicles);
+  const lastFollowedCoordKeyRef = useRef<string | null>(null);
   const drawingStateRef = useRef<GeofenceDrawingState | null>(drawingState);
   const vertexMarkersRef = useRef<Marker[]>([]);
   const [mapError, setMapError] = useState<string | null>(null);
@@ -136,6 +158,18 @@ export default function LiveFleetMap({
   useEffect(() => {
     onSelectGeofenceRef.current = onSelectGeofence;
   }, [onSelectGeofence]);
+
+  useEffect(() => {
+    onFollowVehicleChangeRef.current = onFollowVehicleChange;
+  }, [onFollowVehicleChange]);
+
+  useEffect(() => {
+    deepLinkVehicleIdRef.current = deepLinkVehicleId;
+  }, [deepLinkVehicleId]);
+
+  useEffect(() => {
+    vehiclesRef.current = vehicles;
+  }, [vehicles]);
 
   useEffect(() => {
     drawingStateRef.current = drawingState;
@@ -156,16 +190,27 @@ export default function LiveFleetMap({
       showGeofences
         ? buildGeofencesGeoJson(geofences, {
             selectedGeofenceId,
+            excludeGeofenceId: focusGeofence?.id ?? null,
             includeInactive: false,
           })
         : { type: "FeatureCollection" as const, features: [] },
-    [geofences, selectedGeofenceId, showGeofences],
+    [geofences, selectedGeofenceId, showGeofences, focusGeofence?.id],
   );
   const latestGeofenceGeoJsonRef = useRef(geofenceGeoJson);
 
   useEffect(() => {
     latestGeofenceGeoJsonRef.current = geofenceGeoJson;
   }, [geofenceGeoJson]);
+
+  const focusGeofenceGeoJson = useMemo(
+    () => buildFocusGeofenceGeoJson(focusGeofence),
+    [focusGeofence],
+  );
+  const latestFocusGeoJsonRef = useRef(focusGeofenceGeoJson);
+
+  useEffect(() => {
+    latestFocusGeoJsonRef.current = focusGeofenceGeoJson;
+  }, [focusGeofenceGeoJson]);
 
   const draftGeoJson = useMemo(
     () =>
@@ -185,80 +230,148 @@ export default function LiveFleetMap({
   }, [draftGeoJson]);
 
   const installGeofenceLayers = useCallback((map: MapLibreMap) => {
+    const vehicleBeforeId = map.getLayer("fleet-clusters")
+      ? "fleet-clusters"
+      : undefined;
+
     if (!map.getSource(GEOFENCE_SOURCE_ID)) {
       map.addSource(GEOFENCE_SOURCE_ID, {
         type: "geojson",
         data: latestGeofenceGeoJsonRef.current,
       });
 
-      map.addLayer({
-        id: "geofence-fill",
-        type: "fill",
-        source: GEOFENCE_SOURCE_ID,
-        paint: {
-          "fill-color": [
-            "case",
-            ["==", ["get", "purpose"], "RESTRICTED"],
-            "#dc2626",
-            "#0284c7",
-          ],
-          "fill-opacity": [
-            "case",
-            ["==", ["get", "isSelected"], true],
-            0.28,
-            0.14,
-          ],
+      map.addLayer(
+        {
+          id: "geofence-fill",
+          type: "fill",
+          source: GEOFENCE_SOURCE_ID,
+          paint: {
+            "fill-color": [
+              "case",
+              ["==", ["get", "purpose"], "RESTRICTED"],
+              "#dc2626",
+              "#0284c7",
+            ],
+            "fill-opacity": [
+              "case",
+              ["==", ["get", "isSelected"], true],
+              0.28,
+              0.14,
+            ],
+          },
         },
+        vehicleBeforeId,
+      );
+
+      map.addLayer(
+        {
+          id: "geofence-outline",
+          type: "line",
+          source: GEOFENCE_SOURCE_ID,
+          paint: {
+            "line-color": [
+              "case",
+              ["==", ["get", "purpose"], "RESTRICTED"],
+              "#b91c1c",
+              "#0369a1",
+            ],
+            "line-width": [
+              "case",
+              ["==", ["get", "isSelected"], true],
+              3,
+              2,
+            ],
+            "line-dasharray": [
+              "case",
+              ["==", ["get", "purpose"], "RESTRICTED"],
+              ["literal", [4, 2]],
+              ["literal", [1, 0]],
+            ],
+          },
+        },
+        vehicleBeforeId,
+      );
+
+      map.addLayer(
+        {
+          id: "geofence-label",
+          type: "symbol",
+          source: GEOFENCE_SOURCE_ID,
+          layout: {
+            "text-field": ["get", "label"],
+            "text-size": 11,
+            "text-anchor": "center",
+            "text-allow-overlap": false,
+            "text-optional": true,
+          },
+          paint: {
+            "text-color": [
+              "case",
+              ["==", ["get", "purpose"], "RESTRICTED"],
+              "#991b1b",
+              "#075985",
+            ],
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.6,
+          },
+        },
+        vehicleBeforeId,
+      );
+    }
+
+    if (!map.getSource(GEOFENCE_FOCUS_SOURCE_ID)) {
+      map.addSource(GEOFENCE_FOCUS_SOURCE_ID, {
+        type: "geojson",
+        data: latestFocusGeoJsonRef.current,
       });
 
-      map.addLayer({
-        id: "geofence-outline",
-        type: "line",
-        source: GEOFENCE_SOURCE_ID,
-        paint: {
-          "line-color": [
-            "case",
-            ["==", ["get", "purpose"], "RESTRICTED"],
-            "#b91c1c",
-            "#0369a1",
-          ],
-          "line-width": [
-            "case",
-            ["==", ["get", "isSelected"], true],
-            3,
-            2,
-          ],
-          "line-dasharray": [
-            "case",
-            ["==", ["get", "purpose"], "RESTRICTED"],
-            ["literal", [4, 2]],
-            ["literal", [1, 0]],
-          ],
+      map.addLayer(
+        {
+          id: "geofence-focus-fill",
+          type: "fill",
+          source: GEOFENCE_FOCUS_SOURCE_ID,
+          paint: {
+            "fill-color": ["get", "color"],
+            "fill-opacity": 0.2,
+          },
         },
-      });
+        vehicleBeforeId,
+      );
 
-      map.addLayer({
-        id: "geofence-label",
-        type: "symbol",
-        source: GEOFENCE_SOURCE_ID,
-        layout: {
-          "text-field": ["get", "label"],
-          "text-size": 11,
-          "text-anchor": "center",
-          "text-allow-overlap": false,
-          "text-optional": true,
+      map.addLayer(
+        {
+          id: "geofence-focus-outline",
+          type: "line",
+          source: GEOFENCE_FOCUS_SOURCE_ID,
+          paint: {
+            "line-color": ["get", "color"],
+            "line-width": 2,
+            "line-dasharray": [4, 2],
+          },
         },
-        paint: {
-          "text-color": [
-            "case",
-            ["==", ["get", "purpose"], "RESTRICTED"],
-            "#991b1b",
-            "#075985",
-          ],
-          "text-halo-color": "#ffffff",
-          "text-halo-width": 1.6,
+        vehicleBeforeId,
+      );
+
+      map.addLayer(
+        {
+          id: "geofence-focus-label",
+          type: "symbol",
+          source: GEOFENCE_FOCUS_SOURCE_ID,
+          layout: {
+            "text-field": ["get", "label"],
+            "text-size": 12,
+            "text-anchor": "center",
+            "text-allow-overlap": false,
+            "text-optional": true,
+          },
+          paint: {
+            "text-color": "#0f172a",
+            "text-halo-color": "#ffffff",
+            "text-halo-width": 1.8,
+          },
         },
-      });
+        vehicleBeforeId,
+      );
     }
 
     if (!map.getSource(GEOFENCE_DRAFT_SOURCE_ID)) {
@@ -470,6 +583,34 @@ export default function LiveFleetMap({
       installFleetLayers(map);
 
       if (!initialFitDoneRef.current) {
+        const dlId = deepLinkVehicleIdRef.current;
+        if (dlId) {
+          const dlVehicle = vehiclesRef.current.find((v) => v.vehicleId === dlId);
+          if (dlVehicle && hasValidCoordinates(dlVehicle)) {
+            initialFitDoneRef.current = true;
+            lastFollowedCoordKeyRef.current = `${dlVehicle.latitude},${dlVehicle.longitude}`;
+            map.flyTo({
+              center: [dlVehicle.longitude, dlVehicle.latitude],
+              zoom: Math.max(map.getZoom(), 15),
+              duration: 900,
+            });
+            return;
+          }
+          if (latestFocusGeoJsonRef.current.features.length > 0) {
+            initialFitDoneRef.current = true;
+            const bounds = new LngLatBounds();
+            for (const f of latestFocusGeoJsonRef.current.features) {
+              for (const pos of f.geometry.coordinates[0] ?? []) {
+                bounds.extend(pos);
+              }
+            }
+            if (!bounds.isEmpty()) {
+              map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 700 });
+              return;
+            }
+          }
+        }
+
         const valid = latestGeoJsonRef.current.features;
         if (valid.length === 1) {
           initialFitDoneRef.current = true;
@@ -485,6 +626,28 @@ export default function LiveFleetMap({
             bounds.extend(f.geometry.coordinates);
           }
           map.fitBounds(bounds, { padding: 64, maxZoom: 15, duration: 500 });
+        } else if (latestFocusGeoJsonRef.current.features.length > 0) {
+          initialFitDoneRef.current = true;
+          const bounds = new LngLatBounds();
+          for (const f of latestFocusGeoJsonRef.current.features) {
+            for (const pos of f.geometry.coordinates[0] ?? []) {
+              bounds.extend(pos);
+            }
+          }
+          if (!bounds.isEmpty()) {
+            map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
+          }
+        } else if (latestGeofenceGeoJsonRef.current.features.length > 0) {
+          initialFitDoneRef.current = true;
+          const bounds = new LngLatBounds();
+          for (const f of latestGeofenceGeoJsonRef.current.features) {
+            for (const pos of f.geometry.coordinates[0] ?? []) {
+              bounds.extend(pos);
+            }
+          }
+          if (!bounds.isEmpty()) {
+            map.fitBounds(bounds, { padding: 72, maxZoom: 15, duration: 500 });
+          }
         }
       }
     };
@@ -494,6 +657,13 @@ export default function LiveFleetMap({
     map.on("styledata", () => {
       if (mapReadyRef.current) {
         installFleetLayers(map);
+      }
+    });
+
+    // Automatically turn Follow mode OFF when the user manually pans/drags the map
+    map.on("dragstart", (evt) => {
+      if (evt.originalEvent) {
+        onFollowVehicleChangeRef.current?.(false);
       }
     });
 
@@ -661,6 +831,40 @@ export default function LiveFleetMap({
     }
   }, [geofenceGeoJson, installFleetLayers]);
 
+  // Push read-only Focus Fence overlay whenever focusGeofence changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReadyRef.current) return;
+    installFleetLayers(map);
+    const source = map.getSource(GEOFENCE_FOCUS_SOURCE_ID) as
+      | GeoJSONSource
+      | undefined;
+    if (source) {
+      source.setData(focusGeofenceGeoJson);
+    }
+  }, [focusGeofenceGeoJson, installFleetLayers]);
+
+  // Follow Vehicle mode: smoothly pan camera when incoming SSE/polling pings move selected vehicle
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReadyRef.current || !followVehicle || !selectedVehicleId) {
+      if (!followVehicle) {
+        lastFollowedCoordKeyRef.current = null;
+      }
+      return;
+    }
+    const target = vehicles.find((v) => v.vehicleId === selectedVehicleId);
+    if (!target || !hasValidCoordinates(target)) return;
+    const coordKey = `${target.latitude},${target.longitude}`;
+    if (lastFollowedCoordKeyRef.current === coordKey) return;
+    lastFollowedCoordKeyRef.current = coordKey;
+    map.easeTo({
+      center: [target.longitude, target.latitude],
+      zoom: Math.max(map.getZoom(), 14),
+      duration: 500,
+    });
+  }, [followVehicle, selectedVehicleId, vehicles]);
+
   // Push draft polygon preview & interactive draggable vertex markers
   useEffect(() => {
     const map = mapRef.current;
@@ -789,15 +993,69 @@ export default function LiveFleetMap({
         }
       />
 
-      {onToggleFullscreen ? (
-        <button
-          type="button"
-          onClick={onToggleFullscreen}
-          aria-label={isFullscreen ? "Exit Full Screen" : "Full Screen"}
-          className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-sm backdrop-blur-xs transition hover:bg-white"
-        >
-          {isFullscreen ? (
-            <>
+      {(onToggleFullscreen || enableZonesToggle) ? (
+        <div className="absolute top-3 left-3 z-10 flex flex-wrap items-center gap-2">
+          {onToggleFullscreen ? (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-label={isFullscreen ? "Exit Full Screen" : "Full Screen"}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white/95 px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-sm backdrop-blur-xs transition hover:bg-white"
+            >
+              {isFullscreen ? (
+                <>
+                  <svg
+                    className="h-3.5 w-3.5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 3v3a2 2 0 0 1-2 2H3" />
+                    <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
+                    <path d="M3 16h3a2 2 0 0 1 2 2v3" />
+                    <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+                  </svg>
+                  <span>Exit Full Screen</span>
+                </>
+              ) : (
+                <>
+                  <svg
+                    className="h-3.5 w-3.5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M15 3h6v6" />
+                    <path d="M9 21H3v-6" />
+                    <path d="M21 3l-7 7" />
+                    <path d="M3 21l7-7" />
+                  </svg>
+                  <span>Full Screen</span>
+                </>
+              )}
+            </button>
+          ) : null}
+
+          {enableZonesToggle && onToggleZones ? (
+            <button
+              type="button"
+              onClick={onToggleZones}
+              aria-pressed={showGeofences}
+              aria-label="Toggle Zones overlay"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold shadow-sm backdrop-blur-xs transition ${
+                showGeofences
+                  ? "border-sky-400 bg-sky-50/95 text-sky-900 hover:bg-sky-100"
+                  : "border-slate-300 bg-white/95 text-slate-700 hover:bg-white"
+              }`}
+            >
               <svg
                 className="h-3.5 w-3.5"
                 viewBox="0 0 24 24"
@@ -808,34 +1066,23 @@ export default function LiveFleetMap({
                 strokeLinejoin="round"
                 aria-hidden="true"
               >
-                <path d="M8 3v3a2 2 0 0 1-2 2H3" />
-                <path d="M21 8h-3a2 2 0 0 1-2-2V3" />
-                <path d="M3 16h3a2 2 0 0 1 2 2v3" />
-                <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
+                {showGeofences ? (
+                  <>
+                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                    <circle cx="12" cy="12" r="3" />
+                  </>
+                ) : (
+                  <>
+                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                    <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                    <line x1="1" y1="1" x2="23" y2="23" />
+                  </>
+                )}
               </svg>
-              <span>Exit Full Screen</span>
-            </>
-          ) : (
-            <>
-              <svg
-                className="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M15 3h6v6" />
-                <path d="M9 21H3v-6" />
-                <path d="M21 3l-7 7" />
-                <path d="M3 21l7-7" />
-              </svg>
-              <span>Full Screen</span>
-            </>
-          )}
-        </button>
+              <span>{zonesLoading ? "Zones..." : "Zones"}</span>
+            </button>
+          ) : null}
+        </div>
       ) : null}
 
       {mapError ? (
@@ -848,33 +1095,52 @@ export default function LiveFleetMap({
         </div>
       ) : null}
 
-      <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-700 shadow-sm">
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Moving
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Stationary
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-orange-600" /> Stale
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Disconnected
-        </span>
-        {showGeofences ? (
-          <>
-            <span className="mx-0.5 text-slate-300">|</span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs border border-sky-700 bg-sky-500/30" />{" "}
-              Operational Zone
-            </span>
-            <span className="inline-flex items-center gap-1">
-              <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-red-700 bg-red-500/30" />{" "}
-              Restricted Zone
-            </span>
-          </>
-        ) : null}
-      </div>
+      {(showVehicleLegend || showGeofences || Boolean(focusGeofence)) ? (
+        <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap gap-1.5 rounded-lg border border-slate-200 bg-white/95 px-2.5 py-1.5 text-[11px] text-slate-700 shadow-sm">
+          {showVehicleLegend ? (
+            <>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-600" /> Moving
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-blue-600" /> Stationary
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-orange-600" /> Stale
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-full bg-red-600" /> Disconnected
+              </span>
+            </>
+          ) : null}
+          {showGeofences ? (
+            <>
+              {showVehicleLegend ? (
+                <span className="mx-0.5 text-slate-300">|</span>
+              ) : null}
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs border border-sky-700 bg-sky-500/30" />{" "}
+                Operational Zone
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2.5 w-2.5 rounded-xs border border-dashed border-red-700 bg-red-500/30" />{" "}
+                Restricted Zone
+              </span>
+            </>
+          ) : null}
+          {focusGeofence ? (
+            <>
+              {(showVehicleLegend || showGeofences) ? (
+                <span className="mx-0.5 text-slate-300">|</span>
+              ) : null}
+              <span className="inline-flex items-center gap-1 font-medium text-slate-900">
+                <span className="h-2.5 w-2.5 rounded-xs border-2 border-dashed border-slate-800 bg-sky-400/30" />{" "}
+                Focus: {focusGeofence.name}
+              </span>
+            </>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }

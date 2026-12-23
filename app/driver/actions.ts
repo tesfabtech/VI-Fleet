@@ -38,6 +38,9 @@ function revalidateDriverPaths(tripId?: string) {
     }
     revalidatePath("/transport/trips");
     revalidatePath("/transport");
+    // Revalidate vehicle and maintenance paths since odometer updates affect preventive maintenance
+    revalidatePath("/transport/vehicles");
+    revalidatePath("/transport/maintenance/schedule/eligible");
   } catch {
     // Ignore outside request context
   }

@@ -164,11 +164,36 @@ export async function startTrip(
       : 0;
     const nextVehicleOdo = Math.max(vehicleCurrentOdo, odoResult.odometer!);
 
+    // Fetch current vehicle data for mileage recalculation
+    const vehicleData = await tx.vehicle.findFirst({
+      where: { id: trip.vehicle.id, organizationId: authContext.organizationId, deletedAt: null },
+      select: {
+        nextServiceOdometer: true,
+        serviceMileage: true,
+      },
+    });
+
+    const newOdometer = new Prisma.Decimal(nextVehicleOdo);
+    const updateData: Prisma.VehicleUpdateInput = {
+      currentOdometer: newOdometer,
+    };
+
+    // Recalculate remaining mileage if service tracking is configured
+    if (vehicleData?.nextServiceOdometer && vehicleData?.serviceMileage) {
+      const { recalculateRemainingMileage } = await import("@/lib/vehicles/vehicle-service");
+      const recalculated = recalculateRemainingMileage(
+        newOdometer,
+        vehicleData.nextServiceOdometer,
+        vehicleData.serviceMileage,
+      );
+
+      updateData.remainingMileage = recalculated.remainingMileage;
+      updateData.remainingMileagePercentage = recalculated.remainingMileagePercentage;
+    }
+
     await tx.vehicle.update({
       where: { id: trip.vehicle.id },
-      data: {
-        currentOdometer: new Prisma.Decimal(nextVehicleOdo),
-      },
+      data: updateData,
     });
     await recalculateVehicleAvailabilityInTx(
       tx,
@@ -356,11 +381,41 @@ export async function completeTrip(
       : vehicleCurrentOdo;
 
     if (odoResult.odometer !== null) {
+      // Fetch current vehicle data for mileage recalculation
+      const vehicleData = await tx.vehicle.findFirst({
+        where: { id: trip.vehicle.id, organizationId: authContext.organizationId, deletedAt: null },
+        select: {
+          lastServiceOdometer: true,
+          serviceMileage: true,
+          nextServiceOdometer: true,
+        },
+      });
+
+      const newOdometer = new Prisma.Decimal(nextVehicleOdo);
+      const updateData: Prisma.VehicleUpdateInput = {
+        currentOdometer: newOdometer,
+      };
+
+      // Recalculate remaining mileage if service tracking is configured
+      // IMPORTANT: Preserve the service cycle (lastServiceOdometer, nextServiceOdometer)
+      if (
+        vehicleData?.nextServiceOdometer &&
+        vehicleData?.serviceMileage
+      ) {
+        const { recalculateRemainingMileage } = await import("@/lib/vehicles/vehicle-service");
+        const recalculated = recalculateRemainingMileage(
+          newOdometer,
+          vehicleData.nextServiceOdometer,
+          vehicleData.serviceMileage,
+        );
+
+        updateData.remainingMileage = recalculated.remainingMileage;
+        updateData.remainingMileagePercentage = recalculated.remainingMileagePercentage;
+      }
+
       await tx.vehicle.update({
         where: { id: trip.vehicle.id },
-        data: {
-          currentOdometer: new Prisma.Decimal(nextVehicleOdo),
-        },
+        data: updateData,
       });
     }
     await recalculateVehicleAvailabilityInTx(

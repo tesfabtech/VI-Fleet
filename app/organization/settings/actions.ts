@@ -95,6 +95,9 @@ export async function updateOrganizationProfile(formData: FormData) {
   const contactEmail = readText(formData, "contactEmail").toLowerCase();
   const phone = readText(formData, "phone");
   const description = readText(formData, "description");
+  const smallVehicleConsumption = Number(readText(formData, "smallVehicleConsumption"));
+  const largeVehicleConsumption = Number(readText(formData, "largeVehicleConsumption"));
+  const fuelReservePercent = Number(readText(formData, "fuelReservePercent"));
 
   if (!name) {
     redirectWithError("name-required");
@@ -119,6 +122,17 @@ export async function updateOrganizationProfile(formData: FormData) {
   if (description.length > 2000) {
     redirectWithError("description-too-long");
   }
+  if (
+    !Number.isFinite(smallVehicleConsumption) ||
+    smallVehicleConsumption <= 0 ||
+    !Number.isFinite(largeVehicleConsumption) ||
+    largeVehicleConsumption <= 0 ||
+    !Number.isFinite(fuelReservePercent) ||
+    fuelReservePercent < 0 ||
+    fuelReservePercent > 100
+  ) {
+    redirectWithError("invalid-fuel-calculation-settings");
+  }
 
   const result = await prisma.organization.updateMany({
     where: {
@@ -131,6 +145,10 @@ export async function updateOrganizationProfile(formData: FormData) {
       contactEmail: contactEmail || null,
       phone: phone || null,
       description: description || null,
+      smallVehicleConsumptionLPer100Km: smallVehicleConsumption,
+      largeVehicleConsumptionLPer100Km: largeVehicleConsumption,
+      fuelReservePercent,
+      fuelSettingsUpdatedById: admin.userId,
     },
   });
 

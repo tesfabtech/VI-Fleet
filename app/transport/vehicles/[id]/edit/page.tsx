@@ -110,6 +110,7 @@ export default async function EditVehiclePage({
           fuelType: vehicle.fuelType,
           seatingCapacity: vehicle.seatingCapacity,
           currentOdometer: vehicle.currentOdometer?.toString(),
+          serviceMileage: vehicle.serviceMileage?.toString(),
           notes: vehicle.notes,
         }}
         cancelHref={cancelHref}

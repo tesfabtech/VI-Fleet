@@ -124,7 +124,7 @@ export function resolveUserDashboardPath(
 
   // 5. Explicit Driver identity (takes precedence over transport-view permissions)
   if (hasExplicitDriverIdentity) {
-    return "/driver";
+    return "/dashboard";
   }
 
   // 6. Transport Operations permissions (for non-Driver users)
@@ -144,7 +144,7 @@ export function resolveUserDashboardPath(
 
   // 8. Driver Execution permission fallback
   if (context.hasPermission(PERMISSIONS.TRIPS_EXECUTE)) {
-    return "/driver";
+    return "/dashboard";
   }
 
   // 9. Organization Overview fallback
@@ -176,7 +176,7 @@ export function getDashboardPath(role: UserRole): string {
       return "/department";
 
     case "DRIVER":
-      return "/driver";
+      return "/dashboard";
 
     case "CUSTOM":
       return "/workspace";

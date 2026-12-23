@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import type { MaintenanceStatus, MaintenanceType } from "@prisma/client";
 import MaintenanceContextPanel from "@/components/maintenance/maintenance-context-panel";
 import MaintenanceFilters from "@/components/maintenance/maintenance-filters";
@@ -8,7 +8,6 @@ import { getMaintenancePageState } from "@/lib/maintenance/access";
 import {
   getMaintenanceRecordsPage,
 } from "@/lib/maintenance/queries";
-import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const typeValues = ["PREVENTIVE", "CORRECTIVE", "INSPECTION", "OTHER"] as const;
@@ -84,10 +83,6 @@ export default async function MaintenanceRecordsPage({
     page,
     filters,
   );
-  const authContext = isSystemAdministrator ? null : await getAuthorizationContext();
-  const canCreate =
-    isSystemAdministrator ||
-    Boolean(authContext?.hasPermission(PERMISSIONS.MAINTENANCE_CREATE));
   const values = {
     search: filters.search ?? "",
     type: filters.type ?? "",
@@ -97,6 +92,24 @@ export default async function MaintenanceRecordsPage({
     to: filterError ? "" : toInput,
   };
   const success = value(params.success);
+
+  // Transform records to match RecordRow type expected by MaintenanceRecordsTable
+  const tableRecords = result.records.map((r) => ({
+    id: r.id,
+    title: r.title,
+    maintenanceType: r.maintenanceType,
+    maintenanceDate: r.maintenanceDate,
+    odometer: r.odometer,
+    cost: r.actualCost,
+    serviceProvider: r.serviceProvider,
+    status: r.status,
+    vehicle: {
+      id: r.vehicleId,
+      registrationNumber: r.vehicleRegistration,
+      make: r.vehicleMake,
+      model: r.vehicleModel,
+    },
+  }));
 
   return (
     <main className="space-y-5 p-4 sm:space-y-6 sm:p-6">
@@ -123,14 +136,12 @@ export default async function MaintenanceRecordsPage({
           >
             Dashboard
           </Link>
-          {canCreate && (
-            <Link
-              href="/transport/maintenance/records/new"
-              className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-            >
-              Add record
-            </Link>
-          )}
+          <Link
+            href="/transport/maintenance/records/new"
+            className="rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
+          >
+            Add record
+          </Link>
         </div>
       </header>
       {success === "created" && (
@@ -154,7 +165,7 @@ export default async function MaintenanceRecordsPage({
         values={values}
         withDateRange
       />
-      <MaintenanceRecordsTable records={result.records} canCreate={canCreate} />
+      <MaintenanceRecordsTable records={tableRecords} />
       <MaintenancePagination
         action="/transport/maintenance/records"
         page={result.page}

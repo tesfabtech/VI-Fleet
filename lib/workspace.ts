@@ -191,11 +191,18 @@ export function buildCustomRoleNavigation(
   const canViewGpsReports = hasGpsReportsAuthority(authContext);
 
   if (canViewLiveTracking) {
-    items.push({
-      label: "Live Tracking",
-      href: "/transport/tracking",
-      group: "Fleet & Operations",
-    });
+    items.push(
+      {
+        label: "Live Tracking",
+        href: "/transport/tracking",
+        group: "Fleet & Operations",
+      },
+      {
+        label: "Geofencing",
+        href: "/transport/geofencing",
+        group: "Fleet & Operations",
+      },
+    );
   }
   if (canViewTrips) {
     items.push({
@@ -229,11 +236,18 @@ export function buildCustomRoleNavigation(
     });
   }
   if (canViewGpsReports) {
-    items.push({
-      label: "Tracking Reports",
-      href: "/organization/reports",
-      group: "Fleet & Operations",
-    });
+    items.push(
+      {
+        label: "Trip History",
+        href: "/transport/trip-history",
+        group: "Fleet & Operations",
+      },
+      {
+        label: "Tracking Reports",
+        href: "/organization/reports",
+        group: "Fleet & Operations",
+      },
+    );
   }
 
   if (canExecuteTrips) {

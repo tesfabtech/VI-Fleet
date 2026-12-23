@@ -14,6 +14,14 @@ import {
   toAddisDateTimeLocalValue,
 } from "@/lib/department-auth";
 import {
+  calculateRoute,
+  type RouteCalculationResult,
+} from "@/lib/locations/location-service";
+import {
+  estimateFuelConsumption,
+  type FuelActor,
+} from "@/lib/fuel/estimation-service";
+import {
   ScheduleOrReassignTripForm,
   TransportManagerRequestActionsPanel,
 } from "../../trip-forms";
@@ -80,6 +88,28 @@ export default async function ScheduleApprovedRequestPage({
     redirect(`/transport/trips/${request.trip.id}`);
   }
 
+  // Calculate route distance and optional fuel estimate for the request's origin/destination
+  let routeResult: RouteCalculationResult | null = null;
+  let fuelEstimate:
+    | {
+        estimatedLiters: number;
+        consumptionKmPerLiter: number;
+        source: string;
+        vehicleRegistration: string | null;
+      }
+    | null = null;
+
+  try {
+    routeResult = await calculateRoute({
+      organizationId,
+      origin: request.origin,
+      destination: request.destination,
+      journeyType: "ONE_WAY",
+    });
+  } catch {
+    // Route calculation failure is non-fatal; UI will show route without distance
+  }
+
   const meta = decodeSpecialRequirements(request.specialRequirements);
   const canCancel = hasScopedTripPermission(
     authContext,
@@ -140,6 +170,11 @@ export default async function ScheduleApprovedRequestPage({
             <p className="mt-1 text-sm font-bold text-slate-900">
               {request.origin} → {request.destination}
             </p>
+            {routeResult && (
+              <p className="mt-0.5 text-xs text-slate-500">
+                {routeResult.totalDistanceKm.toFixed(1)} km • {routeResult.provider}
+              </p>
+            )}
           </div>
           <div>
             <p className="font-semibold text-slate-500 uppercase">
@@ -180,6 +215,43 @@ export default async function ScheduleApprovedRequestPage({
           </div>
         )}
       </section>
+
+      {routeResult && (
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <h2 className="text-xs font-semibold text-slate-500 uppercase mb-3">
+            Route & Fuel Estimate
+          </h2>
+          <div className="grid gap-4 text-xs sm:grid-cols-4">
+            <div>
+              <p className="font-semibold text-slate-500 uppercase">Distance</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">
+                {routeResult.totalDistanceKm.toFixed(1)} km
+              </p>
+              <p className="text-slate-500">{routeResult.provider}</p>
+            </div>
+            <div>
+              <p className="font-semibold text-slate-500 uppercase">Journey Type</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">
+                One Way
+              </p>
+            </div>
+            <div>
+              <p className="font-semibold text-slate-500 uppercase">Fuel Estimate</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">
+                Select vehicle
+              </p>
+              <p className="text-slate-500">Litres shown on vehicle selection</p>
+            </div>
+            <div>
+              <p className="font-semibold text-slate-500 uppercase">Legs</p>
+              <p className="mt-1 text-sm font-bold text-slate-900">
+                {routeResult.legs.length}
+              </p>
+              <p className="text-slate-500">Route segments</p>
+            </div>
+          </div>
+        </section>
+      )}
 
       <ScheduleOrReassignTripForm
         mode="schedule"
