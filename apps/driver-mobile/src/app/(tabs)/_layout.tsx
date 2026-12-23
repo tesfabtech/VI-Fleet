@@ -1,81 +1,98 @@
 import { Tabs } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
-import { useColorScheme } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Colors } from '@/constants/colors';
+import { AppHeader } from '@/components/AppHeader';
+import { Radius } from '@/constants/colors';
+import { DRIVER_TABS } from '@/constants/navigation';
+import { useTheme } from '@/context/ThemeContext';
+
+export const unstable_settings = {
+  anchor: 'index',
+};
 
 export default function DriverTabsLayout() {
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 10 : 8);
 
   return (
     <Tabs
+      backBehavior="initialRoute"
       screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: Colors.brand.blue,
-        tabBarInactiveTintColor: palette.textMuted,
+        headerShown: true,
+        header: () => <AppHeader />,
+        tabBarHideOnKeyboard: true,
+        tabBarActiveTintColor: palette.tabBarActive,
+        tabBarInactiveTintColor: palette.tabBarInactive,
         tabBarStyle: {
-          backgroundColor: palette.surface,
-          borderTopColor: palette.border,
+          backgroundColor: palette.tabBarBg,
+          borderTopColor: palette.tabBarBorder,
+          borderTopWidth: 1,
+          height: 58 + bottomInset,
           paddingTop: 6,
+          paddingBottom: bottomInset,
+          elevation: 8,
+          shadowColor: '#000000',
+          shadowOffset: { width: 0, height: -2 },
+          shadowOpacity: 0.06,
+          shadowRadius: 8,
         },
         tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
+          fontSize: 10,
+          fontWeight: '700',
+          marginTop: 2,
+        },
+        tabBarItemStyle: {
+          paddingVertical: 2,
         },
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => (
-            <SymbolView
-              name={{
-                ios: 'square.grid.2x2.fill',
-                android: 'dashboard',
-                web: 'dashboard',
-              }}
-              tintColor={color}
-              size={size}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="trips"
-        options={{
-          title: 'Trips',
-          tabBarIcon: ({ color, size }) => (
-            <SymbolView
-              name={{
-                ios: 'list.bullet.rectangle.fill',
-                android: 'route',
-                web: 'route',
-              }}
-              tintColor={color}
-              size={size}
-            />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => (
-            <SymbolView
-              name={{
-                ios: 'person.crop.circle.fill',
-                android: 'person',
-                web: 'person',
-              }}
-              tintColor={color}
-              size={size}
-            />
-          ),
-        }}
-      />
+      {DRIVER_TABS.map((tab) => (
+        <Tabs.Screen
+          key={tab.name}
+          name={tab.name}
+          options={{
+            title: tab.title,
+            tabBarIcon: ({ color, focused }) => (
+              <View
+                style={[
+                  styles.iconWrap,
+                  tab.isPrimaryCenter && styles.centerIconWrap,
+                  focused && {
+                    backgroundColor: palette.tabBarActivePill,
+                  },
+                ]}
+              >
+                <SymbolView
+                  name={{
+                    ios: tab.iosIcon as never,
+                    android: tab.androidIcon as never,
+                    web: tab.androidIcon as never,
+                  }}
+                  tintColor={color}
+                  size={tab.isPrimaryCenter ? 22 : 20}
+                />
+              </View>
+            ),
+          }}
+        />
+      ))}
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  iconWrap: {
+    minWidth: 42,
+    height: 28,
+    borderRadius: Radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  centerIconWrap: {
+    minWidth: 48,
+    height: 30,
+  },
+});

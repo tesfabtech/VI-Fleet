@@ -1,10 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { jsonError, jsonSuccess } from "@/lib/driver-trip/api-response";
 import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
-import { prisma } from "@/lib/prisma";
 import {
-  closeSmartphoneSessionsForTripInTx,
   resolveDriverActiveTrackingSession,
+  stopDriverActiveTrackingSession,
 } from "@/lib/gps/smartphone-session-service";
 
 export const dynamic = "force-dynamic";
@@ -38,6 +37,7 @@ export async function POST(req: NextRequest) {
           clientSessionKey,
           clientDeviceLabel,
           statusHint: "PAUSED",
+          touchLastPingAt: true,
         },
       );
       return jsonSuccess({
@@ -50,21 +50,7 @@ export async function POST(req: NextRequest) {
     }
 
     if (action === "STOP") {
-      const { driver, trip } = await resolveDriverActiveTrackingSession(
-        authContext,
-        {
-          clientSessionKey,
-          clientDeviceLabel,
-        },
-      );
-      await prisma.$transaction((tx) =>
-        closeSmartphoneSessionsForTripInTx(tx, {
-          organizationId: authContext.organizationId,
-          tripId: trip.id,
-          onlyDriverId: driver.id,
-          endReason: "DRIVER_STOPPED",
-        }),
-      );
+      const { trip } = await stopDriverActiveTrackingSession(authContext);
       return jsonSuccess({
         tripId: trip.id,
         vehicleId: trip.vehicleId,
@@ -78,26 +64,16 @@ export async function POST(req: NextRequest) {
         clientSessionKey,
         clientDeviceLabel,
         statusHint: "ACTIVE",
+        touchLastPingAt: true,
       },
     );
 
-    await prisma.smartphoneTrackingSession.update({
-      where: { id: session.id },
-      data: {
-        status: "ACTIVE",
-        lastPingAt: new Date(),
-      },
-    });
-
-    return NextResponse.json({
-      ok: true,
-      data: {
-        sessionId: session.id,
-        tripId: trip.id,
-        vehicleId: trip.vehicleId,
-        driverId: driver.id,
-        status: "ACTIVE",
-      },
+    return jsonSuccess({
+      sessionId: session.id,
+      tripId: trip.id,
+      vehicleId: trip.vehicleId,
+      driverId: driver.id,
+      status: session.status,
     });
   } catch (err) {
     return jsonError(err);

@@ -1,11 +1,12 @@
 /**
  * Mileage Synchronization Tests
- * 
+ *
  * Verifies that vehicle odometer updates automatically recalculate remaining mileage
  * across all update paths (registration, manual edit, trip start, trip completion).
  */
-
-import { describe, it, assert } from "vitest";
+import "dotenv/config";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { Prisma } from "@prisma/client";
 import { recalculateRemainingMileage } from "./vehicle-service";
 

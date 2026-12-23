@@ -9,10 +9,25 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.vifleet.driver",
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "location"
+        ],
+        "NSLocationWhenInUseUsageDescription": "VI-Fleet Driver uses your location while the app is open to track active assigned trips.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "VI-Fleet Driver uses your location in the background during active assigned trips so dispatch can monitor trip progress even when the screen is off."
+      }
     },
     "android": {
       "package": "com.vifleet.driver",
+      "permissions": [
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#142B45",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -35,7 +50,32 @@
           "imageWidth": 120
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow VI-Fleet Driver to access your photos to attach trip evidence.",
+          "cameraPermission": "Allow VI-Fleet Driver to use the camera to capture odometer and trip evidence photos."
+        }
+      ],
+      "expo-sqlite",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "VI-Fleet Driver uses your location while the app is open to track active assigned trips.",
+          "locationAlwaysAndWhenInUsePermission": "VI-Fleet Driver uses your location in the background during active assigned trips so dispatch can monitor trip progress even when the screen is off.",
+          "isIosBackgroundLocationEnabled": true,
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#142B45",
+          "defaultChannel": "vifleet-driver-alerts"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

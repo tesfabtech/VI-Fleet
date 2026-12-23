@@ -113,7 +113,7 @@ export default async function PreventiveSchedulePage({
   if (!vehicle) {
     notFound();
   }
-  
+
   // Use the same eligibility logic as the backend: remaining mileage <= 500 km
   const isEligible =
     vehicle.currentOdometer !== null &&

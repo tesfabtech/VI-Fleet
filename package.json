@@ -2,6 +2,7 @@
   "name": "vi-fleet",
   "version": "0.1.0",
   "private": true,
+
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -14,8 +15,10 @@
     "test:trips": "node --import tsx --test lib/trips/scheduling-integrity.test.ts",
     "test:gps": "node --import tsx --test lib/gps/gps.test.ts lib/gps/gps-integration.test.ts",
     "test:history": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/gps/history.test.ts lib/gps/history-integration.test.ts",
-    "test:geofences": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/geofences/geometry.test.ts lib/geofences/geofence-integration.test.ts lib/geofences/geofence-extraction.test.ts"
+    "test:geofences": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/geofences/geometry.test.ts lib/geofences/geofence-integration.test.ts lib/geofences/geofence-extraction.test.ts",
+    "test:notifications": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/notifications/push-notifications.test.ts"
   },
+
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.1",

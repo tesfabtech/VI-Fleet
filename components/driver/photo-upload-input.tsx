@@ -2,6 +2,11 @@
 
 import { useState, useRef, type ChangeEvent } from "react";
 import Image from "next/image";
+import {
+  ALLOWED_EVIDENCE_MIME_TYPES,
+  MAX_EVIDENCE_FILE_SIZE_BYTES,
+  MAX_EVIDENCE_FILE_SIZE_MB,
+} from "@/lib/driver-trip/types";
 
 export function PhotoUploadInput({
   id = "evidencePhoto",
@@ -30,14 +35,13 @@ export function PhotoUploadInput({
       return;
     }
 
-    // 5 MB limit
-    if (file.size > 5 * 1024 * 1024) {
-      setError("File exceeds maximum allowed size of 5 MB.");
+    if (file.size > MAX_EVIDENCE_FILE_SIZE_BYTES) {
+      setError(`File exceeds maximum allowed size of ${MAX_EVIDENCE_FILE_SIZE_MB} MB.`);
       clearPhoto();
       return;
     }
 
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    if (!ALLOWED_EVIDENCE_MIME_TYPES.includes(file.type)) {
       setError("Please select a JPEG, PNG, or WEBP image.");
       clearPhoto();
       return;

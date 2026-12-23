@@ -649,7 +649,7 @@ export async function getMaintenanceRequests(
     linkedRecordId: r.linkedRecordId,
     idempotencyKey: r.idempotencyKey,
     createdAt: r.createdAt,
-    updatedAt: r.updateAt ?? r.createdAt,
+    updatedAt: r.updatedAt,
     hasCostReport: !!r.costReport,
     serviceMileage: r.vehicle?.serviceMileage ?? null,
     lastServiceOdometer: r.vehicle?.lastServiceOdometer ?? null,
@@ -956,11 +956,12 @@ export async function reportMaintenanceCompletion(
       );
     }
 
+    const costValue = completionData.actualCost ?? completionData.cost;
+
     const actualCost =
-      (completionData.actualCost ?? completionData.cost) !== null &&
-      (completionData.actualCost ?? completionData.cost) !== undefined
-        ? new Prisma.Decimal(completionData.actualCost ?? completionData.cost)
-        : new Prisma.Decimal(0);
+      costValue == null
+        ? new Prisma.Decimal(0)
+        : new Prisma.Decimal(costValue);
     const odometer =
       completionData.odometer !== null && completionData.odometer !== undefined
         ? new Prisma.Decimal(completionData.odometer)

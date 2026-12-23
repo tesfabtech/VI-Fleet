@@ -94,18 +94,19 @@ test("Vehicle creation & editing with GPS device assignment, replacement, unassi
     };
 
     const baseVehicleInput = {
-      vin: null,
-      make: "Toyota",
-      model: "Hilux",
-      year: 2024,
-      color: "White",
-      vehicleType: "Pickup",
-      status: "ACTIVE" as const,
-      availability: "AVAILABLE" as const,
-      fuelType: "Diesel",
-      seatingCapacity: 5,
-      currentOdometer: "1200",
-      notes: null,
+       vin: null,
+       make: "Toyota",
+       model: "Hilux",
+       year: 2024,
+       color: "White",
+       vehicleType: "Pickup",
+       status: "ACTIVE" as const,
+       availability: "AVAILABLE" as const,
+       fuelType: "Diesel",
+       seatingCapacity: 5,
+       currentOdometer: "1200",
+       serviceMileage: null,
+       notes: null,
     };
 
     // 1. Create vehicle without GPS device

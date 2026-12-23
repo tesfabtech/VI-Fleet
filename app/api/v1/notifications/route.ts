@@ -1,62 +1,52 @@
-import { NextResponse } from "next/server";
-import { auth } from "@/auth";
+
+import { NextRequest, NextResponse } from "next/server";
+import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
 import {
   getHeaderNotificationsForActor,
   markHeaderNotificationsReadForActor,
 } from "@/lib/notifications/service";
-import { prisma } from "@/lib/prisma";
-import { getAuthorizationContext } from "@/lib/rbac";
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-async function getAuthenticatedOrgUser() {
-  const session = await auth();
-  if (!session?.user?.id) return null;
-
-  const user = await prisma.user.findFirst({
-    where: {
-      id: session.user.id,
-      status: "ACTIVE",
-      deletedAt: null,
-      organization: {
-        deletedAt: null,
-        status: "ACTIVE",
-      },
-    },
-    select: {
-      id: true,
-      organizationId: true,
-    },
-  });
-
-  if (!user || !user.organizationId) return null;
-  return { userId: user.id, organizationId: user.organizationId };
+async function getAuthenticatedOrgUser(req: NextRequest | Request) {
+  try {
+    const authContext = await resolveAuthContext(req);
+    return {
+      userId: authContext.userId,
+      organizationId: authContext.organizationId,
+      rbacContext: authContext.rbacContext,
+    };
+  } catch {
+    return null;
+  }
 }
 
-export async function GET() {
-  const actor = await getAuthenticatedOrgUser();
+export async function GET(req: NextRequest) {
+  const actor = await getAuthenticatedOrgUser(req);
+
   if (!actor) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const authContext = await getAuthorizationContext();
   const payload = await getHeaderNotificationsForActor({
     organizationId: actor.organizationId,
     userId: actor.userId,
-    authContext,
+    authContext: actor.rbacContext,
   });
 
   return NextResponse.json(payload);
 }
 
 export async function PATCH(request: Request) {
-  const actor = await getAuthenticatedOrgUser();
+  const actor = await getAuthenticatedOrgUser(request);
+
   if (!actor) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   let body: { notificationId?: unknown; markAll?: unknown } = {};
+
   try {
     body = await request.json();
   } catch {
@@ -64,13 +54,13 @@ export async function PATCH(request: Request) {
   }
 
   if (body.markAll === true) {
-    const authContext = await getAuthorizationContext();
     const result = await markHeaderNotificationsReadForActor({
       organizationId: actor.organizationId,
       userId: actor.userId,
-      authContext,
+      authContext: actor.rbacContext,
       markAll: true,
     });
+
     return NextResponse.json(result);
   }
 
@@ -78,13 +68,13 @@ export async function PATCH(request: Request) {
     typeof body.notificationId === "string" &&
     UUID_REGEX.test(body.notificationId)
   ) {
-    const authContext = await getAuthorizationContext();
     const result = await markHeaderNotificationsReadForActor({
       organizationId: actor.organizationId,
       userId: actor.userId,
-      authContext,
+      authContext: actor.rbacContext,
       notificationId: body.notificationId,
     });
+
     return NextResponse.json(result);
   }
 

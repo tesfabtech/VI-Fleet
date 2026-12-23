@@ -133,14 +133,14 @@ export function computeNextServiceOdometer(
 
 /**
  * Authoritative preventive maintenance eligibility check.
- * 
+ *
  * A vehicle is eligible for preventive maintenance scheduling when:
  * 1. All required mileage fields are valid (currentOdometer, nextServiceOdometer, serviceMileage)
  * 2. Remaining mileage (nextServiceOdometer - currentOdometer) <= 500 KM
- * 
+ *
  * This is the single source of truth for eligibility. All other code paths
  * (notification counts, scheduling, request creation, dashboard) must use this.
- * 
+ *
  * @param vehicle - Vehicle object with currentOdometer, nextServiceOdometer, serviceMileage fields
  * @returns true if eligible for preventive maintenance, false otherwise
  */
@@ -205,7 +205,7 @@ export function computeRemainingMileagePercentage(vehicle: {
 /**
  * Computes the authoritative service condition based on remaining mileage in KM.
  * This replaces the percentage-based computeServiceCondition for consistency.
- * 
+ *
  * Thresholds:
  * - NOT_CONFIGURED: required mileage fields are null or invalid
  * - OVERDUE: remainingMileage <= 0 (service is past due)

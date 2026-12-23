@@ -1,8 +1,8 @@
 # VI-Fleet Project: Merge Resolution & Integration Report
 
-**Date**: December 22, 2026  
-**Branch**: `feature/maintenance-fuel-improvements`  
-**Merged From**: `origin/main`  
+**Date**: December 22, 2026
+**Branch**: `feature/maintenance-fuel-improvements`
+**Merged From**: `origin/main`
 **Status**: ✅ Successfully Merged and Deployed
 
 ---
@@ -23,7 +23,7 @@ Additional post-merge fixes were applied to resolve database schema synchronizat
 ### Files with Conflicts: 6
 
 #### 1. `.gitignore` - **RESOLVED**
-**Conflict Type**: Both branches added new ignore patterns  
+**Conflict Type**: Both branches added new ignore patterns
 **Resolution Strategy**: Combined both versions
 - Removed malformed duplicate entries (`n o d e _ m o d u l e s /`)
 - Preserved all unique ignore patterns from both branches
@@ -31,7 +31,7 @@ Additional post-merge fixes were applied to resolve database schema synchronizat
 - **Result**: Complete .gitignore with all patterns from both branches
 
 #### 2. `lib/dashboard.ts` - **RESOLVED**
-**Conflict Type**: Routing logic divergence  
+**Conflict Type**: Routing logic divergence
 **Resolution Strategy**: Merged main's improved logic with feature's requirements
 - Adopted main branch's improved routing that checks `hasExplicitDriverIdentity` early (priority 5)
 - Changed driver destination from `/driver` to `/dashboard` for unified interface
@@ -39,7 +39,7 @@ Additional post-merge fixes were applied to resolve database schema synchronizat
 - **Result**: Cohesive routing with improved driver identity checks
 
 #### 3. `app/transport/maintenance/page.tsx` - **RESOLVED**
-**Conflict Type**: Complete page redesign (527 lines vs 204 lines)  
+**Conflict Type**: Complete page redesign (527 lines vs 204 lines)
 **Resolution Strategy**: Used feature branch version
 - Feature branch: Complete dashboard redesign with summary cards, tabs, paginated history table
 - Main branch: Simpler version without advanced features
@@ -47,19 +47,19 @@ Additional post-merge fixes were applied to resolve database schema synchronizat
 - **Result**: Modern maintenance dashboard with enhanced UX
 
 #### 4. `app/transport/maintenance/records/page.tsx` - **RESOLVED**
-**Conflict Type**: Design consistency  
+**Conflict Type**: Design consistency
 **Resolution Strategy**: Used feature branch version
 - Maintained consistency with main maintenance page redesign
 - **Result**: Unified maintenance section design
 
 #### 5. `app/transport/maintenance/schedules/page.tsx` - **RESOLVED**
-**Conflict Type**: Design consistency  
+**Conflict Type**: Design consistency
 **Resolution Strategy**: Used feature branch version
 - Maintained consistency with main maintenance page redesign
 - **Result**: Unified maintenance section design
 
 #### 6. `prisma/schema.prisma` - **RESOLVED** (Critical)
-**Conflict Type**: Schema divergence - both branches added models  
+**Conflict Type**: Schema divergence - both branches added models
 **Resolution Strategy**: Merged both feature sets without deletion
 
 **Feature Branch Models Preserved**:
@@ -88,10 +88,10 @@ Additional post-merge fixes were applied to resolve database schema synchronizat
 ## Post-Merge Issues & Fixes
 
 ### Issue 1: Database Schema Drift
-**Problem**: Database was out of sync with merged schema  
+**Problem**: Database was out of sync with merged schema
 **Error**: Migration history showed pending migration `20261219171000_mobile_auth_sessions`
 
-**Root Cause**: 
+**Root Cause**:
 - Feature branch had migrations dated after main's mobile auth migration
 - Database drift between migration history and actual schema state
 
@@ -103,11 +103,11 @@ Additional post-merge fixes were applied to resolve database schema synchronizat
 **Result**: All 57 migrations recognized as applied, database in sync
 
 ### Issue 2: Raw SQL Query Column Names
-**Problem**: Runtime error `column "organizationId" does not exist`  
-**Location**: `lib/maintenance/queries.ts` line 581-589  
+**Problem**: Runtime error `column "organizationId" does not exist`
+**Location**: `lib/maintenance/queries.ts` line 581-589
 **Error Context**: Maintenance dashboard query for vehicles due for service
 
-**Root Cause**: 
+**Root Cause**:
 Raw SQL query used Prisma model field names (camelCase) instead of actual database column names (snake_case)
 
 **Fixed Column Names**:
@@ -139,7 +139,7 @@ WHERE "organization_id" = ${organizationId}
 2b88bc9 (HEAD -> feature/maintenance-fuel-improvements, origin/feature/maintenance-fuel-improvements)
 │   fix: use snake_case column names in raw SQL query for maintenance dashboard
 │
-fdff932 
+fdff932
 │   Merge latest main into maintenance fuel improvements
 │   ├── Resolved 6 conflicts
 │   ├── Merged fuel/maintenance + mobile auth models
@@ -274,23 +274,23 @@ fdff932
 ## Technical Decisions & Rationale
 
 ### 1. Schema Merge Strategy
-**Decision**: Add mobile auth models without removing fuel/maintenance models  
+**Decision**: Add mobile auth models without removing fuel/maintenance models
 **Rationale**: Both feature sets are independent and can coexist. Removing either would break functionality.
 
 ### 2. User Model Relations
-**Decision**: Add `mobileAuthSessions` relation to existing User model  
+**Decision**: Add `mobileAuthSessions` relation to existing User model
 **Rationale**: Mobile auth is a user-level feature. Placing it in User model maintains data model cohesion.
 
 ### 3. Maintenance Page Design
-**Decision**: Keep feature branch's comprehensive redesign (527 lines vs 204 lines)  
+**Decision**: Keep feature branch's comprehensive redesign (527 lines vs 204 lines)
 **Rationale**: Feature branch had substantial UX improvements including summary cards, tabs, and paginated tables that provide better user experience.
 
 ### 4. Driver Routing
-**Decision**: Change driver destination from `/driver` to `/dashboard`  
+**Decision**: Change driver destination from `/driver` to `/dashboard`
 **Rationale**: Main branch introduced a unified driver interface at `/dashboard` that provides better experience than separate `/driver` route.
 
 ### 5. Raw SQL Query Approach
-**Decision**: Fix column names rather than rewrite as Prisma query  
+**Decision**: Fix column names rather than rewrite as Prisma query
 **Rationale**: The query calculates remaining mileage using database-level arithmetic (`nextServiceOdometer - currentOdometer`). Raw SQL is appropriate and performant for this use case.
 
 ---
@@ -298,18 +298,18 @@ fdff932
 ## Known Issues & Technical Debt
 
 ### 1. Migration History Complexity
-**Issue**: Feature branch has migrations dated after main's migrations, creating non-linear history  
-**Impact**: Low - Resolved with `prisma migrate resolve`  
+**Issue**: Feature branch has migrations dated after main's migrations, creating non-linear history
+**Impact**: Low - Resolved with `prisma migrate resolve`
 **Future Action**: Consider squashing migrations before next major release
 
 ### 2. No Automated Tests for Merge
-**Issue**: Merge resolution was manual without automated test coverage  
-**Impact**: Medium - Risk of regression in integrated features  
+**Issue**: Merge resolution was manual without automated test coverage
+**Impact**: Medium - Risk of regression in integrated features
 **Future Action**: Add integration tests for fuel/maintenance + mobile auth workflows
 
 ### 3. Database Push Used Instead of Migration
-**Issue**: Used `prisma db push` to sync schema instead of creating proper migration  
-**Impact**: Low in development, could be problematic in production  
+**Issue**: Used `prisma db push` to sync schema instead of creating proper migration
+**Impact**: Low in development, could be problematic in production
 **Future Action**: Create a consolidated migration for the merged state before production deployment
 
 ---
@@ -407,6 +407,6 @@ git push origin feature/maintenance-fuel-improvements
 
 ---
 
-**Report Generated**: December 22, 2026, 9:53 PM  
-**Author**: Kiro AI Development Assistant  
+**Report Generated**: December 22, 2026, 9:53 PM
+**Author**: Kiro AI Development Assistant
 **Project**: VI-Fleet Management System

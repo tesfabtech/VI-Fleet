@@ -21,6 +21,7 @@ import {
   type EvaluatedVehicleCandidate,
 } from "@/lib/trip-scheduling";
 import { parseAddisDateTime } from "@/lib/request-schedule";
+import { dispatchRecentAlertsForTrip } from "@/lib/notifications/push-dispatch-service";
 import {
   assertNoOtherActiveTripInTx,
   getSchedulingCandidatesForWindow,
@@ -547,6 +548,13 @@ export async function scheduleOrReassignTrip(
       return { error: outcome.error, staleConflict: outcome.staleConflict };
     }
 
+    await dispatchRecentAlertsForTrip({
+      organizationId: ctx.organizationId,
+      tripId: outcome.tripId,
+      alertTypes: ["TRIP_ASSIGNED_TO_DRIVER", "TRIP_SCHEDULED"],
+      since: new Date(Date.now() - 60_000),
+    });
+
     revalidateTripPaths(outcome.tripId, requestId);
     return {
       ok: true,
@@ -917,31 +925,60 @@ export async function updateTripLifecycleStatus(
         await finalizeTripTrackingSummary(tx, organizationId, trip.id, now);
       }
 
+      const driverAlertUser = trip.driver.userId;
+      const cancelAlerts: Prisma.AlertCreateManyInput[] = [
+        {
+          organizationId,
+          recipientUserId: trip.transportationRequest.requestedById,
+          tripId: trip.id,
+          vehicleId: trip.vehicle.id,
+          driverId: trip.driver.id,
+          alertType: wasInProgress
+            ? "TRIP_BREAKDOWN_REPORTED"
+            : "TRIP_DISPATCH_CANCELLED",
+          severity: wasInProgress ? "CRITICAL" : "WARNING",
+          title: `${wasInProgress ? "[BREAKDOWN] " : ""}Trip Cancelled: ${trip.transportationRequest.purpose}`.slice(
+            0,
+            200,
+          ),
+          message: `${actorName} cancelled trip for ${trip.transportationRequest.origin} → ${trip.transportationRequest.destination} (Vehicle ${trip.vehicle.registrationNumber}). Reason: ${statusNote}. Request returned to Awaiting Dispatch (vehicle: ${nextAvailability ?? "updated"}).`,
+          entityType: "TRANSPORTATION_REQUEST",
+          entityId: trip.transportationRequest.id,
+          actionUrl: `/department/requests/${trip.transportationRequest.id}`,
+          idempotencyKey: `trip:${trip.id}:cancel:${now.getTime()}:req`.slice(0, 255),
+          status: "OPEN",
+          occurredAt: now,
+        },
+      ];
+
+      if (
+        driverAlertUser &&
+        driverAlertUser !== trip.transportationRequest.requestedById
+      ) {
+        cancelAlerts.push({
+          organizationId,
+          recipientUserId: driverAlertUser,
+          tripId: trip.id,
+          vehicleId: trip.vehicle.id,
+          driverId: trip.driver.id,
+          alertType: "TRIP_CANCELLED",
+          severity: wasInProgress ? "CRITICAL" : "WARNING",
+          title: `Trip Cancelled: ${trip.transportationRequest.purpose}`.slice(
+            0,
+            200,
+          ),
+          message: `${actorName} cancelled your assigned trip (${trip.transportationRequest.origin} → ${trip.transportationRequest.destination}). Reason: ${statusNote}.`,
+          entityType: "TRIP",
+          entityId: trip.id,
+          actionUrl: `/driver/trips/${trip.id}`,
+          idempotencyKey: `trip:${trip.id}:cancel:${now.getTime()}:drv`.slice(0, 255),
+          status: "OPEN",
+          occurredAt: now,
+        });
+      }
+
       await tx.alert.createMany({
-        data: [
-          {
-            organizationId,
-            recipientUserId: trip.transportationRequest.requestedById,
-            tripId: trip.id,
-            vehicleId: trip.vehicle.id,
-            driverId: trip.driver.id,
-            alertType: wasInProgress
-              ? "TRIP_BREAKDOWN_REPORTED"
-              : "TRIP_DISPATCH_CANCELLED",
-            severity: wasInProgress ? "CRITICAL" : "WARNING",
-            title: `${wasInProgress ? "[BREAKDOWN] " : ""}Trip Cancelled: ${trip.transportationRequest.purpose}`.slice(
-              0,
-              200,
-            ),
-            message: `${actorName} cancelled trip for ${trip.transportationRequest.origin} → ${trip.transportationRequest.destination} (Vehicle ${trip.vehicle.registrationNumber}). Reason: ${statusNote}. Request returned to Awaiting Dispatch (vehicle: ${nextAvailability ?? "updated"}).`,
-            entityType: "TRANSPORTATION_REQUEST",
-            entityId: trip.transportationRequest.id,
-            actionUrl: `/department/requests/${trip.transportationRequest.id}`,
-            idempotencyKey: `trip:${trip.id}:cancel:${now.getTime()}:req`.slice(0, 255),
-            status: "OPEN",
-            occurredAt: now,
-          },
-        ],
+        data: cancelAlerts,
         skipDuplicates: true,
       });
 
@@ -963,6 +1000,17 @@ export async function updateTripLifecycleStatus(
         updatedAt: new Date().toISOString(),
       });
     }
+
+    await dispatchRecentAlertsForTrip({
+      organizationId,
+      tripId,
+      alertTypes: [
+        "TRIP_CANCELLED",
+        "TRIP_DISPATCH_CANCELLED",
+        "TRIP_BREAKDOWN_REPORTED",
+      ],
+      since: new Date(Date.now() - 60_000),
+    });
 
     revalidateTripPaths(tripId, outcome.requestId);
     return {

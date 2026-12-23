@@ -88,10 +88,10 @@ function calculateMileageTracking(
 /**
  * AUTHORITATIVE: Recalculates ONLY remaining mileage fields when current odometer changes.
  * Preserves the existing service cycle (lastServiceOdometer, nextServiceOdometer, serviceMileage).
- * 
+ *
  * This is used for ordinary odometer updates (manual edits, trip completions).
  * DO NOT use this when resetting the service cycle after preventive maintenance verification.
- * 
+ *
  * @param currentOdometer - New current odometer reading
  * @param existingNextServiceOdometer - Existing next service odometer (from current cycle)
  * @param existingServiceMileage - Existing service mileage interval

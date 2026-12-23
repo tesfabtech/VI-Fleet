@@ -13,6 +13,7 @@ import { requireTransportManagerRole, requireDriverRole } from "./auth-context";
 import { formatAddisDateTime } from "@/lib/department-auth";
 import { appendTripHistoryEntry } from "@/lib/trip-scheduling";
 import { validateEndingOdometer } from "./odometer-service";
+import { dispatchPushForAlertsSafely } from "@/lib/notifications/push-dispatch-service";
 
 export async function reviewCompletionReport(
   reportId: string,
@@ -29,7 +30,7 @@ export async function reviewCompletionReport(
     throw new ValidationError("Please provide a reason or clarification instructions (at least 5 characters).");
   }
 
-  return await prisma.$transaction(async (tx) => {
+  const { updatedReport, createdAlertId } = await prisma.$transaction(async (tx) => {
     const report = await tx.tripCompletionReport.findFirst({
       where: {
         id: reportId,
@@ -89,24 +90,37 @@ export async function reviewCompletionReport(
     });
 
     // Alert driver if clarification requested
+    let createdAlertId: string | null = null;
     if (input.action === "REQUEST_CLARIFICATION") {
-      await tx.alert.create({
+      const alert = await tx.alert.create({
         data: {
           organizationId: authContext.organizationId,
           tripId: report.tripId,
           driverId: report.submittedByDriverId,
+          recipientUserId: report.trip.driver.userId ?? null,
           alertType: "COMPLETION_CLARIFICATION_REQUESTED",
           severity: "WARNING",
           title: `Clarification Requested on Trip Completion: ${report.trip.transportationRequest.purpose}`.slice(0, 200),
           message: `Manager ${authContext.userName} requested clarification on your completion report: ${input.reviewNotes}. Please submit a revision.`,
+          entityType: "TRIP",
+          entityId: report.tripId,
+          actionUrl: `/driver/trips/${report.tripId}`,
           status: "OPEN",
           occurredAt: now,
         },
+        select: { id: true },
       });
+      createdAlertId = alert.id;
     }
 
-    return updatedReport;
+    return { updatedReport, createdAlertId };
   });
+
+  if (createdAlertId) {
+    await dispatchPushForAlertsSafely([createdAlertId]);
+  }
+
+  return updatedReport;
 }
 
 export async function submitCompletionRevision(

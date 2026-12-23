@@ -119,7 +119,7 @@ export async function getEligiblePreventiveVehicles(
       remainingMileagePercentage: Prisma.Decimal | null;
     }>
   >(Prisma.sql`
-    SELECT 
+    SELECT
       id,
       registration_number as "registrationNumber",
       make,

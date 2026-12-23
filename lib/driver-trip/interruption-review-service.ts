@@ -22,6 +22,7 @@ import {
 import { closeSmartphoneSessionsForTripInTx } from "@/lib/gps/smartphone-session-service";
 import { finalizeTripTrackingSummary } from "@/lib/gps/trip-summary-service";
 import { publishVehicleTrackingUpdate } from "@/lib/gps/realtime-hub";
+import { dispatchPushForAlertsSafely } from "@/lib/notifications/push-dispatch-service";
 
 export async function decideInterruptionReport(
   reportId: string,
@@ -35,6 +36,7 @@ export async function decideInterruptionReport(
   }
 
   const vehicleIdsToNotify = new Set<string>();
+  const alertIdsToPush: string[] = [];
 
   const result = await prisma.$transaction(async (tx) => {
     if (!isUuid(reportId)) {
@@ -210,20 +212,28 @@ export async function decideInterruptionReport(
       }
       vehicleIdsToNotify.add(trip.vehicle.id);
 
-      await tx.alert.create({
+      const cancelledAlert = await tx.alert.create({
         data: {
           organizationId: authContext.organizationId,
           tripId: trip.id,
           vehicleId: trip.vehicle.id,
           driverId: trip.driver.id,
+          recipientUserId: trip.driver.userId ?? null,
           alertType: "TRIP_CANCELLED",
           severity: "CRITICAL",
           title: `Trip Cancelled: ${trip.transportationRequest.purpose}`.slice(0, 200),
           message: `Manager ${authContext.userName} cancelled trip for ${trip.transportationRequest.department.name} following an interruption (${report.category}). Reason: ${reason}. Vehicle availability: ${nextAvailability ?? "updated"}.`,
+          entityType: "TRIP",
+          entityId: trip.id,
+          actionUrl: `/driver/trips/${trip.id}`,
           status: "OPEN",
           occurredAt: now,
         },
+        select: { id: true },
       });
+      if (trip.driver.userId) {
+        alertIdsToPush.push(cancelledAlert.id);
+      }
 
       return { report: updatedReport, trip: updatedTrip };
     }
@@ -468,6 +478,10 @@ export async function decideInterruptionReport(
       vehicleId: vid,
       updatedAt: new Date().toISOString(),
     });
+  }
+
+  if (alertIdsToPush.length > 0) {
+    await dispatchPushForAlertsSafely(alertIdsToPush);
   }
 
   return result;

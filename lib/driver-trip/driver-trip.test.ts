@@ -21,14 +21,32 @@ import {
   NotFoundError,
   ConflictError,
   UnauthorizedError,
+  ServiceError,
   ALLOWED_EVIDENCE_MIME_TYPES,
   MAX_EVIDENCE_FILE_SIZE_BYTES,
+  MAX_EVIDENCE_FILE_SIZE_MB,
+  TRIP_START_FUTURE_DATE_ERROR_CODE,
+  TRIP_START_FUTURE_DATE_MESSAGE,
+  assertTripStartDateAllowed,
+  getTripStartEligibility,
+  isTripScheduledForFutureDate,
+  precheckStartTripBeforeEvidenceUpload,
+  validateEvidenceUploadInput,
 } from "./types";
 import {
   canTransitionTripStatus,
   appendTripHistoryEntry,
   parseTripNotesAndHistory,
 } from "@/lib/trip-scheduling";
+import {
+  MAX_STORAGE_UPLOAD_RETRIES,
+  computeStorageRetryDelayMs,
+  extractNetworkErrorCode,
+  isTransientTransportStorageError,
+  persistTripEvidenceWithCleanup,
+  uploadEvidenceObjectWithRetry,
+  type EvidenceUploadAttemptLog,
+} from "./evidence-upload-retry";
 
 // ============================================================
 // 1. ODOMETER SANITIZATION & CONVERSION
@@ -187,18 +205,65 @@ test("calculateTripDistance returns exact rounded subtraction or null", () => {
 // 4. EVIDENCE UPLOAD CONSTRAINTS & VALIDATION
 // ============================================================
 
-test("evidence upload rules enforce allowed MIME types and 5MB size limit", () => {
+test("evidence upload rules enforce allowed MIME types and 15MB size limit", () => {
   assert.deepEqual(ALLOWED_EVIDENCE_MIME_TYPES, ["image/jpeg", "image/png", "image/webp"]);
-  assert.equal(MAX_EVIDENCE_FILE_SIZE_BYTES, 5 * 1024 * 1024);
+  assert.equal(MAX_EVIDENCE_FILE_SIZE_MB, 15);
+  assert.equal(MAX_EVIDENCE_FILE_SIZE_BYTES, 15 * 1024 * 1024);
 
-  // Check acceptable MIME types
+  // Check acceptable MIME types pass up to exact 15 MB limit
   for (const mime of ["image/jpeg", "image/png", "image/webp"]) {
     assert.ok(ALLOWED_EVIDENCE_MIME_TYPES.includes(mime));
+    assert.doesNotThrow(() =>
+      validateEvidenceUploadInput({
+        mimeType: mime,
+        byteLength: MAX_EVIDENCE_FILE_SIZE_BYTES,
+      }),
+    );
   }
 
-  // Check rejected MIME types
-  for (const mime of ["application/pdf", "image/gif", "text/plain", "video/mp4"]) {
-    assert.ok(!ALLOWED_EVIDENCE_MIME_TYPES.includes(mime));
+  // Check near-limit upload (14.99 MB) passes
+  assert.doesNotThrow(() =>
+    validateEvidenceUploadInput({
+      mimeType: "image/jpeg",
+      byteLength: Math.floor(14.99 * 1024 * 1024),
+    }),
+  );
+
+  // Oversized buffer (> 15 MB) is rejected independently with 413 PAYLOAD_TOO_LARGE
+  assert.throws(
+    () =>
+      validateEvidenceUploadInput({
+        mimeType: "image/jpeg",
+        byteLength: MAX_EVIDENCE_FILE_SIZE_BYTES + 1,
+      }),
+    (err: unknown) =>
+      err instanceof ServiceError &&
+      err.statusCode === 413 &&
+      err.code === "PAYLOAD_TOO_LARGE" &&
+      err.message.includes("15 MB"),
+  );
+
+  // Empty buffer is rejected with 422 ValidationError
+  assert.throws(
+    () =>
+      validateEvidenceUploadInput({
+        mimeType: "image/png",
+        byteLength: 0,
+      }),
+    (err: unknown) => err instanceof ValidationError && err.message.includes("empty"),
+  );
+
+  // Unsupported MIME types (and missing MIME type) are rejected with 422 ValidationError
+  for (const mimeType of ["application/pdf", "image/gif", "text/plain", "video/mp4", ""]) {
+    assert.ok(!ALLOWED_EVIDENCE_MIME_TYPES.includes(mimeType));
+    assert.throws(
+      () =>
+        validateEvidenceUploadInput({
+          mimeType,
+          byteLength: 1024,
+        }),
+      (err: unknown) => err instanceof ValidationError && err.message.includes("Unsupported image type"),
+    );
   }
 });
 
@@ -703,5 +768,620 @@ test("serializeCompletionReport and serializeCompletionRevision convert Decimal 
   };
   const serializedRev = serializeCompletionRevision(rawRev);
   assert.equal(serializedRev.submittedEndOdometer, null);
+});
+
+// ============================================================
+// 10. EVIDENCE STORAGE RELIABILITY & RETRY HARDENING
+// ============================================================
+
+function makeTransportError(code: string) {
+  return {
+    name: "StorageUnknownError",
+    message: "fetch failed",
+    originalError: new TypeError("fetch failed", { cause: { code } }),
+  };
+}
+
+test("evidence storage upload succeeds on first attempt without retrying", async () => {
+  const keysSeen: string[] = [];
+  const sleeps: number[] = [];
+  const logs: EvidenceUploadAttemptLog[] = [];
+  let clock = 1000;
+
+  const result = await uploadEvidenceObjectWithRetry({
+    storageKey: "organizations/org/trips/trip/evidence/uuid-1.jpg",
+    fileSizeBytes: 1_231_813,
+    mimeType: "image/jpeg",
+    uploadAttempt: async (key) => {
+      keysSeen.push(key);
+      clock += 250;
+      return { error: null };
+    },
+    inspectExistingObject: async () => {
+      throw new Error("Should not inspect on clean first-attempt success");
+    },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    now: () => clock,
+    log: (entry) => logs.push(entry),
+  });
+
+  assert.equal(result.attempts, 1);
+  assert.equal(result.recoveredFromDuplicate, false);
+  assert.deepEqual(keysSeen, ["organizations/org/trips/trip/evidence/uuid-1.jpg"]);
+  assert.deepEqual(sleeps, []);
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0]!.outcome, "succeeded");
+  assert.equal(logs[0]!.fileSizeBytes, 1_231_813);
+  assert.equal(logs[0]!.durationMs, 250);
+  assert.equal(logs[0]!.attempt, 1);
+});
+
+test("evidence storage upload retries ECONNRESET with same key and exponential backoff with jitter", async () => {
+  const keysSeen: string[] = [];
+  const sleeps: number[] = [];
+  const logs: EvidenceUploadAttemptLog[] = [];
+  const storageKey = "organizations/org/trips/trip/evidence/same-uuid.jpg";
+  let clock = 0;
+
+  const result = await uploadEvidenceObjectWithRetry({
+    storageKey,
+    fileSizeBytes: 512_000,
+    mimeType: "image/jpeg",
+    uploadAttempt: async (key) => {
+      keysSeen.push(key);
+      clock += 100;
+      if (keysSeen.length === 1) {
+        return { error: makeTransportError("ECONNRESET") };
+      }
+      return { error: null };
+    },
+    inspectExistingObject: async () => ({ data: null, error: null }),
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    now: () => clock,
+    random: () => 0.5,
+    log: (entry) => logs.push(entry),
+  });
+
+  assert.equal(result.attempts, 2);
+  assert.equal(result.recoveredFromDuplicate, false);
+  assert.deepEqual(keysSeen, [storageKey, storageKey]);
+  assert.equal(sleeps.length, 1);
+  assert.equal(sleeps[0], computeStorageRetryDelayMs(0, () => 0.5));
+  assert.equal(logs[0]!.outcome, "retrying");
+  assert.equal(logs[0]!.errorName, "StorageUnknownError");
+  assert.equal(logs[0]!.networkErrorCode, "ECONNRESET");
+  assert.equal(logs[0]!.httpStatus, null);
+  assert.equal(logs[1]!.outcome, "succeeded");
+});
+
+test("evidence storage upload classifies all supported transient codes and exhausts after 2 retries", async () => {
+  for (const code of [
+    "ECONNRESET",
+    "ETIMEDOUT",
+    "EPIPE",
+    "UND_ERR_SOCKET",
+    "UND_ERR_CONNECT_TIMEOUT",
+  ]) {
+    const err = makeTransportError(code);
+    assert.equal(extractNetworkErrorCode(err), code);
+    assert.equal(isTransientTransportStorageError(err), true);
+  }
+
+  const keysSeen: string[] = [];
+  const sleeps: number[] = [];
+  const logs: EvidenceUploadAttemptLog[] = [];
+  const storageKey = "organizations/org/trips/trip/evidence/exhaust-uuid.webp";
+
+  await assert.rejects(
+    () =>
+      uploadEvidenceObjectWithRetry({
+        storageKey,
+        fileSizeBytes: 2_000_000,
+        mimeType: "image/webp",
+        uploadAttempt: async (key) => {
+          keysSeen.push(key);
+          return { error: makeTransportError("UND_ERR_SOCKET") };
+        },
+        inspectExistingObject: async () => ({ data: null, error: null }),
+        sleep: async (ms) => {
+          sleeps.push(ms);
+        },
+        random: () => 1,
+        log: (entry) => logs.push(entry),
+      }),
+    (err: unknown) =>
+      err instanceof ServiceError &&
+      err.statusCode === 502 &&
+      err.code === "STORAGE_TRANSIENT_ERROR" &&
+      !err.message.includes(storageKey) &&
+      !err.message.includes("UND_ERR_SOCKET"),
+  );
+
+  assert.equal(MAX_STORAGE_UPLOAD_RETRIES, 2);
+  assert.equal(keysSeen.length, 3);
+  assert.deepEqual(keysSeen, [storageKey, storageKey, storageKey]);
+  assert.equal(sleeps.length, 2);
+  assert.ok(sleeps[1]! > sleeps[0]!);
+  assert.equal(logs.at(-1)!.outcome, "failed");
+  assert.equal(logs.at(-1)!.networkErrorCode, "UND_ERR_SOCKET");
+});
+
+test("evidence storage upload does not retry permanent API errors or unknown errors", async () => {
+  const permanentErrors = [
+    { name: "StorageApiError", message: "Forbidden", status: 403, statusCode: "403", code: "AccessDenied" },
+    { name: "StorageApiError", message: "Payload too large", status: 413, statusCode: "413" },
+    { name: "StorageApiError", message: "Unsupported mime", status: 415, statusCode: "415" },
+    { name: "StorageApiError", message: "Internal error", status: 500, statusCode: "500" },
+    { name: "StorageUnknownError", message: "Unexpected error", originalError: new Error("boom") },
+  ];
+
+  for (const permanentError of permanentErrors) {
+    assert.equal(isTransientTransportStorageError(permanentError), false);
+    let attempts = 0;
+    const logs: EvidenceUploadAttemptLog[] = [];
+    const secretKey = "organizations/org/trips/trip/evidence/secret-key.jpg";
+
+    await assert.rejects(
+      () =>
+        uploadEvidenceObjectWithRetry({
+          storageKey: secretKey,
+          fileSizeBytes: 1024,
+          mimeType: "image/jpeg",
+          uploadAttempt: async () => {
+            attempts += 1;
+            return { error: permanentError };
+          },
+          inspectExistingObject: async () => ({ data: null, error: null }),
+          sleep: async () => {
+            throw new Error("Should not sleep on permanent error");
+          },
+          log: (entry) => logs.push(entry),
+        }),
+      (err: unknown) =>
+        err instanceof ServiceError &&
+        err.statusCode === 502 &&
+        err.code === "STORAGE_UPLOAD_ERROR" &&
+        !err.message.includes(secretKey),
+    );
+
+    assert.equal(attempts, 1);
+    assert.equal(logs[0]!.outcome, "failed");
+    assert.equal(logs[0]!.retryable, false);
+  }
+});
+
+test("duplicate error after uncertain retry succeeds only when existing object metadata matches", async () => {
+  const storageKey = "organizations/org/trips/trip/evidence/dup-uuid.jpg";
+  const duplicateError = {
+    name: "StorageApiError",
+    message: "The resource already exists",
+    status: 409,
+    statusCode: "409",
+    code: "ResourceAlreadyExists",
+  };
+
+  // 1. Valid recovery: attempt 1 ECONNRESET -> attempt 2 409 -> metadata matches
+  let attempts = 0;
+  let inspectedKey: string | null = null;
+  const recovered = await uploadEvidenceObjectWithRetry({
+    storageKey,
+    fileSizeBytes: 123_456,
+    mimeType: "image/jpeg",
+    uploadAttempt: async () => {
+      attempts += 1;
+      return attempts === 1
+        ? { error: makeTransportError("ECONNRESET") }
+        : { error: duplicateError };
+    },
+    inspectExistingObject: async (key) => {
+      inspectedKey = key;
+      return { data: { size: 123_456, contentType: "image/jpeg" }, error: null };
+    },
+    sleep: async () => {},
+    log: () => {},
+  });
+  assert.equal(recovered.attempts, 2);
+  assert.equal(recovered.recoveredFromDuplicate, true);
+  assert.equal(inspectedKey, storageKey);
+
+  // 2. Metadata size mismatch must NOT be accepted as successful
+  attempts = 0;
+  await assert.rejects(
+    () =>
+      uploadEvidenceObjectWithRetry({
+        storageKey,
+        fileSizeBytes: 123_456,
+        mimeType: "image/jpeg",
+        uploadAttempt: async () => {
+          attempts += 1;
+          return attempts === 1
+            ? { error: makeTransportError("ECONNRESET") }
+            : { error: duplicateError };
+        },
+        inspectExistingObject: async () => ({
+          data: { size: 999, contentType: "image/jpeg" },
+          error: null,
+        }),
+        sleep: async () => {},
+        log: () => {},
+      }),
+    (err: unknown) => err instanceof ServiceError && err.code === "STORAGE_UPLOAD_ERROR",
+  );
+
+  // 3. Metadata MIME mismatch must NOT be accepted as successful
+  attempts = 0;
+  await assert.rejects(
+    () =>
+      uploadEvidenceObjectWithRetry({
+        storageKey,
+        fileSizeBytes: 123_456,
+        mimeType: "image/jpeg",
+        uploadAttempt: async () => {
+          attempts += 1;
+          return attempts === 1
+            ? { error: makeTransportError("ECONNRESET") }
+            : { error: duplicateError };
+        },
+        inspectExistingObject: async () => ({
+          data: { size: 123_456, contentType: "image/png" },
+          error: null,
+        }),
+        sleep: async () => {},
+        log: () => {},
+      }),
+    (err: unknown) => err instanceof ServiceError && err.code === "STORAGE_UPLOAD_ERROR",
+  );
+
+  // 4. Duplicate on attempt 1 (unexpected collision) must NOT be accepted
+  let inspectCalled = false;
+  await assert.rejects(
+    () =>
+      uploadEvidenceObjectWithRetry({
+        storageKey,
+        fileSizeBytes: 123_456,
+        mimeType: "image/jpeg",
+        uploadAttempt: async () => ({ error: duplicateError }),
+        inspectExistingObject: async () => {
+          inspectCalled = true;
+          return { data: { size: 123_456, contentType: "image/jpeg" }, error: null };
+        },
+        sleep: async () => {},
+        log: () => {},
+      }),
+    (err: unknown) => err instanceof ServiceError && err.code === "STORAGE_UPLOAD_ERROR",
+  );
+  assert.equal(inspectCalled, false);
+});
+
+test("persistTripEvidenceWithCleanup avoids duplicate DB records and handles ambiguous commit failures safely", async () => {
+  // 1. Duplicate recovery returns existing DB record without inserting or removing storage object
+  let createCalled = false;
+  let removedKeys: string[] = [];
+  const existing = { id: "ev-existing", storageKey: "key-1" };
+
+  const reused = await persistTripEvidenceWithCleanup({
+    storageKey: "key-1",
+    recoveredFromDuplicate: true,
+    findExistingRecord: async () => existing,
+    createRecord: async () => {
+      createCalled = true;
+      return { id: "ev-dup", storageKey: "key-1" };
+    },
+    removeObject: async (key) => {
+      removedKeys.push(key);
+    },
+  });
+  assert.equal(reused, existing);
+  assert.equal(createCalled, false);
+  assert.deepEqual(removedKeys, []);
+
+  // 2. Ambiguous commit: createRecord throws, re-query finds committed row -> returns it without deleting object
+  removedKeys = [];
+  const committedAfterThrow = { id: "ev-committed", storageKey: "key-ambiguous" };
+  let lookupCalls = 0;
+  const recovered = await persistTripEvidenceWithCleanup({
+    storageKey: "key-ambiguous",
+    recoveredFromDuplicate: false,
+    findExistingRecord: async (key) => {
+      lookupCalls += 1;
+      assert.equal(key, "key-ambiguous");
+      return committedAfterThrow;
+    },
+    createRecord: async () => {
+      throw new Error("Connection lost after commit");
+    },
+    removeObject: async (key) => {
+      removedKeys.push(key);
+    },
+  });
+  assert.equal(recovered, committedAfterThrow);
+  assert.equal(lookupCalls, 1);
+  assert.deepEqual(removedKeys, []);
+
+  // 3. Failed re-query after createRecord error -> does NOT delete storage object and preserves original DB error
+  removedKeys = [];
+  const originalDbError = new Error("Original ambiguous DB error");
+  await assert.rejects(
+    () =>
+      persistTripEvidenceWithCleanup({
+        storageKey: "key-requery-fail",
+        recoveredFromDuplicate: false,
+        findExistingRecord: async () => {
+          throw new Error("Re-query network failure");
+        },
+        createRecord: async () => {
+          throw originalDbError;
+        },
+        removeObject: async (key) => {
+          removedKeys.push(key);
+        },
+      }),
+    (err: unknown) => err === originalDbError,
+  );
+  assert.deepEqual(removedKeys, []);
+
+  // 4. Confirmed absence: re-query returns null -> triggers best-effort storage cleanup and rethrows original error
+  removedKeys = [];
+  lookupCalls = 0;
+  const confirmedFailure = new Error("DB write failed");
+  await assert.rejects(
+    () =>
+      persistTripEvidenceWithCleanup({
+        storageKey: "key-2",
+        recoveredFromDuplicate: false,
+        findExistingRecord: async () => {
+          lookupCalls += 1;
+          return null;
+        },
+        createRecord: async () => {
+          throw confirmedFailure;
+        },
+        removeObject: async (key) => {
+          removedKeys.push(key);
+        },
+      }),
+    (err: unknown) => err === confirmedFailure,
+  );
+  assert.equal(lookupCalls, 1);
+  assert.deepEqual(removedKeys, ["key-2"]);
+
+  // 5. Cleanup failure never masks original DB error
+  const maskedCheckError = new Error("Original DB error");
+  await assert.rejects(
+    () =>
+      persistTripEvidenceWithCleanup({
+        storageKey: "key-3",
+        recoveredFromDuplicate: false,
+        findExistingRecord: async () => null,
+        createRecord: async () => {
+          throw maskedCheckError;
+        },
+        removeObject: async () => {
+          throw new Error("Cleanup failed");
+        },
+      }),
+    (err: unknown) => err === maskedCheckError,
+  );
+});
+
+// ============================================================
+// 11. FUTURE-DATED TRIP START RESTRICTION (Africa/Addis_Ababa)
+// ============================================================
+
+test("assertTripStartDateAllowed permits yesterday and today, rejects tomorrow and future dates in Africa/Addis_Ababa", () => {
+  // Reference instant: 2026-12-21 14:00:00 EAT (11:00:00Z)
+  const now = new Date("2026-12-21T11:00:00.000Z");
+
+  // 1. Yesterday / overdue -> allowed
+  const yesterday = new Date("2026-12-20T06:00:00.000Z"); // 2026-12-20 09:00 EAT
+  assert.equal(isTripScheduledForFutureDate(yesterday, now), false);
+  assert.doesNotThrow(() => assertTripStartDateAllowed(yesterday, now));
+
+  // Older overdue trip -> allowed
+  const lastWeek = new Date("2026-12-14T18:00:00.000Z");
+  assert.equal(isTripScheduledForFutureDate(lastWeek, now), false);
+  assert.doesNotThrow(() => assertTripStartDateAllowed(lastWeek, now));
+
+  // 2. Today (earlier and later same EAT day) -> allowed
+  const todayMorning = new Date("2026-12-21T05:00:00.000Z"); // 2026-12-21 08:00 EAT
+  const todayEvening = new Date("2026-12-21T20:30:00.000Z"); // 2026-12-21 23:30 EAT
+  assert.equal(isTripScheduledForFutureDate(todayMorning, now), false);
+  assert.equal(isTripScheduledForFutureDate(todayEvening, now), false);
+  assert.doesNotThrow(() => assertTripStartDateAllowed(todayMorning, now));
+  assert.doesNotThrow(() => assertTripStartDateAllowed(todayEvening, now));
+
+  // 3. Tomorrow -> rejected with 422 FUTURE_SCHEDULED_DATE
+  const tomorrow = new Date("2026-12-22T06:00:00.000Z"); // 2026-12-22 09:00 EAT
+  assert.equal(isTripScheduledForFutureDate(tomorrow, now), true);
+  assert.throws(
+    () => assertTripStartDateAllowed(tomorrow, now),
+    (err: unknown) =>
+      err instanceof ServiceError &&
+      err.statusCode === 422 &&
+      err.code === TRIP_START_FUTURE_DATE_ERROR_CODE &&
+      err.message === TRIP_START_FUTURE_DATE_MESSAGE &&
+      (err.details as { scheduledDate?: string; currentDate?: string; timeZone?: string })
+        ?.scheduledDate === "2026-12-22" &&
+      (err.details as { scheduledDate?: string; currentDate?: string; timeZone?: string })
+        ?.currentDate === "2026-12-21" &&
+      (err.details as { scheduledDate?: string; currentDate?: string; timeZone?: string })
+        ?.timeZone === "Africa/Addis_Ababa",
+  );
+
+  // 4. Several days in the future -> rejected
+  const fiveDaysAhead = new Date("2026-12-26T09:00:00.000Z");
+  assert.equal(isTripScheduledForFutureDate(fiveDaysAhead, now), true);
+  assert.throws(
+    () => assertTripStartDateAllowed(fiveDaysAhead, now),
+    (err: unknown) =>
+      err instanceof ServiceError &&
+      err.statusCode === 422 &&
+      err.code === TRIP_START_FUTURE_DATE_ERROR_CODE,
+  );
+
+  // 5. Addis Ababa midnight boundary (21:00:00Z = 00:00:00 EAT next day)
+  // Both instants are 2026-12-21 in UTC, but 2026-12-21 23:59:59 vs 2026-12-22 00:00:00 in EAT.
+  const justBeforeAddisMidnight = new Date("2026-12-21T20:59:59.999Z");
+  const atAddisMidnight = new Date("2026-12-21T21:00:00.000Z");
+  assert.equal(isTripScheduledForFutureDate(atAddisMidnight, justBeforeAddisMidnight), true);
+  assert.throws(
+    () => assertTripStartDateAllowed(atAddisMidnight, justBeforeAddisMidnight),
+    (err: unknown) =>
+      err instanceof ServiceError && err.code === TRIP_START_FUTURE_DATE_ERROR_CODE,
+  );
+  // One millisecond later, it is Dec 22 in Addis Ababa -> allowed
+  assert.equal(isTripScheduledForFutureDate(atAddisMidnight, atAddisMidnight), false);
+  assert.doesNotThrow(() => assertTripStartDateAllowed(atAddisMidnight, atAddisMidnight));
+
+  // 6. Invalid date fails safely with ValidationError
+  assert.throws(
+    () => assertTripStartDateAllowed("not-a-date", now),
+    (err: unknown) => err instanceof ValidationError,
+  );
+});
+
+test("getTripStartEligibility matches web Start Trip button state for future, today, overdue, and non-scheduled trips", () => {
+  const now = new Date("2026-12-21T11:00:00.000Z"); // 2026-12-21 14:00 EAT
+
+  const future = getTripStartEligibility(
+    { status: "SCHEDULED", scheduledStart: "2026-12-22T05:00:00.000Z" },
+    now,
+  );
+  assert.deepEqual(future, {
+    showAction: true,
+    canStart: false,
+    isFutureDate: true,
+    disabledReason: TRIP_START_FUTURE_DATE_MESSAGE,
+  });
+
+  const today = getTripStartEligibility(
+    { status: "SCHEDULED", scheduledStart: "2026-12-21T20:00:00.000Z" },
+    now,
+  );
+  assert.deepEqual(today, {
+    showAction: true,
+    canStart: true,
+    isFutureDate: false,
+    disabledReason: null,
+  });
+
+  const overdue = getTripStartEligibility(
+    { status: "SCHEDULED", scheduledStart: "2026-12-20T09:00:00.000Z" },
+    now,
+  );
+  assert.deepEqual(overdue, {
+    showAction: true,
+    canStart: true,
+    isFutureDate: false,
+    disabledReason: null,
+  });
+
+  for (const status of ["IN_PROGRESS", "COMPLETED", "CANCELLED"] as const) {
+    assert.deepEqual(
+      getTripStartEligibility(
+        { status, scheduledStart: "2026-12-22T05:00:00.000Z" },
+        now,
+      ),
+      {
+        showAction: false,
+        canStart: false,
+        isFutureDate: false,
+        disabledReason: null,
+      },
+    );
+  }
+});
+
+test("precheckStartTripBeforeEvidenceUpload rejects future-dated, missing, and unassigned trips before evidence upload", async () => {
+  const now = new Date("2026-12-21T11:00:00.000Z");
+
+  const runActionOrder = async (
+    loadTrip: () => Promise<{
+      id: string;
+      driverId: string;
+      status: string;
+      scheduledStart: Date | string;
+    } | null>,
+    driverId = "driver-1",
+  ) => {
+    let evidenceUploaded = false;
+    await precheckStartTripBeforeEvidenceUpload({
+      loadTrip,
+      driverId,
+      now,
+    });
+    evidenceUploaded = true;
+    return evidenceUploaded;
+  };
+
+  // Future-dated -> rejects before upload
+  await assert.rejects(
+    () =>
+      runActionOrder(async () => ({
+        id: "trip-future",
+        driverId: "driver-1",
+        status: "SCHEDULED",
+        scheduledStart: new Date("2026-12-22T06:00:00.000Z"),
+      })),
+    (err: unknown) =>
+      err instanceof ServiceError &&
+      err.statusCode === 422 &&
+      err.code === TRIP_START_FUTURE_DATE_ERROR_CODE,
+  );
+
+  // Missing trip -> rejects before upload
+  await assert.rejects(
+    () => runActionOrder(async () => null),
+    (err: unknown) => err instanceof NotFoundError,
+  );
+
+  // Unassigned driver -> rejects before upload
+  await assert.rejects(
+    () =>
+      runActionOrder(async () => ({
+        id: "trip-other",
+        driverId: "driver-2",
+        status: "SCHEDULED",
+        scheduledStart: new Date("2026-12-21T06:00:00.000Z"),
+      })),
+    (err: unknown) => err instanceof ForbiddenError,
+  );
+
+  // Today -> allows upload step to proceed
+  assert.equal(
+    await runActionOrder(async () => ({
+      id: "trip-today",
+      driverId: "driver-1",
+      status: "SCHEDULED",
+      scheduledStart: new Date("2026-12-21T20:30:00.000Z"),
+    })),
+    true,
+  );
+
+  // Overdue -> allows upload step to proceed
+  assert.equal(
+    await runActionOrder(async () => ({
+      id: "trip-overdue",
+      driverId: "driver-1",
+      status: "SCHEDULED",
+      scheduledStart: new Date("2026-12-19T06:00:00.000Z"),
+    })),
+    true,
+  );
+
+  // Already IN_PROGRESS -> lets startTrip() handle idempotency
+  assert.equal(
+    await runActionOrder(async () => ({
+      id: "trip-active",
+      driverId: "driver-1",
+      status: "IN_PROGRESS",
+      scheduledStart: new Date("2026-12-22T06:00:00.000Z"),
+    })),
+    true,
+  );
 });
 

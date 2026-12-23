@@ -79,8 +79,8 @@ export function recalculateRemainingMileage(
 ## Odometer Update Paths
 
 ### 1. Vehicle Registration
-**File:** `lib/vehicles/vehicle-service.ts` → `createVehicleWithGps()`  
-**Behavior:** Initializes service cycle with `currentOdometer` as baseline  
+**File:** `lib/vehicles/vehicle-service.ts` → `createVehicleWithGps()`
+**Behavior:** Initializes service cycle with `currentOdometer` as baseline
 **Fields Set:**
 - `currentOdometer` (user input)
 - `lastServiceOdometer = currentOdometer`
@@ -89,32 +89,32 @@ export function recalculateRemainingMileage(
 - `remainingMileagePercentage = 100`
 
 ### 2. Manual Vehicle Edit
-**File:** `lib/vehicles/vehicle-service.ts` → `updateVehicleWithGps()`  
-**Behavior:** Recalculates remaining mileage, preserves service cycle  
+**File:** `lib/vehicles/vehicle-service.ts` → `updateVehicleWithGps()`
+**Behavior:** Recalculates remaining mileage, preserves service cycle
 **Triggers:**
 - Transport Manager edits odometer via vehicle form
 - Uses `recalculateRemainingMileage()` if only odometer changed
 - Full recalculation if `serviceMileage` changed
 
 ### 3. Trip Start
-**File:** `lib/driver-trip/trip-execution-service.ts` → `startTrip()`  
-**Behavior:** Updates odometer to max(existing, startOdometer), recalculates remaining  
+**File:** `lib/driver-trip/trip-execution-service.ts` → `startTrip()`
+**Behavior:** Updates odometer to max(existing, startOdometer), recalculates remaining
 **Triggers:**
 - Driver submits start odometer
 - Uses `recalculateRemainingMileage()`
 - Preserves service cycle
 
 ### 4. Trip Completion
-**File:** `lib/driver-trip/trip-execution-service.ts` → `completeTrip()`  
-**Behavior:** Updates odometer to max(existing, endOdometer), recalculates remaining  
+**File:** `lib/driver-trip/trip-execution-service.ts` → `completeTrip()`
+**Behavior:** Updates odometer to max(existing, endOdometer), recalculates remaining
 **Triggers:**
 - Driver submits end odometer
 - Uses `recalculateRemainingMileage()`
 - Preserves service cycle
 
 ### 5. Preventive Maintenance Verification
-**File:** `lib/maintenance/cost-report-service.ts` → `verifyMaintenanceCostReport()`  
-**Behavior:** Resets service cycle with new baseline  
+**File:** `lib/maintenance/cost-report-service.ts` → `verifyMaintenanceCostReport()`
+**Behavior:** Resets service cycle with new baseline
 **Triggers:**
 - Manager verifies preventive maintenance cost report
 - Establishes new service cycle
@@ -160,14 +160,14 @@ const isEligible =
 
 ## Implementation Guarantees
 
-✅ **No odometer update can leave mileage fields stale**  
-✅ **All update paths use centralized calculation**  
-✅ **Service cycle preserved during ordinary updates**  
-✅ **Service cycle reset only on manager verification**  
-✅ **Frontend always displays latest synchronized data**  
-✅ **Database transactions ensure atomic updates**  
-✅ **Null values handled safely (vehicles without tracking)**  
-✅ **Decimal precision maintained throughout calculations**  
+✅ **No odometer update can leave mileage fields stale**
+✅ **All update paths use centralized calculation**
+✅ **Service cycle preserved during ordinary updates**
+✅ **Service cycle reset only on manager verification**
+✅ **Frontend always displays latest synchronized data**
+✅ **Database transactions ensure atomic updates**
+✅ **Null values handled safely (vehicles without tracking)**
+✅ **Decimal precision maintained throughout calculations**
 
 ## Testing
 

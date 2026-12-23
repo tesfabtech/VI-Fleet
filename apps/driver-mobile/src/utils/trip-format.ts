@@ -50,6 +50,35 @@ export function parseSpecialRequirements(
   };
 }
 
+export interface ActionableTripContact {
+  label: string;
+  name: string;
+  phone: string | null;
+  telUri: string | null;
+}
+
+/**
+ * Cleans a phone number for use inside a `tel:` URI.
+ * Returns null if missing, non-dialable, or fewer than 3 digits.
+ */
+export function sanitizePhoneForTelUri(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const hasLeadingPlus = trimmed.startsWith('+');
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 3) return null;
+
+  return hasLeadingPlus ? `+${digits}` : digits;
+}
+
+export function buildTelUri(raw?: string | null): string | null {
+  const sanitized = sanitizePhoneForTelUri(raw);
+  if (!sanitized) return null;
+  return `tel:${encodeURIComponent(sanitized)}`;
+}
+
 export function resolveTripContact(
   specialRequirements: string | null | undefined,
   requestedBy: TripRequesterSummary | null | undefined,
@@ -65,6 +94,59 @@ export function resolveTripContact(
     phone: meta.contactPhone || requestedBy?.phone || null,
     isUrgent: meta.priority === 'URGENT',
   };
+}
+
+/**
+ * Returns every distinct real contact available on the trip without fabricating
+ * numbers. When the pickup contact and requester have different phone numbers,
+ * both are returned separately so each is independently callable.
+ */
+export function resolveTripContacts(
+  specialRequirements: string | null | undefined,
+  requestedBy: TripRequesterSummary | null | undefined,
+): ActionableTripContact[] {
+  const meta = parseSpecialRequirements(specialRequirements);
+  const requesterName = [requestedBy?.firstName, requestedBy?.lastName]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  const contacts: ActionableTripContact[] = [];
+  const seenNormalized = new Set<string>();
+
+  if (meta.contactName || meta.contactPhone) {
+    const cleanPhone = meta.contactPhone.trim() || null;
+    const normalized = sanitizePhoneForTelUri(cleanPhone);
+    if (normalized) seenNormalized.add(normalized);
+    contacts.push({
+      label: 'Pickup Contact',
+      name: meta.contactName || requesterName || 'Pickup Contact',
+      phone: cleanPhone,
+      telUri: buildTelUri(cleanPhone),
+    });
+  }
+
+  const requesterPhone = requestedBy?.phone?.trim() || null;
+  const requesterNormalized = sanitizePhoneForTelUri(requesterPhone);
+  const hasDifferentPhone =
+    Boolean(requesterNormalized) && !seenNormalized.has(requesterNormalized!);
+
+  if (contacts.length === 0) {
+    contacts.push({
+      label: 'Contact',
+      name: requesterName || 'Passenger Contact',
+      phone: requesterPhone,
+      telUri: buildTelUri(requesterPhone),
+    });
+  } else if (hasDifferentPhone) {
+    contacts.push({
+      label: 'Requested By',
+      name: requesterName || 'Requester',
+      phone: requesterPhone,
+      telUri: buildTelUri(requesterPhone),
+    });
+  }
+
+  return contacts;
 }
 
 export function formatTripReference(tripId: string): string {

@@ -16,6 +16,25 @@ export type TripInterruptionReportStatus =
   | 'IN_REVIEW'
   | 'RESOLVED';
 
+export type TripInterruptionCategory =
+  | 'VEHICLE_BREAKDOWN'
+  | 'ACCIDENT_OR_INCIDENT'
+  | 'ROAD_BLOCKED'
+  | 'WEATHER_CONDITIONS'
+  | 'DRIVER_UNAVAILABLE'
+  | 'PASSENGER_OR_CARGO_ISSUE'
+  | 'OTHER';
+
+export type TripCompletionOutcome =
+  | 'SUCCESSFUL'
+  | 'COMPLETED_WITH_ISSUES'
+  | 'NOT_COMPLETED';
+
+export type TripEvidenceType =
+  | 'START_ODOMETER_PHOTO'
+  | 'COMPLETION_ODOMETER_PHOTO'
+  | 'OTHER';
+
 export interface DriverDashboardCounts {
   scheduled: number;
   inProgress: number;
@@ -143,22 +162,25 @@ export interface TripCompletionRevision {
 
 export interface TripCompletionDetail {
   id: string;
-  outcome: string;
+  outcome: TripCompletionOutcome | string;
   description: string | null;
   submittedEndOdometer: number | null;
   odometerUnavailableReason: string | null;
   reviewStatus: TripCompletionReviewStatus | string;
   reviewNotes: string | null;
   submittedAt: string;
+  reviewedAt?: string | null;
   resubmittedAt: string | null;
   revisions: TripCompletionRevision[];
 }
 
 export interface TripEvidenceItem {
   id: string;
-  evidenceType: string;
-  fileName: string | null;
+  evidenceType: TripEvidenceType | string;
+  originalFileName?: string | null;
+  fileName?: string | null;
   mimeType: string | null;
+  fileSizeBytes?: number | null;
   odometerReading: number | null;
   uploadedAt: string;
   uploadedBy: {
@@ -213,4 +235,118 @@ export interface DriverTripDetailResponse {
   interruptionReports: TripInterruptionSummary[];
   evidence: TripEvidenceItem[];
   statusHistory: TripStatusHistoryItem[];
+}
+
+export interface StartTripPayload {
+  startOdometer: number;
+  notes?: string | null;
+  evidenceId?: string | null;
+  idempotencyKey?: string | null;
+}
+
+export interface StartTripResponse {
+  alreadyStarted: boolean;
+  trip: {
+    id: string;
+    status: TripStatus | string;
+    startOdometer: number | null;
+    actualStart: string | null;
+  };
+}
+
+export interface CompleteTripPayload {
+  outcome: TripCompletionOutcome;
+  endOdometer?: number | null;
+  odometerUnavailableReason?: string | null;
+  description?: string | null;
+  evidenceId?: string | null;
+  idempotencyKey?: string | null;
+}
+
+export interface CompleteTripResponse {
+  alreadyCompleted: boolean;
+  trip: {
+    id: string;
+    status: TripStatus | string;
+    endOdometer: number | null;
+    distanceKm: number | null;
+    actualEnd: string | null;
+  };
+  completionReport: {
+    id: string;
+    outcome: TripCompletionOutcome | string;
+    reviewStatus: TripCompletionReviewStatus | string;
+    submittedEndOdometer: number | null;
+    odometerUnavailableReason: string | null;
+    description: string | null;
+    submittedAt: string;
+  };
+}
+
+export interface CreateInterruptionPayload {
+  category: TripInterruptionCategory;
+  description: string;
+}
+
+export interface TripInterruptionResponse {
+  id: string;
+  tripId: string;
+  category: TripInterruptionCategory | string;
+  description: string;
+  status: TripInterruptionReportStatus | string;
+  reportedAt: string;
+}
+
+export interface EvidenceAssetInput {
+  uri: string;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes?: number | null;
+}
+
+export interface UploadEvidenceInput {
+  evidenceType: TripEvidenceType;
+  file: EvidenceAssetInput;
+  odometerReading?: number | null;
+}
+
+export type DecimalValue = number | string;
+
+export interface TripEvidenceResponse {
+  id: string;
+  tripId: string;
+  evidenceType: TripEvidenceType | string;
+  originalFileName: string | null;
+  mimeType: string;
+  fileSizeBytes: number;
+  odometerReading: DecimalValue | null;
+  uploadedAt: string;
+}
+
+export interface CreateCompletionRevisionPayload {
+  outcome: TripCompletionOutcome;
+  endOdometer?: number | null;
+  odometerUnavailableReason?: string | null;
+  description?: string | null;
+}
+
+export interface CompletionRevisionResponse {
+  completionReport: {
+    id: string;
+    outcome: TripCompletionOutcome | string;
+    reviewStatus: TripCompletionReviewStatus | string;
+    submittedEndOdometer: DecimalValue | null;
+    odometerUnavailableReason: string | null;
+    description: string | null;
+    resubmittedAt: string | null;
+  };
+  revision: {
+    id: string;
+    revisionNumber: number;
+    outcome: TripCompletionOutcome | string;
+    description: string | null;
+    submittedEndOdometer: DecimalValue | null;
+    odometerUnavailableReason: string | null;
+    submittedAt: string;
+  };
 }

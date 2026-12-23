@@ -15,11 +15,11 @@ Changed frontend check to match backend logic:
 
 ```typescript
 // Before
-const isEligible = vehicle.remainingMileagePercentage !== null && 
+const isEligible = vehicle.remainingMileagePercentage !== null &&
                    parseFloat(vehicle.remainingMileagePercentage.toString()) <= 10;
 
 // After
-const isEligible = vehicle.remainingMileage !== null && 
+const isEligible = vehicle.remainingMileage !== null &&
                    parseFloat(vehicle.remainingMileage.toString()) <= 500;
 ```
 
@@ -101,7 +101,7 @@ Updated Next.js revalidation to refresh UI after odometer changes:
 ### Problems
 1. **Column Name Error:** `column "registrationNumber" does not exist`
    - PostgreSQL expects snake_case: `registration_number`
-   
+
 2. **Parser Error:** `Expected ';', '}' or <eof>` at line 135
    - Generic type `>` followed by backtick confused TypeScript parser
 

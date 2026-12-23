@@ -8,7 +8,7 @@ Cleaned up the Transport Manager Preventive Maintenance page (`/transport/mainte
 ### 1. Authentication Error Handling
 **File:** `app/transport/maintenance/requests/page.tsx`
 
-**Before:** Authentication errors appeared as text on the page for logged-in users  
+**Before:** Authentication errors appeared as text on the page for logged-in users
 **After:** Wrapped `requireAuthorizationContext()` in try-catch block with redirect to `/login`
 
 ```typescript
@@ -31,7 +31,7 @@ try {
 ```
 
 ### 2. Eligible Vehicles Notification Counter
-**Before:** Generic "Schedule Eligible Vehicles" button with appended badge  
+**Before:** Generic "Schedule Eligible Vehicles" button with appended badge
 **After:** Prominent notification counter with count-first design
 
 ```tsx

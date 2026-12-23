@@ -16,6 +16,8 @@ import {
   loginDriver,
   logoutDriver,
 } from '@/services/auth-service';
+import { pushNotificationManager } from '@/services/push-notifications';
+import { trackingController } from '@/services/tracking-controller';
 import {
   ApiError,
   type MobileAuthDriver,
@@ -82,8 +84,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(current.session);
       setError(null);
       setStatus('authenticated');
+      void trackingController.reconcileWithBackend({
+        driverId: current.driver.id,
+        organizationId: current.organization.id,
+      });
     } catch (err) {
       if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        pushNotificationManager.clearLocalRegistrationState();
+        await trackingController.handleAuthInvalidated();
         await clearStoredDriverSession();
         resetToUnauthenticated(err.message);
         return;
@@ -100,6 +108,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     registerSessionInvalidatedHandler((reason) => {
+      pushNotificationManager.clearLocalRegistrationState();
+      void trackingController.handleAuthInvalidated();
       resetToUnauthenticated(reason);
     });
 
@@ -121,6 +131,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDriver(result.driver);
       setSession(result.session);
       setStatus('authenticated');
+      void trackingController.reconcileWithBackend({
+        driverId: result.driver.id,
+        organizationId: result.organization.id,
+      });
     } catch (err) {
       const message =
         err instanceof Error
@@ -134,6 +148,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     setIsSigningOut(true);
     try {
+      // Best-effort cleanup while tokens are still valid; neither blocks logout offline.
+      await Promise.all([
+        trackingController.handleLogout(),
+        pushNotificationManager.deactivateForLogout(),
+      ]);
       await logoutDriver();
     } finally {
       setIsSigningOut(false);

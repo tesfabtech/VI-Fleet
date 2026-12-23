@@ -37,6 +37,14 @@ export async function getLoadedTokens(): Promise<StoredSessionTokens | null> {
   return activeTokens;
 }
 
+export function hasActiveSession(): boolean {
+  return activeTokens !== null;
+}
+
+export function getSessionEpoch(): number {
+  return sessionEpoch;
+}
+
 export async function setActiveSessionTokens(
   tokens: StoredSessionTokens,
 ): Promise<void> {
@@ -219,10 +227,10 @@ export async function publicRequest<T>(
   return parseApiResponse<T>(response);
 }
 
-export async function authenticatedRequest<T>(
+async function executeAuthenticatedFetch<T>(
   path: string,
   init: RequestInit = {},
-): Promise<T> {
+): Promise<{ response: Response; currentEpoch: number }> {
   let tokens = await getLoadedTokens();
   if (!tokens) {
     throw new ApiError(
@@ -239,13 +247,19 @@ export async function authenticatedRequest<T>(
 
   let currentEpoch = sessionEpoch;
 
+  const isFormDataBody = (body: BodyInit | null | undefined): boolean =>
+    typeof FormData !== 'undefined' && body instanceof FormData;
+
   const execute = async (accessToken: string): Promise<Response> => {
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${accessToken}`);
     if (!headers.has('Accept')) {
       headers.set('Accept', 'application/json');
     }
-    if (init.body && !headers.has('Content-Type')) {
+    if (isFormDataBody(init.body)) {
+      // Let fetch generate the multipart boundary automatically.
+      headers.delete('Content-Type');
+    } else if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
 
@@ -281,9 +295,101 @@ export async function authenticatedRequest<T>(
     }
   }
 
+  return { response, currentEpoch };
+}
+
+export async function authenticatedRequest<T>(
+  path: string,
+  init: RequestInit = {},
+): Promise<T> {
+  const { response, currentEpoch } = await executeAuthenticatedFetch<T>(
+    path,
+    init,
+  );
+
   try {
     return await parseApiResponse<T>(response);
   } catch (err) {
+    if (
+      err instanceof ApiError &&
+      err.status === 401 &&
+      UNRECOVERABLE_AUTH_CODES.has(err.code)
+    ) {
+      await invalidateSession(err.message, currentEpoch);
+    }
+    throw err;
+  }
+}
+
+export interface StatusAwareApiResult<T> {
+  status: number;
+  data: T;
+  headers: Headers;
+}
+
+/**
+ * Narrowly scoped authenticated request helper for endpoints that return a
+ * structured `{ ok: true, data }` envelope on specific non-2xx statuses
+ * (such as HTTP 422 from `POST /api/v1/driver/tracking/locations` when all
+ * pings in a batch are rejected). Preserves the exact auth/refresh/invalidation
+ * rules of `authenticatedRequest()`.
+ */
+export async function authenticatedStatusAwareRequest<T>(
+  path: string,
+  init: RequestInit = {},
+  allowedNonOkStatuses: readonly number[] = [],
+): Promise<StatusAwareApiResult<T>> {
+  const { response, currentEpoch } = await executeAuthenticatedFetch<T>(
+    path,
+    init,
+  );
+
+  if (allowedNonOkStatuses.includes(response.status)) {
+    let json: unknown = null;
+    try {
+      json = await response.clone().json();
+    } catch {
+      json = null;
+    }
+
+    if (
+      json &&
+      typeof json === 'object' &&
+      (json as Partial<ApiEnvelope<T>>).ok === true &&
+      'data' in json
+    ) {
+      return {
+        status: response.status,
+        data: (json as ApiEnvelope<T>).data,
+        headers: response.headers,
+      };
+    }
+  }
+
+  try {
+    const data = await parseApiResponse<T>(response);
+    return {
+      status: response.status,
+      data,
+      headers: response.headers,
+    };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 429) {
+      const retryAfter = response.headers.get('retry-after');
+      if (retryAfter) {
+        const parsedSeconds = Number(retryAfter.trim());
+        const existingDetails =
+          err.details && typeof err.details === 'object' && !Array.isArray(err.details)
+            ? (err.details as Record<string, unknown>)
+            : {};
+        throw new ApiError(err.message, err.status, err.code, {
+          ...existingDetails,
+          retryAfterSeconds: Number.isFinite(parsedSeconds)
+            ? Math.ceil(parsedSeconds)
+            : retryAfter,
+        });
+      }
+    }
     if (
       err instanceof ApiError &&
       err.status === 401 &&
