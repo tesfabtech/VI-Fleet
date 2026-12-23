@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import type { AppPalette } from '@/constants/colors';
+import { Radius, type AppPalette } from '@/constants/colors';
 
 export function ExecutionModalShell({
   visible,
@@ -42,7 +42,7 @@ export function ExecutionModalShell({
         }
       }}
     >
-      <View style={styles.backdrop}>
+      <View style={[styles.backdrop, { backgroundColor: palette.overlay }]}>
         <Pressable
           style={styles.backdropTouch}
           accessibilityRole="button"
@@ -129,7 +129,6 @@ const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
     justifyContent: 'flex-end',
-    backgroundColor: 'rgba(11, 18, 32, 0.58)',
   },
   backdropTouch: {
     position: 'absolute',
@@ -143,8 +142,8 @@ const styles = StyleSheet.create({
     maxHeight: '92%',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: Radius.sheet,
+    borderTopRightRadius: Radius.sheet,
     borderWidth: 1,
     borderBottomWidth: 0,
     maxHeight: '100%',

@@ -13,20 +13,21 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { Colors } from '@/constants/colors';
+import { AppHeader } from '@/components/AppHeader';
+import { AppBrandLogo } from '@/components/ui/AppBrandLogo';
+import { Radius } from '@/constants/colors';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { NotificationProvider } from '@/context/NotificationContext';
+import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 import { trackingController } from '@/services/tracking-controller';
 
 SplashScreen.preventAutoHideAsync();
 
 function RestoringSessionScreen() {
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const { palette } = useTheme();
   const { restoreError, retryRestore, signOut, isSigningOut } = useAuth();
 
   return (
@@ -34,8 +35,9 @@ function RestoringSessionScreen() {
       style={[styles.restoreSafeArea, { backgroundColor: palette.background }]}
     >
       <View style={styles.restoreContainer}>
+        <AppBrandLogo size={64} borderColor={palette.border} />
         <Text style={[styles.brandTitle, { color: palette.text }]}>
-          VI-Fleet Driver
+          VI-Fleet
         </Text>
 
         {restoreError ? (
@@ -61,10 +63,14 @@ function RestoringSessionScreen() {
               }}
               style={[
                 styles.primaryButton,
-                { backgroundColor: Colors.brand.navy },
+                { backgroundColor: palette.primaryBg },
               ]}
             >
-              <Text style={styles.primaryButtonText}>Retry</Text>
+              <Text
+                style={[styles.primaryButtonText, { color: palette.primaryText }]}
+              >
+                Retry
+              </Text>
             </Pressable>
 
             <Pressable
@@ -86,7 +92,7 @@ function RestoringSessionScreen() {
           </View>
         ) : (
           <View style={styles.spinnerBlock}>
-            <ActivityIndicator size="large" color={Colors.brand.blue} />
+            <ActivityIndicator size="large" color={palette.link} />
             <Text
               style={[styles.restoringLabel, { color: palette.textSecondary }]}
             >
@@ -100,8 +106,7 @@ function RestoringSessionScreen() {
 }
 
 function RootNavigator() {
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const { palette, isDark } = useTheme();
   const { status, driver, organization } = useAuth();
   const wasConnectedRef = useRef<boolean | null>(null);
 
@@ -148,62 +153,61 @@ function RootNavigator() {
   }, [status, driver?.id, organization?.id]);
 
   if (status === 'restoring') {
-    return <RestoringSessionScreen />;
+    return (
+      <>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <RestoringSessionScreen />
+      </>
+    );
   }
 
   const isAuthenticated = status === 'authenticated';
 
   return (
-    <Stack
-      screenOptions={{
-        headerShown: false,
-        contentStyle: { backgroundColor: palette.background },
-      }}
-    >
-      <Stack.Protected guard={!isAuthenticated}>
-        <Stack.Screen name="login" />
-      </Stack.Protected>
+    <>
+      <StatusBar style={isAuthenticated || isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: palette.background },
+        }}
+      >
+        <Stack.Protected guard={!isAuthenticated}>
+          <Stack.Screen name="login" />
+        </Stack.Protected>
 
-      <Stack.Protected guard={isAuthenticated}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen
-          name="trips/[tripId]"
-          options={{
-            headerShown: true,
-            title: 'Trip Details',
-            headerStyle: { backgroundColor: palette.surface },
-            headerTintColor: palette.text,
-            headerShadowVisible: false,
-            headerBackTitle: 'Back',
-          }}
-        />
-        <Stack.Screen
-          name="notifications"
-          options={{
-            headerShown: true,
-            title: 'Notifications',
-            headerStyle: { backgroundColor: palette.surface },
-            headerTintColor: palette.text,
-            headerShadowVisible: false,
-            headerBackTitle: 'Back',
-          }}
-        />
-      </Stack.Protected>
-    </Stack>
+        <Stack.Protected guard={isAuthenticated}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen
+            name="trips/[tripId]"
+            options={{
+              headerShown: true,
+              header: () => <AppHeader showBack />,
+            }}
+          />
+          <Stack.Screen
+            name="notifications"
+            options={{
+              headerShown: true,
+              header: () => <AppHeader showBack />,
+            }}
+          />
+        </Stack.Protected>
+      </Stack>
+    </>
   );
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
-
   return (
     <SafeAreaProvider>
-      <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-      <AuthProvider>
-        <NotificationProvider>
-          <RootNavigator />
-        </NotificationProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <NotificationProvider>
+            <RootNavigator />
+          </NotificationProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </SafeAreaProvider>
   );
 }
@@ -217,31 +221,32 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
+    gap: 12,
   },
   brandTitle: {
-    fontSize: 28,
-    fontWeight: '700',
+    fontSize: 26,
+    fontWeight: '800',
     letterSpacing: -0.4,
-    marginBottom: 24,
+    marginBottom: 8,
   },
   spinnerBlock: {
     alignItems: 'center',
     gap: 12,
   },
   restoringLabel: {
-    fontSize: 15,
+    fontSize: 14,
   },
   errorCard: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     padding: 20,
     gap: 12,
   },
   errorHeading: {
     fontSize: 17,
-    fontWeight: '600',
+    fontWeight: '700',
     textAlign: 'center',
   },
   errorMessage: {
@@ -251,17 +256,16 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   primaryButton: {
-    borderRadius: 12,
+    borderRadius: Radius.md,
     paddingVertical: 14,
     alignItems: 'center',
   },
   primaryButtonText: {
-    color: '#FFFFFF',
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   secondaryButton: {
-    borderRadius: 12,
+    borderRadius: Radius.md,
     borderWidth: 1,
     paddingVertical: 12,
     alignItems: 'center',

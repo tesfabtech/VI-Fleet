@@ -1,4 +1,5 @@
 import { useFocusEffect, useRouter } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   FlatList,
@@ -8,18 +9,15 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from '@/components/StateViews';
-import { Colors } from '@/constants/colors';
+import { EmptyState, ErrorState } from '@/components/StateViews';
+import { CardSkeletonList } from '@/components/ui/SkeletonBlock';
+import { Colors, Radius, type AppPalette } from '@/constants/colors';
 import { useAuth } from '@/context/AuthContext';
 import { useNotifications } from '@/context/NotificationContext';
+import { useTheme } from '@/context/ThemeContext';
 import {
   fetchDriverNotifications,
   markAllDriverNotificationsRead,
@@ -29,10 +27,7 @@ import { parseSafeNotificationDestination } from '@/services/push-notifications'
 import type { DriverNotificationItem } from '@/types/notifications';
 import { formatDateTime } from '@/utils/trip-format';
 
-function severityAccent(
-  severity: string,
-  palette: typeof Colors.light | typeof Colors.dark,
-): string {
+function severityAccent(severity: string, palette: AppPalette): string {
   switch (severity.toUpperCase()) {
     case 'CRITICAL':
       return palette.dangerText;
@@ -45,8 +40,7 @@ function severityAccent(
 
 export default function NotificationsScreen() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const { palette } = useTheme();
   const { user } = useAuth();
   const {
     permission,
@@ -168,36 +162,63 @@ export default function NotificationsScreen() {
         data={items}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               void loadInbox('refresh');
             }}
-            tintColor={Colors.brand.blue}
-            colors={[Colors.brand.blue]}
+            tintColor={palette.link}
+            colors={[palette.link]}
           />
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
+            <View style={styles.titleRow}>
+              <Text style={[styles.screenTitle, { color: palette.text }]}>
+                Notifications
+              </Text>
+              {hasUnread ? (
+                <Pressable
+                  onPress={() => {
+                    void handleMarkAll();
+                  }}
+                  disabled={markingAll}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.markAllBtn,
+                    {
+                      backgroundColor: palette.surface,
+                      borderColor: palette.border,
+                      opacity: markingAll ? 0.6 : pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.markAllText, { color: palette.link }]}>
+                    {markingAll ? 'Updating...' : 'Mark all read'}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+
             {showPermBanner ? (
               <View
                 style={[
                   styles.permCard,
                   {
-                    backgroundColor: palette.surface,
-                    borderColor: palette.border,
+                    backgroundColor: palette.infoBg,
+                    borderColor: palette.infoBorder,
                   },
                 ]}
               >
-                <Text style={[styles.permTitle, { color: palette.text }]}>
-                  Push Notifications Disabled
+                <Text style={[styles.permTitle, { color: palette.infoText }]}>
+                  Push alerts are turned off
                 </Text>
                 <Text
                   style={[styles.permBody, { color: palette.textSecondary }]}
                 >
-                  Enable notifications to receive trip assignments and manager
-                  updates even when VI-Fleet is closed.
+                  Enable alerts to get trip assignments even when closed.
                 </Text>
                 <Pressable
                   onPress={() => {
@@ -211,15 +232,17 @@ export default function NotificationsScreen() {
                   accessibilityRole="button"
                   style={[
                     styles.permBtn,
-                    { backgroundColor: Colors.brand.navy },
+                    { backgroundColor: palette.primaryBg },
                   ]}
                 >
-                  <Text style={styles.permBtnText}>
+                  <Text
+                    style={[styles.permBtnText, { color: palette.primaryText }]}
+                  >
                     {deniedLocked
                       ? 'Open Settings'
                       : isRegistering
                         ? 'Enabling...'
-                        : 'Enable Notifications'}
+                        : 'Enable'}
                   </Text>
                 </Pressable>
               </View>
@@ -252,31 +275,6 @@ export default function NotificationsScreen() {
                 }}
                 palette={palette}
               />
-            ) : null}
-
-            {hasUnread ? (
-              <View style={styles.actionsRow}>
-                <Pressable
-                  onPress={() => {
-                    void handleMarkAll();
-                  }}
-                  disabled={markingAll}
-                  accessibilityRole="button"
-                  style={[
-                    styles.markAllBtn,
-                    {
-                      backgroundColor: palette.surface,
-                      borderColor: palette.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[styles.markAllText, { color: Colors.brand.blue }]}
-                  >
-                    {markingAll ? 'Updating...' : 'Mark All as Read'}
-                  </Text>
-                </Pressable>
-              </View>
             ) : null}
           </View>
         }
@@ -335,20 +333,33 @@ export default function NotificationsScreen() {
               </Text>
 
               {hasTripTarget ? (
-                <Text style={[styles.linkHint, { color: Colors.brand.blue }]}>
-                  View trip details →
-                </Text>
+                <View style={styles.linkRow}>
+                  <Text style={[styles.linkHint, { color: palette.link }]}>
+                    View trip
+                  </Text>
+                  <SymbolView
+                    name={{
+                      ios: 'chevron.right',
+                      android: 'chevron_right',
+                      web: 'chevron_right',
+                    }}
+                    tintColor={palette.link}
+                    size={14}
+                  />
+                </View>
               ) : null}
             </Pressable>
           );
         }}
         ListEmptyComponent={
           loading ? (
-            <LoadingState label="Loading notifications..." palette={palette} />
+            <CardSkeletonList count={3} palette={palette} />
           ) : !error ? (
             <EmptyState
-              title="No Notifications Yet"
-              message="Trip assignments, schedule changes, cancellations, and manager updates will appear here."
+              title="No Notifications"
+              message="Trip assignments and manager updates will appear here."
+              iosIcon="bell.slash"
+              androidIcon="notifications_none"
               palette={palette}
             />
           ) : undefined
@@ -364,43 +375,53 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
-    gap: 12,
+    gap: 10,
     flexGrow: 1,
   },
   headerBlock: {
     gap: 12,
     marginBottom: 4,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  screenTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
   permCard: {
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    padding: 16,
-    gap: 8,
+    padding: 14,
+    gap: 6,
   },
   permTitle: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
   permBody: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 17,
   },
   permBtn: {
     alignSelf: 'flex-start',
     marginTop: 4,
-    minHeight: 38,
-    borderRadius: 10,
+    minHeight: 36,
+    borderRadius: Radius.sm,
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   permBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   warningBox: {
-    borderRadius: 12,
+    borderRadius: Radius.md,
     borderWidth: 1,
     padding: 12,
   },
@@ -409,15 +430,11 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: '600',
   },
-  actionsRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
   markAllBtn: {
-    minHeight: 36,
-    borderRadius: 10,
+    minHeight: 34,
+    borderRadius: Radius.sm,
     borderWidth: 1,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -426,7 +443,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   card: {
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 1,
     padding: 14,
     gap: 6,
@@ -453,11 +470,16 @@ const styles = StyleSheet.create({
   },
   cardMessage: {
     fontSize: 13,
-    lineHeight: 19,
+    lineHeight: 18,
+  },
+  linkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    marginTop: 2,
   },
   linkHint: {
     fontSize: 12,
     fontWeight: '700',
-    marginTop: 2,
   },
 });

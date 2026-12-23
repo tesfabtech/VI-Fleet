@@ -1,3 +1,4 @@
+import { SymbolView } from 'expo-symbols';
 import {
   ActivityIndicator,
   Pressable,
@@ -6,7 +7,7 @@ import {
   View,
 } from 'react-native';
 
-import { Colors, type AppPalette } from '@/constants/colors';
+import { Radius, type AppPalette } from '@/constants/colors';
 
 export function LoadingState({
   label = 'Loading...',
@@ -17,7 +18,7 @@ export function LoadingState({
 }) {
   return (
     <View style={styles.centerBlock}>
-      <ActivityIndicator size="large" color={Colors.brand.blue} />
+      <ActivityIndicator size="large" color={palette.link} />
       <Text style={[styles.mutedText, { color: palette.textSecondary }]}>
         {label}
       </Text>
@@ -44,10 +45,21 @@ export function ErrorState({
         styles.card,
         {
           backgroundColor: palette.surface,
-          borderColor: palette.border,
+          borderColor: palette.dangerBorder,
         },
       ]}
     >
+      <View style={[styles.iconCircle, { backgroundColor: palette.dangerBg }]}>
+        <SymbolView
+          name={{
+            ios: 'exclamationmark.triangle.fill',
+            android: 'error_outline',
+            web: 'error_outline',
+          }}
+          tintColor={palette.dangerText}
+          size={22}
+        />
+      </View>
       <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
       <Text style={[styles.message, { color: palette.textSecondary }]}>
         {message}
@@ -59,12 +71,14 @@ export function ErrorState({
           style={({ pressed }) => [
             styles.retryButton,
             {
-              backgroundColor: Colors.brand.navy,
+              backgroundColor: palette.primaryBg,
               opacity: pressed ? 0.88 : 1,
             },
           ]}
         >
-          <Text style={styles.retryText}>{retryLabel}</Text>
+          <Text style={[styles.retryText, { color: palette.primaryText }]}>
+            {retryLabel}
+          </Text>
         </Pressable>
       ) : null}
     </View>
@@ -74,10 +88,18 @@ export function ErrorState({
 export function EmptyState({
   title,
   message,
+  iosIcon = 'tray',
+  androidIcon = 'inbox',
+  actionLabel,
+  onAction,
   palette,
 }: {
   title: string;
   message: string;
+  iosIcon?: string;
+  androidIcon?: string;
+  actionLabel?: string;
+  onAction?: () => void;
   palette: AppPalette;
 }) {
   return (
@@ -90,10 +112,39 @@ export function EmptyState({
         },
       ]}
     >
+      <View style={[styles.iconCircle, { backgroundColor: palette.surfaceMuted }]}>
+        <SymbolView
+          name={{
+            ios: iosIcon as never,
+            android: androidIcon as never,
+            web: androidIcon as never,
+          }}
+          tintColor={palette.textMuted}
+          size={22}
+        />
+      </View>
       <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
       <Text style={[styles.message, { color: palette.textSecondary }]}>
         {message}
       </Text>
+      {actionLabel && onAction ? (
+        <Pressable
+          onPress={onAction}
+          accessibilityRole="button"
+          style={({ pressed }) => [
+            styles.actionButton,
+            {
+              backgroundColor: palette.badgeBackground,
+              borderColor: palette.border,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.actionText, { color: palette.badgeText }]}>
+            {actionLabel}
+          </Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -111,44 +162,65 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '500',
   },
-  card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 20,
+  iconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  card: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    padding: 18,
+    alignItems: 'center',
+    gap: 8,
   },
   emptyCard: {
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    borderStyle: 'dashed',
-    paddingVertical: 28,
+    paddingVertical: 26,
     paddingHorizontal: 20,
     alignItems: 'center',
     gap: 6,
   },
   title: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     textAlign: 'center',
   },
   message: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
     textAlign: 'center',
+    maxWidth: 320,
   },
   retryButton: {
     marginTop: 6,
-    borderRadius: 12,
+    borderRadius: Radius.md,
     paddingHorizontal: 20,
-    paddingVertical: 12,
-    minHeight: 44,
+    paddingVertical: 11,
+    minHeight: 42,
     alignItems: 'center',
     justifyContent: 'center',
   },
   retryText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '600',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  actionButton: {
+    marginTop: 8,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    minHeight: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

@@ -175,7 +175,7 @@ export function EvidencePhotoPicker({
           style={[
             styles.previewCard,
             {
-              backgroundColor: palette.background,
+              backgroundColor: palette.surfaceSubtle,
               borderColor: palette.border,
             },
           ]}

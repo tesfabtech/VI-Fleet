@@ -9,17 +9,13 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from '@/components/StateViews';
+import { EmptyState, ErrorState } from '@/components/StateViews';
 import { TripSummaryCard } from '@/components/TripSummaryCard';
-import { Colors } from '@/constants/colors';
+import { CardSkeletonList } from '@/components/ui/SkeletonBlock';
+import { Radius } from '@/constants/colors';
+import { useTheme } from '@/context/ThemeContext';
 import { fetchDriverTrips } from '@/services/driver-service';
 import type { DriverTripListItem, TripStatus } from '@/types/driver';
 
@@ -32,7 +28,7 @@ type FilterOption = {
 
 const FILTER_OPTIONS: FilterOption[] = [
   { key: 'ALL', label: 'All' },
-  { key: 'IN_PROGRESS', label: 'In Progress' },
+  { key: 'IN_PROGRESS', label: 'Active' },
   { key: 'SCHEDULED', label: 'Scheduled' },
   { key: 'COMPLETED', label: 'Completed' },
   { key: 'CANCELLED', label: 'Cancelled' },
@@ -40,8 +36,7 @@ const FILTER_OPTIONS: FilterOption[] = [
 
 export default function DriverTripsScreen() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const { palette } = useTheme();
 
   const [selectedFilter, setSelectedFilter] =
     useState<FilterOption['key']>('ALL');
@@ -86,7 +81,6 @@ export default function DriverTripsScreen() {
           offset,
         });
 
-        // Ignore stale responses if the driver changed filters mid-request.
         if (requestId !== requestIdRef.current) return;
 
         setTotal(result.total);
@@ -107,7 +101,7 @@ export default function DriverTripsScreen() {
         setError(
           err instanceof Error
             ? err.message
-            : 'Unable to load assigned trips. Please try again.',
+            : 'Unable to load assigned trips.',
         );
       } finally {
         if (requestId === requestIdRef.current) {
@@ -143,15 +137,10 @@ export default function DriverTripsScreen() {
   };
 
   return (
-    <SafeAreaView
-      edges={['top']}
-      style={[styles.safeArea, { backgroundColor: palette.background }]}
-    >
+    <View style={[styles.screen, { backgroundColor: palette.background }]}>
       <View style={styles.headerBlock}>
         <View style={styles.headerTitleRow}>
-          <Text style={[styles.title, { color: palette.text }]}>
-            My Trips
-          </Text>
+          <Text style={[styles.title, { color: palette.text }]}>Trips</Text>
           {!loading ? (
             <View
               style={[
@@ -160,7 +149,7 @@ export default function DriverTripsScreen() {
               ]}
             >
               <Text style={[styles.totalText, { color: palette.badgeText }]}>
-                {total} {total === 1 ? 'Trip' : 'Trips'}
+                {total}
               </Text>
             </View>
           ) : null}
@@ -183,16 +172,20 @@ export default function DriverTripsScreen() {
                   styles.filterChip,
                   {
                     backgroundColor: active
-                      ? Colors.brand.navy
+                      ? palette.primaryBg
                       : palette.surface,
-                    borderColor: active ? Colors.brand.navy : palette.border,
+                    borderColor: active ? palette.primaryBg : palette.border,
                   },
                 ]}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    { color: active ? '#FFFFFF' : palette.textSecondary },
+                    {
+                      color: active
+                        ? palette.primaryText
+                        : palette.textSecondary,
+                    },
                   ]}
                 >
                   {option.label}
@@ -204,20 +197,23 @@ export default function DriverTripsScreen() {
       </View>
 
       {loading ? (
-        <LoadingState label="Loading trips..." palette={palette} />
+        <View style={styles.skeletonWrap}>
+          <CardSkeletonList count={3} palette={palette} />
+        </View>
       ) : (
         <FlatList
           data={trips}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => {
                 void loadTrips(selectedFilter, 0, 'refresh');
               }}
-              tintColor={Colors.brand.blue}
-              colors={[Colors.brand.blue]}
+              tintColor={palette.link}
+              colors={[palette.link]}
             />
           }
           ListHeaderComponent={
@@ -246,8 +242,10 @@ export default function DriverTripsScreen() {
                 message={
                   selectedFilter === 'ALL'
                     ? 'You have no assigned trips yet.'
-                    : 'No trips match the selected status filter.'
+                    : 'No trips match this filter.'
                 }
+                iosIcon="map"
+                androidIcon="route"
                 palette={palette}
               />
             ) : undefined
@@ -280,12 +278,10 @@ export default function DriverTripsScreen() {
                 ]}
               >
                 {loadingMore ? (
-                  <ActivityIndicator size="small" color={Colors.brand.blue} />
+                  <ActivityIndicator size="small" color={palette.link} />
                 ) : (
-                  <Text
-                    style={[styles.loadMoreText, { color: palette.badgeText }]}
-                  >
-                    Load More ({trips.length} of {total})
+                  <Text style={[styles.loadMoreText, { color: palette.link }]}>
+                    Load more ({trips.length} of {total})
                   </Text>
                 )}
               </Pressable>
@@ -293,18 +289,18 @@ export default function DriverTripsScreen() {
           }
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  screen: {
     flex: 1,
   },
   headerBlock: {
-    paddingTop: 12,
-    paddingBottom: 8,
-    gap: 12,
+    paddingTop: 14,
+    paddingBottom: 10,
+    gap: 10,
   },
   headerTitleRow: {
     paddingHorizontal: 16,
@@ -313,14 +309,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   title: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
   totalBadge: {
-    borderRadius: 999,
+    borderRadius: Radius.pill,
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 3,
   },
   totalText: {
     fontSize: 12,
@@ -331,39 +327,43 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
-    borderRadius: 999,
+    borderRadius: Radius.pill,
     borderWidth: 1,
     paddingHorizontal: 14,
-    paddingVertical: 9,
-    minHeight: 38,
+    paddingVertical: 7,
+    minHeight: 34,
     justifyContent: 'center',
   },
   filterChipText: {
-    fontSize: 13,
-    fontWeight: '600',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  skeletonWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 6,
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingTop: 8,
+    paddingTop: 4,
     paddingBottom: 28,
     flexGrow: 1,
   },
   separator: {
-    height: 12,
+    height: 10,
   },
   errorWrapper: {
-    marginBottom: 12,
+    marginBottom: 10,
   },
   loadMoreButton: {
-    marginTop: 16,
-    borderRadius: 12,
+    marginTop: 14,
+    borderRadius: Radius.md,
     borderWidth: 1,
-    minHeight: 46,
+    minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
   loadMoreText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
   },
 });

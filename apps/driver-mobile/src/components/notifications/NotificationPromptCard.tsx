@@ -1,6 +1,7 @@
+import { SymbolView } from 'expo-symbols';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { Colors, type AppPalette } from '@/constants/colors';
+import { Radius, type AppPalette } from '@/constants/colors';
 import type { NotificationPermissionSnapshot } from '@/types/notifications';
 
 export function NotificationPromptCard({
@@ -23,20 +24,27 @@ export function NotificationPromptCard({
       style={[
         styles.card,
         {
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
+          backgroundColor: palette.infoBg,
+          borderColor: palette.infoBorder,
         },
       ]}
     >
-      <View style={styles.textBlock}>
-        <Text style={[styles.title, { color: palette.text }]}>
-          Enable Trip Notifications
-        </Text>
-        <Text style={[styles.body, { color: palette.textSecondary }]}>
-          Stay informed about new trip assignments, manager messages, trip
-          updates, and important operational notifications, even when VI-Fleet
-          is closed.
-        </Text>
+      <View style={styles.topRow}>
+        <View style={[styles.iconWrap, { backgroundColor: palette.surface }]}>
+          <SymbolView
+            name={{ ios: 'bell.badge.fill', android: 'notifications_active', web: 'notifications_active' }}
+            tintColor={palette.infoText}
+            size={18}
+          />
+        </View>
+        <View style={styles.textBlock}>
+          <Text style={[styles.title, { color: palette.infoText }]}>
+            Turn on trip alerts
+          </Text>
+          <Text style={[styles.body, { color: palette.textSecondary }]}>
+            Get instant assignments and updates even when VI-Fleet is closed.
+          </Text>
+        </View>
       </View>
 
       <View style={styles.actionsRow}>
@@ -53,17 +61,17 @@ export function NotificationPromptCard({
           style={({ pressed }) => [
             styles.primaryBtn,
             {
-              backgroundColor: Colors.brand.navy,
+              backgroundColor: palette.primaryBg,
               opacity: busy ? 0.65 : pressed ? 0.88 : 1,
             },
           ]}
         >
-          <Text style={styles.primaryBtnText}>
+          <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
             {isDeniedLocked
               ? 'Open Settings'
               : busy
                 ? 'Enabling...'
-                : 'Enable Notifications'}
+                : 'Enable'}
           </Text>
         </Pressable>
 
@@ -73,6 +81,7 @@ export function NotificationPromptCard({
           style={({ pressed }) => [
             styles.secondaryBtn,
             {
+              backgroundColor: palette.surface,
               borderColor: palette.border,
               opacity: pressed ? 0.75 : 1,
             },
@@ -91,49 +100,60 @@ export function NotificationPromptCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    padding: 16,
+    padding: 14,
     gap: 12,
   },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  iconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   textBlock: {
-    gap: 4,
+    flex: 1,
+    gap: 2,
   },
   title: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
   body: {
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 17,
   },
   actionsRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 8,
   },
   primaryBtn: {
-    minHeight: 40,
-    borderRadius: 10,
+    minHeight: 36,
+    borderRadius: Radius.sm,
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   secondaryBtn: {
-    minHeight: 40,
-    borderRadius: 10,
+    minHeight: 36,
+    borderRadius: Radius.sm,
     borderWidth: 1,
     paddingHorizontal: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryBtnText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
   },
 });

@@ -1,16 +1,19 @@
 import { useLocalSearchParams } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Alert,
+  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ErrorState, LoadingState } from '@/components/StateViews';
+import { ErrorState } from '@/components/StateViews';
 import {
   InterruptionStatusBadge,
   ReviewStatusBadge,
@@ -23,11 +26,21 @@ import { EvidenceUploadModal } from '@/components/trip-execution/EvidenceUploadM
 import { InterruptionModal } from '@/components/trip-execution/InterruptionModal';
 import { RevisionModal } from '@/components/trip-execution/RevisionModal';
 import { StartTripModal } from '@/components/trip-execution/StartTripModal';
-import { Colors, type AppPalette } from '@/constants/colors';
+import { AccordionSection } from '@/components/ui/AccordionSection';
+import { CardSkeletonList } from '@/components/ui/SkeletonBlock';
+import { Colors, Radius, type AppPalette } from '@/constants/colors';
+import { useTheme } from '@/context/ThemeContext';
 import { useTripTrackingStatus } from '@/hooks/useTripTrackingStatus';
 import { fetchDriverTripDetail } from '@/services/driver-service';
 import { ApiError } from '@/types/auth';
 import type { DriverTripDetailResponse } from '@/types/driver';
+import {
+  getInitialTripDetailSections,
+  getTripDetailSectionVisibility,
+  toggleTripDetailSection,
+  type TripDetailSectionKey,
+  type TripDetailSectionState,
+} from '@/utils/trip-detail-sections';
 import {
   canCompleteTrip,
   canReportInterruption,
@@ -47,6 +60,8 @@ import {
   formatVehicleTitle,
   parseSpecialRequirements,
   resolveTripContact,
+  resolveTripContacts,
+  type ActionableTripContact,
 } from '@/utils/trip-format';
 
 type ActiveModal =
@@ -57,10 +72,14 @@ type ActiveModal =
   | 'complete'
   | 'revision';
 
+function pluralize(count: number, singular: string, plural = `${singular}s`): string {
+  return `${count} ${count === 1 ? singular : plural}`;
+}
+
 export default function TripDetailScreen() {
   const { tripId } = useLocalSearchParams<{ tripId?: string }>();
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
+  const { palette } = useTheme();
+  const insets = useSafeAreaInsets();
 
   const [trip, setTrip] = useState<DriverTripDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -70,6 +89,17 @@ export default function TripDetailScreen() {
   );
   const [feedback, setFeedback] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
+  const [expandedSections, setExpandedSections] =
+    useState<TripDetailSectionState>({
+      info: true,
+      tracking: false,
+      events: false,
+      evidence: false,
+      completion: false,
+      revisions: false,
+    });
+  const initializedForTripIdRef = useRef<string | null>(null);
+
   const tracking = useTripTrackingStatus();
   const requestIdRef = useRef(0);
 
@@ -99,6 +129,15 @@ export default function TripDetailScreen() {
         const data = await fetchDriverTripDetail(tripId);
         if (requestId !== requestIdRef.current) return;
         setTrip(data);
+        if (initializedForTripIdRef.current !== data.id) {
+          initializedForTripIdRef.current = data.id;
+          setExpandedSections(
+            getInitialTripDetailSections(
+              data,
+              tracking.status.activeTripId === data.id,
+            ),
+          );
+        }
       } catch (err) {
         if (requestId !== requestIdRef.current) return;
         if (err instanceof ApiError && err.status === 403) {
@@ -127,14 +166,16 @@ export default function TripDetailScreen() {
         }
       }
     },
-    [tripId],
+    [tripId, tracking.status.activeTripId],
   );
 
   useEffect(() => {
     setActiveModal(null);
     setFeedback(null);
+    initializedForTripIdRef.current = null;
     void loadDetail('initial');
-  }, [loadDetail]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripId]);
 
   const handleActionSuccess = useCallback(
     (message: string) => {
@@ -145,12 +186,46 @@ export default function TripDetailScreen() {
     [loadDetail],
   );
 
+  const handleToggleSection = useCallback((key: TripDetailSectionKey) => {
+    setExpandedSections((prev) => toggleTripDetailSection(prev, key));
+  }, []);
+
+  const handleCallContact = useCallback(async (contact: ActionableTripContact) => {
+    if (!contact.telUri) {
+      Alert.alert(
+        'Phone Number Unavailable',
+        'No valid phone number is available for this contact.',
+      );
+      return;
+    }
+
+    try {
+      const supported = await Linking.canOpenURL(contact.telUri);
+      if (!supported) {
+        Alert.alert(
+          'Cannot Open Dialer',
+          `Calling ${contact.phone ?? contact.name} is not supported on this device.`,
+        );
+        return;
+      }
+      await Linking.openURL(contact.telUri);
+    } catch {
+      Alert.alert(
+        'Could Not Start Call',
+        'Unable to open the phone dialer on this device.',
+      );
+    }
+  }, []);
+
   if (loading && !trip) {
     return (
       <View
-        style={[styles.fullScreen, { backgroundColor: palette.background }]}
+        style={[
+          styles.fullScreen,
+          { backgroundColor: palette.background, padding: 16 },
+        ]}
       >
-        <LoadingState label="Loading trip details..." palette={palette} />
+        <CardSkeletonList count={3} palette={palette} />
       </View>
     );
   }
@@ -180,7 +255,17 @@ export default function TripDetailScreen() {
 
   const req = trip.transportationRequest;
   const meta = parseSpecialRequirements(req.specialRequirements);
-  const contact = resolveTripContact(req.specialRequirements, req.requestedBy);
+  const primaryContact = resolveTripContact(
+    req.specialRequirements,
+    req.requestedBy,
+  );
+  const contacts = resolveTripContacts(
+    req.specialRequirements,
+    req.requestedBy,
+  );
+  const hasActiveTracking = tracking.status.activeTripId === trip.id;
+  const visibility = getTripDetailSectionVisibility(trip, hasActiveTracking);
+
   const hasInstructions = Boolean(
     req.description ||
       meta.cargoDetails ||
@@ -199,19 +284,32 @@ export default function TripDetailScreen() {
       ? trip.vehicle.currentOdometer
       : (trip.endOdometer ?? trip.startOdometer ?? trip.vehicle.currentOdometer);
 
+  const eventParts: string[] = [];
+  if (trip.interruptionReports.length > 0) {
+    eventParts.push(pluralize(trip.interruptionReports.length, 'interruption'));
+  }
+  if (trip.statusHistory.length > 0) {
+    eventParts.push(pluralize(trip.statusHistory.length, 'status update'));
+  }
+  const eventsSubtitle = eventParts.join(' • ');
+
   return (
     <>
       <ScrollView
         style={[styles.fullScreen, { backgroundColor: palette.background }]}
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingBottom: 28 + insets.bottom },
+        ]}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
               void loadDetail('refresh');
             }}
-            tintColor={Colors.brand.blue}
-            colors={[Colors.brand.blue]}
+            tintColor={palette.link}
+            colors={[palette.link]}
           />
         }
       >
@@ -225,6 +323,15 @@ export default function TripDetailScreen() {
               },
             ]}
           >
+            <SymbolView
+              name={{
+                ios: 'checkmark.circle.fill',
+                android: 'check_circle',
+                web: 'check_circle',
+              }}
+              tintColor={palette.successText}
+              size={18}
+            />
             <Text style={[styles.feedbackText, { color: palette.successText }]}>
               {feedback}
             </Text>
@@ -234,11 +341,11 @@ export default function TripDetailScreen() {
               accessibilityLabel="Dismiss message"
               hitSlop={8}
             >
-              <Text
-                style={[styles.feedbackDismiss, { color: palette.successText }]}
-              >
-                ✕
-              </Text>
+              <SymbolView
+                name={{ ios: 'xmark', android: 'close', web: 'close' }}
+                tintColor={palette.successText}
+                size={16}
+              />
             </Pressable>
           </View>
         ) : null}
@@ -255,221 +362,185 @@ export default function TripDetailScreen() {
           />
         ) : null}
 
-      {/* Header & Route */}
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: palette.surface, borderColor: palette.border },
-        ]}
-      >
-        <View style={styles.topRow}>
-          <View style={styles.badgeGroup}>
-            <TripStatusBadge status={trip.status} palette={palette} />
-            {contact.isUrgent ? (
-              <StatusPill label="Urgent" tone="danger" palette={palette} />
-            ) : null}
-          </View>
-          <Text style={[styles.refText, { color: palette.textMuted }]}>
-            Trip {formatTripReference(trip.id)}
-          </Text>
-        </View>
-
-        <Text style={[styles.purpose, { color: palette.text }]}>
-          {req.purpose}
-        </Text>
-
+        {/* A. Trip Overview Header (always visible) */}
         <View
           style={[
-            styles.routeBox,
-            { backgroundColor: palette.background, borderColor: palette.border },
+            styles.card,
+            { backgroundColor: palette.surface, borderColor: palette.border },
           ]}
         >
-          <View style={styles.routeItem}>
-            <View
-              style={[styles.routeDot, { backgroundColor: Colors.brand.blue }]}
-            />
-            <View style={styles.routeTextBlock}>
-              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                Origin
-              </Text>
-              <Text style={[styles.routeValue, { color: palette.text }]}>
-                {req.origin}
-              </Text>
+          <View style={styles.topRow}>
+            <View style={styles.badgeGroup}>
+              <TripStatusBadge status={trip.status} palette={palette} />
+              {primaryContact.isUrgent ? (
+                <StatusPill label="Urgent" tone="danger" palette={palette} />
+              ) : null}
             </View>
+            <Text style={[styles.refText, { color: palette.textMuted }]}>
+              {formatTripReference(trip.id)}
+            </Text>
           </View>
-          <View style={styles.routeItem}>
-            <View
-              style={[styles.routeDot, { backgroundColor: Colors.brand.amber }]}
-            />
-            <View style={styles.routeTextBlock}>
-              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                Destination
-              </Text>
-              <Text style={[styles.routeValue, { color: palette.text }]}>
-                {req.destination}
-              </Text>
-            </View>
-          </View>
-        </View>
 
-        <View style={styles.gridRow}>
-          <Field
-            label="Department"
-            value={req.department.name}
-            palette={palette}
-          />
-          <Field
-            label="Passengers"
-            value={String(req.passengerCount)}
-            palette={palette}
-          />
-        </View>
-        <View style={styles.gridRow}>
-          <Field
-            label="Trip Type"
-            value={formatEnumLabel(meta.tripType)}
-            palette={palette}
-          />
-          <Field
-            label="Contact"
-            value={contact.phone ? `${contact.name}\n${contact.phone}` : contact.name}
-            palette={palette}
-          />
-        </View>
-      </View>
+          <Text style={[styles.purpose, { color: palette.text }]}>
+            {req.purpose}
+          </Text>
 
-      {/* Trip Execution Actions */}
-      <SectionCard title="Trip Actions" palette={palette}>
-        {showStart ? (
-          <View style={styles.actionsStack}>
-            {startEligibility.isFutureDate ? (
+          <View
+            style={[
+              styles.routeBox,
+              {
+                backgroundColor: palette.surfaceSubtle,
+                borderColor: palette.border,
+              },
+            ]}
+          >
+            <View style={styles.connectorColumn}>
+              <View
+                style={[styles.routeDot, { backgroundColor: Colors.brand.blue }]}
+              />
               <View
                 style={[
-                  styles.statusNoteBox,
-                  {
-                    backgroundColor: palette.infoBg,
-                    borderColor: palette.infoBorder,
-                  },
+                  styles.connectorLine,
+                  { backgroundColor: palette.borderStrong },
                 ]}
-              >
+              />
+              <View
+                style={[
+                  styles.routeDot,
+                  { backgroundColor: Colors.brand.amber },
+                ]}
+              />
+            </View>
+            <View style={styles.routeNames}>
+              <View style={styles.routeEntry}>
+                <Text style={[styles.routeLabel, { color: palette.textMuted }]}>
+                  Origin
+                </Text>
                 <Text
-                  style={[styles.statusNoteBody, { color: palette.infoText }]}
+                  style={[styles.routeValue, { color: palette.text }]}
+                  numberOfLines={2}
                 >
-                  {startEligibility.disabledReason}
+                  {req.origin}
                 </Text>
               </View>
-            ) : (
-              <Text style={[styles.actionHint, { color: palette.textSecondary }]}>
-                Ready to depart? Enter the starting odometer reading to begin this
-                trip.
-              </Text>
-            )}
-            <Pressable
-              onPress={() => {
-                if (!startEligibility.canStart) return;
-                setFeedback(null);
-                setActiveModal('start');
-              }}
-              disabled={!startEligibility.canStart}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: !startEligibility.canStart }}
-              style={({ pressed }) => [
-                styles.primaryActionBtn,
-                {
-                  backgroundColor: startEligibility.canStart
-                    ? Colors.brand.amber
-                    : palette.border,
-                  opacity: !startEligibility.canStart ? 0.6 : pressed ? 0.88 : 1,
-                },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.primaryActionNavyText,
-                  !startEligibility.canStart && { color: palette.textMuted },
-                ]}
-              >
-                Start Trip
-              </Text>
-            </Pressable>
-            {showEvidence ? (
-              <Pressable
-                onPress={() => {
-                  setFeedback(null);
-                  setActiveModal('evidence');
-                }}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.secondaryActionBtn,
-                  {
-                    borderColor: palette.border,
-                    backgroundColor: palette.background,
-                    opacity: pressed ? 0.85 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.secondaryActionText, { color: palette.text }]}
-                >
-                  Upload Photo Evidence
+              <View style={styles.routeEntry}>
+                <Text style={[styles.routeLabel, { color: palette.textMuted }]}>
+                  Destination
                 </Text>
-              </Pressable>
-            ) : null}
+                <Text
+                  style={[styles.routeValue, { color: palette.text }]}
+                  numberOfLines={2}
+                >
+                  {req.destination}
+                </Text>
+              </View>
+            </View>
           </View>
-        ) : null}
 
-        {showComplete || showInterrupt ? (
-          <View style={styles.actionsStack}>
-            <Text style={[styles.actionHint, { color: palette.textSecondary }]}>
-              This trip is currently in progress. Record evidence, report an
-              interruption if needed, or complete the trip on arrival.
-            </Text>
-            {showComplete ? (
-              <Pressable
-                onPress={() => {
-                  setFeedback(null);
-                  setActiveModal('complete');
-                }}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.primaryActionBtn,
-                  {
-                    backgroundColor: '#047857',
-                    opacity: pressed ? 0.88 : 1,
-                  },
-                ]}
-              >
-                <Text style={styles.primaryActionLightText}>Complete Trip</Text>
-              </Pressable>
-            ) : null}
-            <View style={styles.secondaryActionRow}>
-              {showInterrupt ? (
-                <Pressable
-                  onPress={() => {
-                    setFeedback(null);
-                    setActiveModal('interruption');
-                  }}
-                  accessibilityRole="button"
-                  style={({ pressed }) => [
-                    styles.secondaryActionBtn,
-                    styles.secondaryActionHalf,
+          <View style={styles.overviewMetaRow}>
+            <MetaChip
+              iosIcon="clock"
+              androidIcon="schedule"
+              text={formatDateTime(trip.scheduledStart)}
+              palette={palette}
+            />
+            <MetaChip
+              iosIcon="car.fill"
+              androidIcon="directions_car"
+              text={trip.vehicle.registrationNumber}
+              palette={palette}
+            />
+          </View>
+          <View style={styles.overviewMetaRow}>
+            <MetaChip
+              iosIcon="building.2"
+              androidIcon="business"
+              text={req.department.name}
+              palette={palette}
+            />
+            <MetaChip
+              iosIcon="person.2.fill"
+              androidIcon="groups"
+              text={pluralize(req.passengerCount, 'passenger')}
+              palette={palette}
+            />
+          </View>
+        </View>
+
+        {/* B. Trip Actions (always prominent & visible) */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: palette.surface, borderColor: palette.border },
+          ]}
+        >
+          <Text style={[styles.sectionHeaderLabel, { color: palette.textSecondary }]}>
+            Trip Actions
+          </Text>
+
+          {showStart ? (
+            <View style={styles.actionsStack}>
+              {startEligibility.isFutureDate ? (
+                <View
+                  style={[
+                    styles.statusNoteBox,
                     {
-                      borderColor: palette.dangerBorder,
-                      backgroundColor: palette.dangerBg,
-                      opacity: pressed ? 0.85 : 1,
+                      backgroundColor: palette.infoBg,
+                      borderColor: palette.infoBorder,
                     },
                   ]}
                 >
+                  <SymbolView
+                    name={{ ios: 'info.circle.fill', android: 'info', web: 'info' }}
+                    tintColor={palette.infoText}
+                    size={16}
+                  />
                   <Text
                     style={[
-                      styles.secondaryActionText,
-                      { color: palette.dangerText },
+                      styles.statusNoteBody,
+                      { color: palette.infoText, flex: 1 },
                     ]}
                   >
-                    Report Interruption
+                    {startEligibility.disabledReason}
                   </Text>
-                </Pressable>
+                </View>
               ) : null}
+              <Pressable
+                onPress={() => {
+                  if (!startEligibility.canStart) return;
+                  setFeedback(null);
+                  setActiveModal('start');
+                }}
+                disabled={!startEligibility.canStart}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !startEligibility.canStart }}
+                style={({ pressed }) => [
+                  styles.primaryActionBtn,
+                  {
+                    backgroundColor: startEligibility.canStart
+                      ? Colors.brand.amber
+                      : palette.surfaceMuted,
+                    borderColor: startEligibility.canStart
+                      ? Colors.brand.amber
+                      : palette.border,
+                    borderWidth: startEligibility.canStart ? 0 : 1,
+                    opacity: !startEligibility.canStart
+                      ? 0.72
+                      : pressed
+                        ? 0.88
+                        : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.primaryActionNavyText,
+                    !startEligibility.canStart && { color: palette.textMuted },
+                  ]}
+                >
+                  Start Trip
+                </Text>
+              </Pressable>
               {showEvidence ? (
                 <Pressable
                   onPress={() => {
@@ -479,10 +550,9 @@ export default function TripDetailScreen() {
                   accessibilityRole="button"
                   style={({ pressed }) => [
                     styles.secondaryActionBtn,
-                    styles.secondaryActionHalf,
                     {
                       borderColor: palette.border,
-                      backgroundColor: palette.background,
+                      backgroundColor: palette.surfaceSubtle,
                       opacity: pressed ? 0.85 : 1,
                     },
                   ]}
@@ -493,335 +563,751 @@ export default function TripDetailScreen() {
                       { color: palette.text },
                     ]}
                   >
-                    Upload Evidence
+                    Upload Photo Evidence
                   </Text>
                 </Pressable>
               ) : null}
             </View>
-          </View>
-        ) : null}
+          ) : null}
 
-        {showRevision && trip.completionReport ? (
-          <View style={styles.actionsStack}>
-            <View
-              style={[
-                styles.statusNoteBox,
-                {
-                  backgroundColor: palette.warningBg,
-                  borderColor: palette.warningBorder,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.statusNoteTitle, { color: palette.warningText }]}
-              >
-                Clarification Requested
-              </Text>
-              <Text
-                style={[styles.statusNoteBody, { color: palette.warningText }]}
-              >
-                {trip.completionReport.reviewNotes ||
-                  'Your transport manager requested a revised completion report.'}
-              </Text>
+          {showComplete || showInterrupt ? (
+            <View style={styles.actionsStack}>
+              {showComplete ? (
+                <Pressable
+                  onPress={() => {
+                    setFeedback(null);
+                    setActiveModal('complete');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.primaryActionBtn,
+                    {
+                      backgroundColor: '#047857',
+                      opacity: pressed ? 0.88 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={styles.primaryActionLightText}>
+                    Complete Trip
+                  </Text>
+                </Pressable>
+              ) : null}
+              <View style={styles.secondaryActionRow}>
+                {showInterrupt ? (
+                  <Pressable
+                    onPress={() => {
+                      setFeedback(null);
+                      setActiveModal('interruption');
+                    }}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.secondaryActionBtn,
+                      styles.secondaryActionHalf,
+                      {
+                        borderColor: palette.dangerBorder,
+                        backgroundColor: palette.dangerBg,
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.secondaryActionText,
+                        { color: palette.dangerText },
+                      ]}
+                    >
+                      Report Interruption
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {showEvidence ? (
+                  <Pressable
+                    onPress={() => {
+                      setFeedback(null);
+                      setActiveModal('evidence');
+                    }}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.secondaryActionBtn,
+                      styles.secondaryActionHalf,
+                      {
+                        borderColor: palette.border,
+                        backgroundColor: palette.surfaceSubtle,
+                        opacity: pressed ? 0.85 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.secondaryActionText,
+                        { color: palette.text },
+                      ]}
+                    >
+                      Upload Evidence
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
-            <Pressable
-              onPress={() => {
-                setFeedback(null);
-                setActiveModal('revision');
-              }}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.primaryActionBtn,
-                {
-                  backgroundColor: Colors.brand.amber,
-                  opacity: pressed ? 0.88 : 1,
-                },
-              ]}
-            >
-              <Text style={styles.primaryActionNavyText}>Submit Revision</Text>
-            </Pressable>
-            {showEvidence ? (
-              <Pressable
-                onPress={() => {
-                  setFeedback(null);
-                  setActiveModal('evidence');
-                }}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  styles.secondaryActionBtn,
+          ) : null}
+
+          {showRevision && trip.completionReport ? (
+            <View style={styles.actionsStack}>
+              <View
+                style={[
+                  styles.statusNoteBoxCol,
                   {
-                    borderColor: palette.border,
-                    backgroundColor: palette.background,
-                    opacity: pressed ? 0.85 : 1,
+                    backgroundColor: palette.warningBg,
+                    borderColor: palette.warningBorder,
                   },
                 ]}
               >
                 <Text
-                  style={[styles.secondaryActionText, { color: palette.text }]}
+                  style={[
+                    styles.statusNoteTitle,
+                    { color: palette.warningText },
+                  ]}
                 >
-                  Upload Supporting Photo
+                  Clarification Requested
+                </Text>
+                <Text
+                  style={[
+                    styles.statusNoteBody,
+                    { color: palette.warningText },
+                  ]}
+                >
+                  {trip.completionReport.reviewNotes ||
+                    'Your transport manager requested a revised completion report.'}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  setFeedback(null);
+                  setActiveModal('revision');
+                }}
+                accessibilityRole="button"
+                style={({ pressed }) => [
+                  styles.primaryActionBtn,
+                  {
+                    backgroundColor: Colors.brand.amber,
+                    opacity: pressed ? 0.88 : 1,
+                  },
+                ]}
+              >
+                <Text style={styles.primaryActionNavyText}>
+                  Submit Revision
                 </Text>
               </Pressable>
-            ) : null}
-          </View>
-        ) : null}
+              {showEvidence ? (
+                <Pressable
+                  onPress={() => {
+                    setFeedback(null);
+                    setActiveModal('evidence');
+                  }}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.secondaryActionBtn,
+                    {
+                      borderColor: palette.border,
+                      backgroundColor: palette.surfaceSubtle,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.secondaryActionText,
+                      { color: palette.text },
+                    ]}
+                  >
+                    Upload Supporting Photo
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
 
-        {!showStart && !showComplete && !showInterrupt && !showRevision ? (
-          <View
-            style={[
-              styles.statusNoteBox,
-              {
-                backgroundColor:
-                  trip.completionReport?.reviewStatus === 'APPROVED'
-                    ? palette.successBg
-                    : trip.status === 'CANCELLED'
-                      ? palette.dangerBg
-                      : palette.infoBg,
-                borderColor:
-                  trip.completionReport?.reviewStatus === 'APPROVED'
-                    ? palette.successBorder
-                    : trip.status === 'CANCELLED'
-                      ? palette.dangerBorder
-                      : palette.infoBorder,
-              },
-            ]}
-          >
-            <Text
+          {!showStart && !showComplete && !showInterrupt && !showRevision ? (
+            <View
               style={[
-                styles.statusNoteBody,
+                styles.statusNoteBox,
                 {
-                  color:
+                  backgroundColor:
                     trip.completionReport?.reviewStatus === 'APPROVED'
-                      ? palette.successText
+                      ? palette.successBg
                       : trip.status === 'CANCELLED'
-                        ? palette.dangerText
-                        : palette.infoText,
+                        ? palette.dangerBg
+                        : palette.infoBg,
+                  borderColor:
+                    trip.completionReport?.reviewStatus === 'APPROVED'
+                      ? palette.successBorder
+                      : trip.status === 'CANCELLED'
+                        ? palette.dangerBorder
+                        : palette.infoBorder,
                 },
               ]}
             >
-              {trip.status === 'CANCELLED'
-                ? 'This trip has been cancelled. No further actions are available.'
-                : trip.completionReport?.reviewStatus === 'APPROVED'
-                  ? 'This trip is completed and its completion report has been approved.'
-                  : trip.completionReport?.reviewStatus === 'PENDING_REVIEW'
-                    ? 'Trip completed. Your completion report is currently pending manager review.'
-                    : 'No execution actions are currently available for this trip.'}
-            </Text>
-          </View>
-        ) : null}
-      </SectionCard>
-
-      {trip.status === 'IN_PROGRESS' ||
-      tracking.status.activeTripId === trip.id ? (
-        <TripTrackingStatusCard
-          status={tracking.status}
-          palette={palette}
-          onPause={tracking.pause}
-          onResume={tracking.resume}
-          onSyncNow={tracking.syncNow}
-          onRequestPermissions={tracking.requestPermissions}
-        />
-      ) : null}
-
-      {/* Schedule & Timestamps */}
-      <SectionCard title="Schedule" palette={palette}>
-        <View style={styles.gridRow}>
-          <Field
-            label="Scheduled Departure"
-            value={formatDateTime(trip.scheduledStart)}
-            palette={palette}
-          />
-          <Field
-            label="Scheduled Return"
-            value={formatDateTime(trip.scheduledEnd)}
-            palette={palette}
-          />
-        </View>
-        {trip.actualStart || trip.actualEnd ? (
-          <View style={styles.gridRow}>
-            <Field
-              label="Actual Start"
-              value={formatDateTime(trip.actualStart)}
-              palette={palette}
-            />
-            <Field
-              label="Actual End"
-              value={formatDateTime(trip.actualEnd)}
-              palette={palette}
-            />
-          </View>
-        ) : null}
-      </SectionCard>
-
-      {/* Vehicle & Odometer */}
-      <SectionCard title="Vehicle & Readings" palette={palette}>
-        <View style={styles.gridRow}>
-          <Field
-            label="Registration"
-            value={trip.vehicle.registrationNumber}
-            palette={palette}
-          />
-          <Field
-            label="Vehicle"
-            value={formatVehicleTitle(trip.vehicle)}
-            palette={palette}
-          />
-        </View>
-        <View style={styles.gridRow}>
-          <Field
-            label="Type"
-            value={formatEnumLabel(trip.vehicle.vehicleType)}
-            palette={palette}
-          />
-          <Field
-            label="Seating Capacity"
-            value={
-              trip.vehicle.seatingCapacity != null
-                ? String(trip.vehicle.seatingCapacity)
-                : '—'
-            }
-            palette={palette}
-          />
-        </View>
-        <View style={styles.gridRow}>
-          <Field
-            label="Start Odometer"
-            value={formatOdometerKm(trip.startOdometer)}
-            palette={palette}
-          />
-          <Field
-            label="End Odometer"
-            value={formatOdometerKm(trip.endOdometer)}
-            palette={palette}
-          />
-        </View>
-        <View style={styles.gridRow}>
-          <Field
-            label="Distance"
-            value={formatDistanceKm(trip.distanceKm)}
-            palette={palette}
-          />
-          <Field
-            label="Current Vehicle Odo"
-            value={formatOdometerKm(trip.vehicle.currentOdometer)}
-            palette={palette}
-          />
-        </View>
-      </SectionCard>
-
-      {/* Instructions & Notes */}
-      {hasInstructions ? (
-        <SectionCard title="Instructions & Notes" palette={palette}>
-          {req.description ? (
-            <NoteBlock
-              label="Request Description"
-              text={req.description}
-              palette={palette}
-            />
-          ) : null}
-          {meta.cargoDetails ? (
-            <NoteBlock
-              label="Cargo Details"
-              text={meta.cargoDetails}
-              palette={palette}
-            />
-          ) : null}
-          {meta.extraRequirements ? (
-            <NoteBlock
-              label="Special Instructions"
-              text={meta.extraRequirements}
-              palette={palette}
-            />
-          ) : null}
-          {trip.notes ? (
-            <NoteBlock
-              label="Trip Notes"
-              text={trip.notes}
-              palette={palette}
-            />
-          ) : null}
-        </SectionCard>
-      ) : null}
-
-      {/* Completion Report (Read-Only) */}
-      {trip.completionReport ? (
-        <SectionCard
-          title="Completion Report"
-          palette={palette}
-          right={
-            <ReviewStatusBadge
-              status={trip.completionReport.reviewStatus}
-              palette={palette}
-            />
-          }
-        >
-          <View style={styles.gridRow}>
-            <Field
-              label="Outcome"
-              value={formatEnumLabel(trip.completionReport.outcome)}
-              palette={palette}
-            />
-            <Field
-              label="Submitted Odometer"
-              value={formatOdometerKm(
-                trip.completionReport.submittedEndOdometer,
-              )}
-              palette={palette}
-            />
-          </View>
-          <View style={styles.gridRow}>
-            <Field
-              label="Submitted"
-              value={formatDateTime(trip.completionReport.submittedAt)}
-              palette={palette}
-            />
-            <Field
-              label={
-                trip.completionReport.resubmittedAt
-                  ? 'Last Revised'
-                  : 'Reviewed'
-              }
-              value={formatDateTime(
-                trip.completionReport.resubmittedAt ??
-                  trip.completionReport.reviewedAt ??
-                  null,
-              )}
-              palette={palette}
-            />
-          </View>
-          {trip.completionReport.description ? (
-            <NoteBlock
-              label="Summary"
-              text={trip.completionReport.description}
-              palette={palette}
-            />
-          ) : null}
-          {trip.completionReport.odometerUnavailableReason ? (
-            <NoteBlock
-              label="Odometer Exception"
-              text={trip.completionReport.odometerUnavailableReason}
-              palette={palette}
-            />
-          ) : null}
-          {trip.completionReport.reviewNotes ? (
-            <NoteBlock
-              label="Manager Review Notes"
-              text={trip.completionReport.reviewNotes}
-              palette={palette}
-            />
-          ) : null}
-          {trip.completionReport.revisions.length > 0 ? (
-            <View style={styles.subList}>
-              <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>
-                Revision History ({trip.completionReport.revisions.length})
+              <Text
+                style={[
+                  styles.statusNoteBody,
+                  {
+                    color:
+                      trip.completionReport?.reviewStatus === 'APPROVED'
+                        ? palette.successText
+                        : trip.status === 'CANCELLED'
+                          ? palette.dangerText
+                          : palette.infoText,
+                  },
+                ]}
+              >
+                {trip.status === 'CANCELLED'
+                  ? 'This trip has been cancelled.'
+                  : trip.completionReport?.reviewStatus === 'APPROVED'
+                    ? 'Completed and approved by your transport manager.'
+                    : trip.completionReport?.reviewStatus === 'PENDING_REVIEW'
+                      ? 'Completed — awaiting manager review.'
+                      : 'No execution actions are currently available.'}
               </Text>
+            </View>
+          ) : null}
+        </View>
+
+        {/* C. Collapsible Sections */}
+
+        {/* 1. Trip Information */}
+        {visibility.info ? (
+          <AccordionSection
+            title="Trip Information"
+            subtitle={`${formatEnumLabel(meta.tripType)} • ${formatVehicleTitle(trip.vehicle)}`}
+            iosIcon="info.circle.fill"
+            androidIcon="info"
+            expanded={expandedSections.info}
+            onToggle={() => handleToggleSection('info')}
+            palette={palette}
+          >
+            {/* Actionable Contacts */}
+            <View style={styles.subGroup}>
+              <Text style={[styles.groupTitle, { color: palette.textMuted }]}>
+                Contacts
+              </Text>
+              {contacts.map((contact, index) => (
+                <View
+                  key={`${contact.label}-${index}`}
+                  style={[
+                    styles.contactRow,
+                    {
+                      backgroundColor: palette.surfaceSubtle,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.contactInfo}>
+                    <Text
+                      style={[
+                        styles.contactLabel,
+                        { color: palette.textMuted },
+                      ]}
+                    >
+                      {contact.label}
+                    </Text>
+                    <Text
+                      style={[styles.contactName, { color: palette.text }]}
+                      numberOfLines={1}
+                    >
+                      {contact.name}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.contactPhone,
+                        { color: palette.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {contact.phone ?? 'No phone number'}
+                    </Text>
+                  </View>
+
+                  {contact.telUri ? (
+                    <Pressable
+                      onPress={() => {
+                        void handleCallContact(contact);
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Call ${contact.name}`}
+                      style={({ pressed }) => [
+                        styles.callButton,
+                        {
+                          backgroundColor: palette.primaryBg,
+                          opacity: pressed ? 0.82 : 1,
+                        },
+                      ]}
+                    >
+                      <SymbolView
+                        name={{
+                          ios: 'phone.fill',
+                          android: 'call',
+                          web: 'call',
+                        }}
+                        tintColor={palette.primaryText}
+                        size={15}
+                      />
+                      <Text
+                        style={[
+                          styles.callButtonText,
+                          { color: palette.primaryText },
+                        ]}
+                      >
+                        Call Contact
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: palette.border }]} />
+
+            {/* Schedule */}
+            <View style={styles.subGroup}>
+              <Text style={[styles.groupTitle, { color: palette.textMuted }]}>
+                Schedule
+              </Text>
+              <View style={styles.gridRow}>
+                <Field
+                  label="Departure"
+                  value={formatDateTime(trip.scheduledStart)}
+                  palette={palette}
+                />
+                <Field
+                  label="Return"
+                  value={formatDateTime(trip.scheduledEnd)}
+                  palette={palette}
+                />
+              </View>
+              {trip.actualStart || trip.actualEnd ? (
+                <View style={styles.gridRow}>
+                  <Field
+                    label="Actual Start"
+                    value={formatDateTime(trip.actualStart)}
+                    palette={palette}
+                  />
+                  <Field
+                    label="Actual End"
+                    value={formatDateTime(trip.actualEnd)}
+                    palette={palette}
+                  />
+                </View>
+              ) : null}
+            </View>
+
+            <View style={[styles.divider, { backgroundColor: palette.border }]} />
+
+            {/* Vehicle & Readings */}
+            <View style={styles.subGroup}>
+              <Text style={[styles.groupTitle, { color: palette.textMuted }]}>
+                Vehicle & Readings
+              </Text>
+              <View style={styles.gridRow}>
+                <Field
+                  label="Plate"
+                  value={trip.vehicle.registrationNumber}
+                  palette={palette}
+                />
+                <Field
+                  label="Vehicle"
+                  value={formatVehicleTitle(trip.vehicle)}
+                  palette={palette}
+                />
+              </View>
+              <View style={styles.gridRow}>
+                <Field
+                  label="Type"
+                  value={formatEnumLabel(trip.vehicle.vehicleType)}
+                  palette={palette}
+                />
+                <Field
+                  label="Seats"
+                  value={
+                    trip.vehicle.seatingCapacity != null
+                      ? String(trip.vehicle.seatingCapacity)
+                      : '—'
+                  }
+                  palette={palette}
+                />
+              </View>
+              <View style={styles.gridRow}>
+                <Field
+                  label="Start Odo"
+                  value={formatOdometerKm(trip.startOdometer)}
+                  palette={palette}
+                />
+                <Field
+                  label="End Odo"
+                  value={formatOdometerKm(trip.endOdometer)}
+                  palette={palette}
+                />
+              </View>
+              <View style={styles.gridRow}>
+                <Field
+                  label="Distance"
+                  value={formatDistanceKm(trip.distanceKm)}
+                  palette={palette}
+                />
+                <Field
+                  label="Vehicle Odo"
+                  value={formatOdometerKm(trip.vehicle.currentOdometer)}
+                  palette={palette}
+                />
+              </View>
+            </View>
+
+            {hasInstructions ? (
+              <>
+                <View
+                  style={[styles.divider, { backgroundColor: palette.border }]}
+                />
+                <View style={styles.subGroup}>
+                  <Text style={[styles.groupTitle, { color: palette.textMuted }]}>
+                    Instructions & Notes
+                  </Text>
+                  {req.description ? (
+                    <NoteBlock
+                      label="Request"
+                      text={req.description}
+                      palette={palette}
+                    />
+                  ) : null}
+                  {meta.cargoDetails ? (
+                    <NoteBlock
+                      label="Cargo"
+                      text={meta.cargoDetails}
+                      palette={palette}
+                    />
+                  ) : null}
+                  {meta.extraRequirements ? (
+                    <NoteBlock
+                      label="Special Instructions"
+                      text={meta.extraRequirements}
+                      palette={palette}
+                    />
+                  ) : null}
+                  {trip.notes ? (
+                    <NoteBlock
+                      label="Trip Notes"
+                      text={trip.notes}
+                      palette={palette}
+                    />
+                  ) : null}
+                </View>
+              </>
+            ) : null}
+          </AccordionSection>
+        ) : null}
+
+        {/* 2. Tracking & GPS */}
+        {visibility.tracking ? (
+          <AccordionSection
+            title="Tracking & GPS"
+            subtitle={
+              tracking.status.pendingCount + tracking.status.inFlightCount > 0
+                ? `${pluralize(tracking.status.pendingCount + tracking.status.inFlightCount, 'sample')} pending sync`
+                : formatEnumLabel(tracking.status.state)
+            }
+            iosIcon="location.fill"
+            androidIcon="gps_fixed"
+            expanded={expandedSections.tracking}
+            onToggle={() => handleToggleSection('tracking')}
+            palette={palette}
+          >
+            <TripTrackingStatusCard
+              status={tracking.status}
+              palette={palette}
+              onPause={tracking.pause}
+              onResume={tracking.resume}
+              onSyncNow={tracking.syncNow}
+              onRequestPermissions={tracking.requestPermissions}
+            />
+          </AccordionSection>
+        ) : null}
+
+        {/* 3. Trip Events & Interruptions */}
+        {visibility.events ? (
+          <AccordionSection
+            title="Trip Events & Interruptions"
+            subtitle={eventsSubtitle}
+            iosIcon="clock.arrow.circlepath"
+            androidIcon="history"
+            expanded={expandedSections.events}
+            onToggle={() => handleToggleSection('events')}
+            palette={palette}
+          >
+            {trip.interruptionReports.length > 0 ? (
+              <View style={styles.subGroup}>
+                <Text style={[styles.groupTitle, { color: palette.textMuted }]}>
+                  Interruptions ({trip.interruptionReports.length})
+                </Text>
+                <View style={styles.subList}>
+                  {trip.interruptionReports.map((report) => (
+                    <View
+                      key={report.id}
+                      style={[
+                        styles.subItem,
+                        {
+                          backgroundColor: palette.surfaceSubtle,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <View style={styles.topRow}>
+                        <Text
+                          style={[styles.subItemTitle, { color: palette.text }]}
+                        >
+                          {formatEnumLabel(report.category)}
+                        </Text>
+                        <InterruptionStatusBadge
+                          status={report.status}
+                          palette={palette}
+                        />
+                      </View>
+                      <Text
+                        style={[
+                          styles.subItemBody,
+                          { color: palette.textSecondary },
+                        ]}
+                      >
+                        {report.description}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.subItemMeta,
+                          { color: palette.textMuted },
+                        ]}
+                      >
+                        Reported {formatDateTime(report.reportedAt)}
+                      </Text>
+                      {report.resolutionNotes ? (
+                        <Text
+                          style={[styles.subItemBody, { color: palette.text }]}
+                        >
+                          Resolution: {report.resolutionNotes}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            {trip.interruptionReports.length > 0 &&
+            trip.statusHistory.length > 0 ? (
+              <View
+                style={[styles.divider, { backgroundColor: palette.border }]}
+              />
+            ) : null}
+
+            {trip.statusHistory.length > 0 ? (
+              <View style={styles.subGroup}>
+                <Text style={[styles.groupTitle, { color: palette.textMuted }]}>
+                  Status History ({trip.statusHistory.length})
+                </Text>
+                <View style={styles.subList}>
+                  {trip.statusHistory.map((entry) => (
+                    <View
+                      key={entry.id}
+                      style={[
+                        styles.subItem,
+                        {
+                          backgroundColor: palette.surfaceSubtle,
+                          borderColor: palette.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.subItemTitle, { color: palette.text }]}
+                      >
+                        {entry.previousStatus
+                          ? `${formatEnumLabel(entry.previousStatus)} → ${formatEnumLabel(entry.newStatus)}`
+                          : formatEnumLabel(entry.newStatus)}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.subItemMeta,
+                          { color: palette.textSecondary },
+                        ]}
+                      >
+                        {formatPersonName(entry.changedBy)} •{' '}
+                        {formatDateTime(entry.createdAt)}
+                      </Text>
+                      {entry.reason ? (
+                        <Text
+                          style={[
+                            styles.subItemBody,
+                            { color: palette.textSecondary },
+                          ]}
+                        >
+                          {entry.reason}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </AccordionSection>
+        ) : null}
+
+        {/* 4. Evidence & Documents (Metadata Only — Private Storage Keys Never Exposed) */}
+        {visibility.evidence ? (
+          <AccordionSection
+            title="Evidence & Documents"
+            subtitle={pluralize(trip.evidence.length, 'photo')}
+            iosIcon="photo.on.rectangle"
+            androidIcon="photo_library"
+            expanded={expandedSections.evidence}
+            onToggle={() => handleToggleSection('evidence')}
+            palette={palette}
+          >
+            <View style={styles.subList}>
+              {trip.evidence.map((ev) => (
+                <View
+                  key={ev.id}
+                  style={[
+                    styles.subItem,
+                    {
+                      backgroundColor: palette.surfaceSubtle,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.subItemTitle, { color: palette.text }]}>
+                    {formatEnumLabel(ev.evidenceType)}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.subItemMeta,
+                      { color: palette.textSecondary },
+                    ]}
+                  >
+                    {ev.originalFileName ?? ev.fileName ?? 'Photo Attachment'}
+                    {ev.fileSizeBytes != null
+                      ? ` • ${formatFileSize(ev.fileSizeBytes)}`
+                      : ''}
+                    {ev.mimeType
+                      ? ` • ${ev.mimeType.replace('image/', '').toUpperCase()}`
+                      : ''}
+                  </Text>
+                  <Text
+                    style={[styles.subItemMeta, { color: palette.textMuted }]}
+                  >
+                    Uploaded {formatDateTime(ev.uploadedAt)}
+                    {ev.uploadedBy ? ` by ${formatPersonName(ev.uploadedBy)}` : ''}
+                    {ev.odometerReading != null
+                      ? ` • ${formatOdometerKm(ev.odometerReading)}`
+                      : ''}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </AccordionSection>
+        ) : null}
+
+        {/* 5. Completion & Review */}
+        {visibility.completion && trip.completionReport ? (
+          <AccordionSection
+            title="Completion & Review"
+            subtitle={formatEnumLabel(trip.completionReport.outcome)}
+            iosIcon="checkmark.seal.fill"
+            androidIcon="task_alt"
+            right={
+              <ReviewStatusBadge
+                status={trip.completionReport.reviewStatus}
+                palette={palette}
+              />
+            }
+            expanded={expandedSections.completion}
+            onToggle={() => handleToggleSection('completion')}
+            palette={palette}
+          >
+            <View style={styles.gridRow}>
+              <Field
+                label="Outcome"
+                value={formatEnumLabel(trip.completionReport.outcome)}
+                palette={palette}
+              />
+              <Field
+                label="Submitted Odo"
+                value={formatOdometerKm(
+                  trip.completionReport.submittedEndOdometer,
+                )}
+                palette={palette}
+              />
+            </View>
+            <View style={styles.gridRow}>
+              <Field
+                label="Submitted"
+                value={formatDateTime(trip.completionReport.submittedAt)}
+                palette={palette}
+              />
+              <Field
+                label={
+                  trip.completionReport.resubmittedAt
+                    ? 'Last Revised'
+                    : 'Reviewed'
+                }
+                value={formatDateTime(
+                  trip.completionReport.resubmittedAt ??
+                    trip.completionReport.reviewedAt ??
+                    null,
+                )}
+                palette={palette}
+              />
+            </View>
+            {trip.completionReport.description ? (
+              <NoteBlock
+                label="Summary"
+                text={trip.completionReport.description}
+                palette={palette}
+              />
+            ) : null}
+            {trip.completionReport.odometerUnavailableReason ? (
+              <NoteBlock
+                label="Odometer Exception"
+                text={trip.completionReport.odometerUnavailableReason}
+                palette={palette}
+              />
+            ) : null}
+            {trip.completionReport.reviewNotes ? (
+              <NoteBlock
+                label="Manager Feedback"
+                text={trip.completionReport.reviewNotes}
+                palette={palette}
+              />
+            ) : null}
+          </AccordionSection>
+        ) : null}
+
+        {/* 6. Revision History */}
+        {visibility.revisions && trip.completionReport ? (
+          <AccordionSection
+            title="Revision History"
+            subtitle={pluralize(
+              trip.completionReport.revisions.length,
+              'revision',
+            )}
+            iosIcon="arrow.triangle.2.circlepath"
+            androidIcon="update"
+            expanded={expandedSections.revisions}
+            onToggle={() => handleToggleSection('revisions')}
+            palette={palette}
+          >
+            <View style={styles.subList}>
               {trip.completionReport.revisions.map((rev) => (
                 <View
                   key={rev.id}
                   style={[
                     styles.subItem,
                     {
-                      backgroundColor: palette.background,
+                      backgroundColor: palette.surfaceSubtle,
                       borderColor: palette.border,
                     },
                   ]}
@@ -854,166 +1340,15 @@ export default function TripDetailScreen() {
                     </Text>
                   ) : null}
                   {rev.description ? (
-                    <Text
-                      style={[
-                        styles.subItemBody,
-                        { color: palette.text },
-                      ]}
-                    >
+                    <Text style={[styles.subItemBody, { color: palette.text }]}>
                       {rev.description}
                     </Text>
                   ) : null}
                 </View>
               ))}
             </View>
-          ) : null}
-        </SectionCard>
-      ) : null}
-
-      {/* Interruption Reports (Read-Only) */}
-      {trip.interruptionReports.length > 0 ? (
-        <SectionCard title="Interruption Reports" palette={palette}>
-          <View style={styles.subList}>
-            {trip.interruptionReports.map((report) => (
-              <View
-                key={report.id}
-                style={[
-                  styles.subItem,
-                  {
-                    backgroundColor: palette.background,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
-                <View style={styles.topRow}>
-                  <Text style={[styles.subItemTitle, { color: palette.text }]}>
-                    {formatEnumLabel(report.category)}
-                  </Text>
-                  <InterruptionStatusBadge
-                    status={report.status}
-                    palette={palette}
-                  />
-                </View>
-                <Text
-                  style={[
-                    styles.subItemBody,
-                    { color: palette.textSecondary },
-                  ]}
-                >
-                  {report.description}
-                </Text>
-                <Text
-                  style={[styles.subItemMeta, { color: palette.textMuted }]}
-                >
-                  Reported {formatDateTime(report.reportedAt)}
-                </Text>
-                {report.resolutionNotes ? (
-                  <Text
-                    style={[
-                      styles.subItemBody,
-                      { color: palette.text },
-                    ]}
-                  >
-                    Resolution: {report.resolutionNotes}
-                  </Text>
-                ) : null}
-              </View>
-            ))}
-          </View>
-        </SectionCard>
-      ) : null}
-
-      {/* Evidence Metadata (Read-Only — Private Storage Keys Never Exposed) */}
-      {trip.evidence.length > 0 ? (
-        <SectionCard title="Recorded Evidence" palette={palette}>
-          <View style={styles.subList}>
-            {trip.evidence.map((ev) => (
-              <View
-                key={ev.id}
-                style={[
-                  styles.subItem,
-                  {
-                    backgroundColor: palette.background,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.subItemTitle, { color: palette.text }]}>
-                  {formatEnumLabel(ev.evidenceType)}
-                </Text>
-                <Text
-                  style={[
-                    styles.subItemMeta,
-                    { color: palette.textSecondary },
-                  ]}
-                >
-                  {ev.originalFileName ?? ev.fileName ?? 'Photo Attachment'}
-                  {ev.fileSizeBytes != null
-                    ? ` • ${formatFileSize(ev.fileSizeBytes)}`
-                    : ''}
-                  {ev.mimeType
-                    ? ` • ${ev.mimeType.replace('image/', '').toUpperCase()}`
-                    : ''}
-                </Text>
-                <Text
-                  style={[styles.subItemMeta, { color: palette.textMuted }]}
-                >
-                  Uploaded {formatDateTime(ev.uploadedAt)}
-                  {ev.uploadedBy ? ` by ${formatPersonName(ev.uploadedBy)}` : ''}
-                  {ev.odometerReading != null
-                    ? ` • ${formatOdometerKm(ev.odometerReading)}`
-                    : ''}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </SectionCard>
-      ) : null}
-
-      {/* Status History */}
-      {trip.statusHistory.length > 0 ? (
-        <SectionCard title="Status History" palette={palette}>
-          <View style={styles.subList}>
-            {trip.statusHistory.map((entry) => (
-              <View
-                key={entry.id}
-                style={[
-                  styles.subItem,
-                  {
-                    backgroundColor: palette.background,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.subItemTitle, { color: palette.text }]}>
-                  {entry.previousStatus
-                    ? `${formatEnumLabel(entry.previousStatus)} → ${formatEnumLabel(entry.newStatus)}`
-                    : formatEnumLabel(entry.newStatus)}
-                </Text>
-                <Text
-                  style={[
-                    styles.subItemMeta,
-                    { color: palette.textSecondary },
-                  ]}
-                >
-                  {formatPersonName(entry.changedBy)} •{' '}
-                  {formatDateTime(entry.createdAt)}
-                </Text>
-                {entry.reason ? (
-                  <Text
-                    style={[
-                      styles.subItemBody,
-                      { color: palette.textSecondary },
-                    ]}
-                  >
-                    {entry.reason}
-                  </Text>
-                ) : null}
-              </View>
-            ))}
-          </View>
-        </SectionCard>
-      ) : null}
+          </AccordionSection>
+        ) : null}
       </ScrollView>
 
       <StartTripModal
@@ -1075,31 +1410,34 @@ export default function TripDetailScreen() {
   );
 }
 
-function SectionCard({
-  title,
-  right,
+function MetaChip({
+  iosIcon,
+  androidIcon,
+  text,
   palette,
-  children,
 }: {
-  title: string;
-  right?: React.ReactNode;
+  iosIcon: string;
+  androidIcon: string;
+  text: string;
   palette: AppPalette;
-  children: React.ReactNode;
 }) {
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: palette.surface, borderColor: palette.border },
-      ]}
-    >
-      <View style={styles.topRow}>
-        <Text style={[styles.sectionTitle, { color: palette.textSecondary }]}>
-          {title}
-        </Text>
-        {right ?? null}
-      </View>
-      {children}
+    <View style={styles.metaChip}>
+      <SymbolView
+        name={{
+          ios: iosIcon as never,
+          android: androidIcon as never,
+          web: androidIcon as never,
+        }}
+        tintColor={palette.textMuted}
+        size={14}
+      />
+      <Text
+        style={[styles.metaChipText, { color: palette.textSecondary }]}
+        numberOfLines={1}
+      >
+        {text}
+      </Text>
     </View>
   );
 }
@@ -1153,15 +1491,14 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 32,
-    gap: 14,
+    paddingTop: 14,
+    gap: 12,
   },
   card: {
-    borderRadius: 16,
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    padding: 16,
-    gap: 12,
+    padding: 15,
+    gap: 11,
   },
   topRow: {
     flexDirection: 'row',
@@ -1176,42 +1513,127 @@ const styles = StyleSheet.create({
   },
   refText: {
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: '700',
   },
-  sectionTitle: {
-    fontSize: 12,
+  sectionHeaderLabel: {
+    fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
   purpose: {
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: '800',
-    lineHeight: 25,
+    lineHeight: 23,
+    letterSpacing: -0.2,
   },
   routeBox: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 12,
-    gap: 12,
-  },
-  routeItem: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     gap: 10,
   },
-  routeDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginTop: 5,
+  connectorColumn: {
+    alignItems: 'center',
+    paddingVertical: 5,
+    gap: 4,
   },
-  routeTextBlock: {
+  routeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  connectorLine: {
     flex: 1,
-    gap: 2,
+    width: 1.5,
+    minHeight: 16,
+  },
+  routeNames: {
+    flex: 1,
+    gap: 8,
+  },
+  routeEntry: {
+    gap: 1,
+  },
+  routeLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
   },
   routeValue: {
     fontSize: 14,
+    fontWeight: '700',
+    lineHeight: 19,
+  },
+  overviewMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  metaChip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  metaChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  subGroup: {
+    gap: 8,
+  },
+  groupTitle: {
+    fontSize: 11,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  divider: {
+    height: 1,
+  },
+  contactRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    padding: 11,
+  },
+  contactInfo: {
+    flex: 1,
+    gap: 1,
+  },
+  contactLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  contactName: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  contactPhone: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  callButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    borderRadius: Radius.sm,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+  },
+  callButtonText: {
+    fontSize: 12,
     fontWeight: '700',
   },
   gridRow: {
@@ -1223,30 +1645,30 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   fieldLabel: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 10,
+    fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.3,
   },
   fieldValue: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
-    lineHeight: 19,
+    lineHeight: 18,
   },
   noteBlock: {
-    gap: 3,
+    gap: 2,
   },
   noteText: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 19,
   },
   subList: {
     gap: 8,
   },
   subItem: {
-    borderRadius: 12,
+    borderRadius: Radius.md,
     borderWidth: 1,
-    padding: 12,
+    padding: 11,
     gap: 4,
   },
   subItemTitle: {
@@ -1263,12 +1685,11 @@ const styles = StyleSheet.create({
   feedbackBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    borderRadius: 12,
+    gap: 8,
+    borderRadius: Radius.md,
     borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   feedbackText: {
     flex: 1,
@@ -1276,20 +1697,12 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: '700',
   },
-  feedbackDismiss: {
-    fontSize: 14,
-    fontWeight: '800',
-  },
   actionsStack: {
     gap: 10,
   },
-  actionHint: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   primaryActionBtn: {
-    minHeight: 48,
-    borderRadius: 12,
+    minHeight: 46,
+    borderRadius: Radius.md,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 16,
@@ -1300,7 +1713,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   primaryActionLightText: {
-    color: '#FFFFFF',
+    color: Colors.brand.white,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -1309,8 +1722,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   secondaryActionBtn: {
-    minHeight: 44,
-    borderRadius: 12,
+    minHeight: 42,
+    borderRadius: Radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1325,13 +1738,21 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   statusNoteBox: {
-    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: Radius.md,
     borderWidth: 1,
-    padding: 12,
+    padding: 11,
+  },
+  statusNoteBoxCol: {
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    padding: 11,
     gap: 4,
   },
   statusNoteTitle: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
     textTransform: 'uppercase',
     letterSpacing: 0.4,

@@ -199,8 +199,8 @@ export function TripTrackingStatusCard({
               style={({ pressed }) => [
                 styles.actionBtn,
                 {
-                  backgroundColor: Colors.brand.blue,
-                  borderColor: Colors.brand.blue,
+                  backgroundColor: palette.primaryBg,
+                  borderColor: palette.primaryBg,
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
@@ -214,7 +214,7 @@ export function TripTrackingStatusCard({
               style={({ pressed }) => [
                 styles.actionBtn,
                 {
-                  backgroundColor: palette.background,
+                  backgroundColor: palette.surfaceSubtle,
                   borderColor: palette.border,
                   opacity: pressed ? 0.85 : 1,
                 },

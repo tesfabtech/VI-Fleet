@@ -292,16 +292,16 @@ export function StartTripModal({
           keyboardType="decimal-pad"
           editable={!isSubmitting}
           placeholder="e.g. 45200"
-          placeholderTextColor={palette.textMuted}
+          placeholderTextColor={palette.placeholder}
           style={[
             styles.input,
             styles.numberInput,
             {
               color: palette.text,
-              backgroundColor: palette.background,
+              backgroundColor: palette.inputBg,
               borderColor: fieldErrors.startOdometer
                 ? palette.dangerBorder
-                : palette.border,
+                : palette.inputBorder,
             },
           ]}
         />
@@ -348,16 +348,16 @@ export function StartTripModal({
           maxLength={200}
           multiline
           placeholder="e.g. Passengers boarded, departing on schedule"
-          placeholderTextColor={palette.textMuted}
+          placeholderTextColor={palette.placeholder}
           style={[
             styles.input,
             styles.textArea,
             {
               color: palette.text,
-              backgroundColor: palette.background,
+              backgroundColor: palette.inputBg,
               borderColor: fieldErrors.notes
                 ? palette.dangerBorder
-                : palette.border,
+                : palette.inputBorder,
             },
           ]}
         />

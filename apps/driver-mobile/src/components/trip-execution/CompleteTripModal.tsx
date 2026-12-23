@@ -399,16 +399,16 @@ export function CompleteTripModal({
                 }}
                 keyboardType="decimal-pad"
                 placeholder="e.g. 45320"
-                placeholderTextColor={palette.textMuted}
+                placeholderTextColor={palette.placeholder}
                 style={[
                   styles.input,
                   styles.numberInput,
                   {
                     color: palette.text,
-                    backgroundColor: palette.background,
+                    backgroundColor: palette.inputBg,
                     borderColor: fieldErrors.endOdometer
                       ? palette.dangerBorder
-                      : palette.border,
+                      : palette.inputBorder,
                   },
                 ]}
               />

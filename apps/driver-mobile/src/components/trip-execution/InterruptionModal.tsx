@@ -280,15 +280,15 @@ export function InterruptionModal({
           maxLength={500}
           multiline
           placeholder="Describe your location, what happened, and current safety status..."
-          placeholderTextColor={palette.textMuted}
+          placeholderTextColor={palette.placeholder}
           style={[
             styles.textArea,
             {
               color: palette.text,
-              backgroundColor: palette.background,
+              backgroundColor: palette.inputBg,
               borderColor: fieldErrors.description
                 ? palette.dangerBorder
-                : palette.border,
+                : palette.inputBorder,
             },
           ]}
         />

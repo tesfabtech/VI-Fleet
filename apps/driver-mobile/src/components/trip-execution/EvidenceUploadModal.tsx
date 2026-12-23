@@ -250,15 +250,15 @@ export function EvidenceUploadModal({
           keyboardType="decimal-pad"
           editable={!uploading}
           placeholder="e.g. 45200"
-          placeholderTextColor={palette.textMuted}
+          placeholderTextColor={palette.placeholder}
           style={[
             styles.input,
             {
               color: palette.text,
-              backgroundColor: palette.background,
+              backgroundColor: palette.inputBg,
               borderColor: odometerError
                 ? palette.dangerBorder
-                : palette.border,
+                : palette.inputBorder,
             },
           ]}
         />
@@ -296,18 +296,22 @@ export function EvidenceUploadModal({
           style={({ pressed }) => [
             styles.primaryBtn,
             {
-              backgroundColor: Colors.brand.navy,
+              backgroundColor: palette.primaryBg,
               opacity: uploading ? 0.75 : pressed ? 0.88 : 1,
             },
           ]}
         >
           {uploading ? (
             <View style={styles.loadingBtnInner}>
-              <ActivityIndicator size="small" color="#FFFFFF" />
-              <Text style={styles.primaryBtnText}>Uploading Photo...</Text>
+              <ActivityIndicator size="small" color={palette.primaryText} />
+              <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+                Uploading Photo...
+              </Text>
             </View>
           ) : (
-            <Text style={styles.primaryBtnText}>Upload Evidence</Text>
+            <Text style={[styles.primaryBtnText, { color: palette.primaryText }]}>
+              Upload Evidence
+            </Text>
           )}
         </Pressable>
       </View>

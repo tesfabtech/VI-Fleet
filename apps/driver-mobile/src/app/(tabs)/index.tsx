@@ -1,4 +1,5 @@
 import { useFocusEffect, useRouter, type Href } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -7,22 +8,18 @@ import {
   StyleSheet,
   Text,
   View,
-  useColorScheme,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { NotificationPromptCard } from '@/components/notifications/NotificationPromptCard';
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from '@/components/StateViews';
+import { EmptyState, ErrorState } from '@/components/StateViews';
 import { DriverStatusBadge } from '@/components/StatusBadge';
 import { TripTrackingStatusCard } from '@/components/tracking/TripTrackingStatusCard';
 import { TripSummaryCard } from '@/components/TripSummaryCard';
-import { Colors } from '@/constants/colors';
+import { CardSkeletonList } from '@/components/ui/SkeletonBlock';
+import { Colors, Radius } from '@/constants/colors';
 import { useAuth } from '@/context/AuthContext';
 import { useNotifications } from '@/context/NotificationContext';
+import { useTheme } from '@/context/ThemeContext';
 import { useTripTrackingStatus } from '@/hooks/useTripTrackingStatus';
 import { fetchDriverDashboard } from '@/services/driver-service';
 import type { DriverDashboardResponse } from '@/types/driver';
@@ -30,9 +27,8 @@ import { resolveTripContact } from '@/utils/trip-format';
 
 export default function DriverDashboardScreen() {
   const router = useRouter();
-  const colorScheme = useColorScheme();
-  const palette = colorScheme === 'dark' ? Colors.dark : Colors.light;
-  const { user, organization, driver: authDriver } = useAuth();
+  const { palette } = useTheme();
+  const { user, driver: authDriver } = useAuth();
   const notifications = useNotifications();
   const tracking = useTripTrackingStatus();
 
@@ -63,7 +59,7 @@ export default function DriverDashboardScreen() {
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to load dashboard information. Please try again.',
+          : 'Unable to load dashboard right now.',
       );
     } finally {
       if (requestId === requestIdRef.current) {
@@ -96,9 +92,8 @@ export default function DriverDashboardScreen() {
       : null;
 
   const driver = scopedDashboard?.driver ?? authDriver;
-  const driverFullName = driver
-    ? `${driver.firstName} ${driver.lastName}`.trim()
-    : (user?.name ?? 'Driver');
+  const driverFirstName =
+    driver?.firstName?.trim() || user?.name?.split(' ')[0] || 'Driver';
 
   const prominentTrip =
     scopedDashboard?.activeTrip ?? scopedDashboard?.nextScheduledTrip ?? null;
@@ -120,372 +115,504 @@ export default function DriverDashboardScreen() {
   };
 
   return (
-    <SafeAreaView
-      edges={['top']}
-      style={[styles.safeArea, { backgroundColor: palette.background }]}
+    <ScrollView
+      style={[styles.screen, { backgroundColor: palette.background }]}
+      contentContainerStyle={styles.scrollContent}
+      showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => {
+            void loadDashboard('refresh');
+          }}
+          tintColor={palette.link}
+          colors={[palette.link]}
+        />
+      }
     >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              void loadDashboard('refresh');
-            }}
-            tintColor={Colors.brand.blue}
-            colors={[Colors.brand.blue]}
-          />
-        }
+      {/* Compact greeting & status row */}
+      <View
+        style={[
+          styles.heroCard,
+          { backgroundColor: palette.surface, borderColor: palette.border },
+        ]}
       >
-        {/* Driver Header Summary */}
-        <View
-          style={[
-            styles.headerCard,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <View style={styles.headerBadges}>
-            {driver?.licenseNumber ? (
-              <View
-                style={[
-                  styles.licensePill,
-                  { backgroundColor: palette.badgeBackground },
-                ]}
-              >
-                <Text
-                  style={[styles.licenseText, { color: palette.badgeText }]}
-                >
-                  License #{driver.licenseNumber}
+        <View style={styles.heroTopRow}>
+          <View style={styles.heroIdentity}>
+            <Text style={[styles.greeting, { color: palette.text }]}>
+              Hello, {driverFirstName}
+            </Text>
+            <View style={styles.heroMetaRow}>
+              {driver?.licenseNumber ? (
+                <Text style={[styles.licenseMeta, { color: palette.textSecondary }]}>
+                  Lic #{driver.licenseNumber}
+                </Text>
+              ) : null}
+              {driver?.status ? (
+                <DriverStatusBadge status={driver.status} palette={palette} />
+              ) : null}
+            </View>
+          </View>
+
+          <Pressable
+            onPress={() => router.push('/notifications' as Href)}
+            accessibilityRole="button"
+            accessibilityLabel="Notifications"
+            style={({ pressed }) => [
+              styles.bellButton,
+              {
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <SymbolView
+              name={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}
+              tintColor={palette.text}
+              size={20}
+            />
+            {notifications.unreadCount > 0 ? (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>
+                  {notifications.unreadCount > 9
+                    ? '9+'
+                    : notifications.unreadCount}
                 </Text>
               </View>
             ) : null}
-            {driver?.status ? (
-              <DriverStatusBadge status={driver.status} palette={palette} />
-            ) : null}
-            <Pressable
-              onPress={() => router.push('/notifications' as Href)}
-              accessibilityRole="button"
-              accessibilityLabel="Notifications"
-              style={({ pressed }) => [
-                styles.notifButton,
-                {
-                  backgroundColor: palette.badgeBackground,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <Text style={[styles.notifButtonText, { color: palette.badgeText }]}>
-                {notifications.unreadCount > 0
-                  ? `Alerts (${notifications.unreadCount})`
-                  : 'Alerts'}
-              </Text>
-            </Pressable>
-          </View>
-
-          <Text style={[styles.greeting, { color: palette.text }]}>
-            {driverFullName}
-          </Text>
-          <Text style={[styles.orgText, { color: palette.textSecondary }]}>
-            {organization?.name ?? 'VI-Fleet Organization'}
-          </Text>
-
-          {/* Backend-provided operational counts */}
-          {scopedDashboard ? (
-            <View style={styles.countsRow}>
-              <CountTile
-                label="Active"
-                value={scopedDashboard.counts.inProgress}
-                accentColor={Colors.brand.blue}
-                palette={palette}
-              />
-              <CountTile
-                label="Upcoming"
-                value={scopedDashboard.counts.scheduled}
-                accentColor={Colors.brand.amber}
-                palette={palette}
-              />
-              <CountTile
-                label="Completed"
-                value={scopedDashboard.counts.completed}
-                accentColor={palette.successText}
-                palette={palette}
-              />
-              <CountTile
-                label="Total"
-                value={scopedDashboard.counts.total}
-                accentColor={palette.text}
-                palette={palette}
-              />
-            </View>
-          ) : null}
+          </Pressable>
         </View>
 
-        {loading && !scopedDashboard ? (
-          <LoadingState label="Loading driver dashboard..." palette={palette} />
-        ) : error && !scopedDashboard ? (
-          <ErrorState
-            title="Could Not Load Dashboard"
-            message={error}
-            onRetry={() => {
-              void loadDashboard('initial');
-            }}
-            palette={palette}
-          />
-        ) : (
-          <>
-            {error ? (
-              <ErrorState
-                title="Refresh Failed"
-                message={error}
-                onRetry={() => {
-                  void loadDashboard('refresh');
-                }}
-                retryLabel="Retry Refresh"
+        {scopedDashboard ? (
+          <View style={styles.statsRow}>
+            <StatTile
+              label="Active"
+              value={scopedDashboard.counts.inProgress}
+              color={Colors.brand.blue}
+              palette={palette}
+              onPress={() => router.push('/(tabs)/trips')}
+            />
+            <StatTile
+              label="Upcoming"
+              value={scopedDashboard.counts.scheduled}
+              color={Colors.brand.amber}
+              palette={palette}
+              onPress={() => router.push('/(tabs)/trips')}
+            />
+            <StatTile
+              label="Done"
+              value={scopedDashboard.counts.completed}
+              color={palette.successText}
+              palette={palette}
+              onPress={() => router.push('/(tabs)/history')}
+            />
+            <StatTile
+              label="Total"
+              value={scopedDashboard.counts.total}
+              color={palette.text}
+              palette={palette}
+              onPress={() => router.push('/(tabs)/trips')}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      {/* Quick shortcuts */}
+      <View style={styles.shortcutsRow}>
+        <ShortcutButton
+          label="Trips"
+          iosIcon="map.fill"
+          androidIcon="route"
+          palette={palette}
+          onPress={() => router.push('/(tabs)/trips')}
+        />
+        <ShortcutButton
+          label="History"
+          iosIcon="clock.arrow.circlepath"
+          androidIcon="history"
+          palette={palette}
+          onPress={() => router.push('/(tabs)/history')}
+        />
+        <ShortcutButton
+          label="Requests"
+          iosIcon="doc.text.fill"
+          androidIcon="assignment"
+          palette={palette}
+          onPress={() => router.push('/(tabs)/requests')}
+        />
+        <ShortcutButton
+          label="Alerts"
+          iosIcon="bell.fill"
+          androidIcon="notifications"
+          badgeCount={notifications.unreadCount}
+          palette={palette}
+          onPress={() => router.push('/notifications' as Href)}
+        />
+      </View>
+
+      {loading && !scopedDashboard ? (
+        <CardSkeletonList count={2} palette={palette} />
+      ) : error && !scopedDashboard ? (
+        <ErrorState
+          title="Could Not Load Dashboard"
+          message={error}
+          onRetry={() => {
+            void loadDashboard('initial');
+          }}
+          palette={palette}
+        />
+      ) : (
+        <>
+          {error ? (
+            <ErrorState
+              title="Refresh Failed"
+              message={error}
+              onRetry={() => {
+                void loadDashboard('refresh');
+              }}
+              retryLabel="Retry"
+              palette={palette}
+            />
+          ) : null}
+
+          {notifications.permission.status !== 'granted' &&
+          !notifications.promptDismissed ? (
+            <NotificationPromptCard
+              permission={notifications.permission}
+              palette={palette}
+              busy={notifications.isRegistering}
+              onEnable={() => {
+                void notifications.enableNotifications();
+              }}
+              onDismiss={notifications.dismissPrompt}
+            />
+          ) : null}
+
+          {/* Primary Active or Next Scheduled Trip */}
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: palette.textSecondary }]}>
+              {scopedDashboard?.activeTrip
+                ? 'Active Trip'
+                : 'Next Scheduled Trip'}
+            </Text>
+
+            {prominentTrip ? (
+              <TripSummaryCard
+                trip={prominentTrip}
+                palette={palette}
+                prominent
+                isUrgent={prominentIsUrgent}
+                onPress={() => openTrip(prominentTrip.id)}
+              />
+            ) : (
+              <EmptyState
+                title="All Clear"
+                message="No active or upcoming trips assigned right now."
+                iosIcon="checkmark.circle"
+                androidIcon="check_circle"
                 palette={palette}
               />
-            ) : null}
+            )}
+          </View>
 
-            {/* Optional notification opt-in prompt (only shown after auth) */}
-            {notifications.permission.status !== 'granted' &&
-            !notifications.promptDismissed ? (
-              <NotificationPromptCard
-                permission={notifications.permission}
-                palette={palette}
-                busy={notifications.isRegistering}
-                onEnable={() => {
-                  void notifications.enableNotifications();
-                }}
-                onDismiss={notifications.dismissPrompt}
-              />
-            ) : null}
+          {scopedDashboard?.activeTrip ||
+          tracking.status.activeTripId ||
+          tracking.status.pendingCount > 0 ? (
+            <TripTrackingStatusCard
+              status={tracking.status}
+              palette={palette}
+              onPause={tracking.pause}
+              onResume={tracking.resume}
+              onSyncNow={tracking.syncNow}
+              onRequestPermissions={tracking.requestPermissions}
+            />
+          ) : null}
 
-            {/* Active or Next Scheduled Trip */}
+          {otherScheduledTrips.length > 0 ? (
             <View style={styles.section}>
-              <Text
-                style={[styles.sectionTitle, { color: palette.textSecondary }]}
-              >
-                {scopedDashboard?.activeTrip
-                  ? 'Current Active Trip'
-                  : 'Next Scheduled Trip'}
-              </Text>
+              <View style={styles.sectionHeaderRow}>
+                <Text
+                  style={[styles.sectionTitle, { color: palette.textSecondary }]}
+                >
+                  Upcoming ({otherScheduledTrips.length})
+                </Text>
+                <Pressable
+                  onPress={() => router.push('/(tabs)/trips')}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                >
+                  <Text style={[styles.viewAllText, { color: palette.link }]}>
+                    View all
+                  </Text>
+                </Pressable>
+              </View>
 
-              {prominentTrip ? (
-                <TripSummaryCard
-                  trip={prominentTrip}
-                  palette={palette}
-                  prominent
-                  isUrgent={prominentIsUrgent}
-                  onPress={() => openTrip(prominentTrip.id)}
-                />
-              ) : (
-                <EmptyState
-                  title="No Active or Upcoming Trips"
-                  message="When your transport manager assigns a trip to you, it will appear here."
-                  palette={palette}
-                />
-              )}
+              <View style={styles.listGap}>
+                {otherScheduledTrips.slice(0, 2).map((trip) => (
+                  <TripSummaryCard
+                    key={trip.id}
+                    trip={trip}
+                    palette={palette}
+                    onPress={() => openTrip(trip.id)}
+                  />
+                ))}
+              </View>
             </View>
+          ) : null}
 
-            {scopedDashboard?.activeTrip ||
-            tracking.status.activeTripId ||
-            tracking.status.pendingCount > 0 ? (
-              <TripTrackingStatusCard
-                status={tracking.status}
-                palette={palette}
-                onPause={tracking.pause}
-                onResume={tracking.resume}
-                onSyncNow={tracking.syncNow}
-                onRequestPermissions={tracking.requestPermissions}
-              />
-            ) : null}
-
-            {/* Other Upcoming Trips */}
-            {otherScheduledTrips.length > 0 ? (
-              <View style={styles.section}>
-                <View style={styles.sectionHeaderRow}>
-                  <Text
-                    style={[
-                      styles.sectionTitle,
-                      { color: palette.textSecondary },
-                    ]}
-                  >
-                    Upcoming Trips ({otherScheduledTrips.length})
+          {scopedDashboard && scopedDashboard.completedTrips.length > 0 ? (
+            <View style={styles.section}>
+              <View style={styles.sectionHeaderRow}>
+                <Text
+                  style={[styles.sectionTitle, { color: palette.textSecondary }]}
+                >
+                  Recent Completed
+                </Text>
+                <Pressable
+                  onPress={() => router.push('/(tabs)/history')}
+                  accessibilityRole="button"
+                  hitSlop={8}
+                >
+                  <Text style={[styles.viewAllText, { color: palette.link }]}>
+                    History
                   </Text>
-                  <Pressable
-                    onPress={() => router.push('/(tabs)/trips')}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                  >
-                    <Text
-                      style={[styles.viewAllText, { color: palette.badgeText }]}
-                    >
-                      View All
-                    </Text>
-                  </Pressable>
-                </View>
-
-                <View style={styles.listGap}>
-                  {otherScheduledTrips.slice(0, 3).map((trip) => (
-                    <TripSummaryCard
-                      key={trip.id}
-                      trip={trip}
-                      palette={palette}
-                      onPress={() => openTrip(trip.id)}
-                    />
-                  ))}
-                </View>
+                </Pressable>
               </View>
-            ) : null}
 
-            {/* Recent Completed Trips */}
-            {scopedDashboard && scopedDashboard.completedTrips.length > 0 ? (
-              <View style={styles.section}>
-                <View style={styles.sectionHeaderRow}>
-                  <Text
-                    style={[
-                      styles.sectionTitle,
-                      { color: palette.textSecondary },
-                    ]}
-                  >
-                    Recent Completed
-                  </Text>
-                  <Pressable
-                    onPress={() => router.push('/(tabs)/trips')}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                  >
-                    <Text
-                      style={[styles.viewAllText, { color: palette.badgeText }]}
-                    >
-                      View All
-                    </Text>
-                  </Pressable>
-                </View>
-
-                <View style={styles.listGap}>
-                  {scopedDashboard.completedTrips.slice(0, 3).map((trip) => (
-                    <TripSummaryCard
-                      key={trip.id}
-                      trip={trip}
-                      palette={palette}
-                      onPress={() => openTrip(trip.id)}
-                    />
-                  ))}
-                </View>
+              <View style={styles.listGap}>
+                {scopedDashboard.completedTrips.slice(0, 2).map((trip) => (
+                  <TripSummaryCard
+                    key={trip.id}
+                    trip={trip}
+                    palette={palette}
+                    onPress={() => openTrip(trip.id)}
+                  />
+                ))}
               </View>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+            </View>
+          ) : null}
+        </>
+      )}
+    </ScrollView>
   );
 }
 
-function CountTile({
+function StatTile({
   label,
   value,
-  accentColor,
+  color,
   palette,
+  onPress,
 }: {
   label: string;
   value: number;
-  accentColor: string;
-  palette: typeof Colors.light | typeof Colors.dark;
+  color: string;
+  palette: ReturnType<typeof useTheme>['palette'];
+  onPress: () => void;
 }) {
   return (
-    <View
-      style={[
-        styles.countTile,
-        { backgroundColor: palette.background, borderColor: palette.border },
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.statTile,
+        {
+          backgroundColor: palette.surfaceSubtle,
+          borderColor: palette.border,
+          opacity: pressed ? 0.8 : 1,
+        },
       ]}
     >
-      <Text style={[styles.countValue, { color: accentColor }]}>{value}</Text>
+      <Text style={[styles.statValue, { color }]}>{value}</Text>
       <Text
-        style={[styles.countLabel, { color: palette.textMuted }]}
+        style={[styles.statLabel, { color: palette.textMuted }]}
         numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.75}
       >
         {label}
       </Text>
-    </View>
+    </Pressable>
+  );
+}
+
+function ShortcutButton({
+  label,
+  iosIcon,
+  androidIcon,
+  badgeCount = 0,
+  palette,
+  onPress,
+}: {
+  label: string;
+  iosIcon: string;
+  androidIcon: string;
+  badgeCount?: number;
+  palette: ReturnType<typeof useTheme>['palette'];
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [
+        styles.shortcut,
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          opacity: pressed ? 0.82 : 1,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.shortcutIconWrap,
+          { backgroundColor: palette.badgeBackground },
+        ]}
+      >
+        <SymbolView
+          name={{
+            ios: iosIcon as never,
+            android: androidIcon as never,
+            web: androidIcon as never,
+          }}
+          tintColor={palette.badgeText}
+          size={18}
+        />
+        {badgeCount > 0 ? (
+          <View style={styles.shortcutBadge} />
+        ) : null}
+      </View>
+      <Text
+        style={[styles.shortcutLabel, { color: palette.text }]}
+        numberOfLines={1}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  screen: {
     flex: 1,
   },
   scrollContent: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 28,
-    gap: 20,
+    paddingTop: 14,
+    paddingBottom: 24,
+    gap: 16,
   },
-  headerCard: {
-    borderRadius: 18,
+  heroCard: {
+    borderRadius: Radius.lg,
     borderWidth: 1,
-    padding: 18,
-    gap: 6,
+    padding: 16,
+    gap: 14,
   },
-  headerBadges: {
+  heroTopRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
+    justifyContent: 'space-between',
+    gap: 12,
   },
-  licensePill: {
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  licenseText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  notifButton: {
-    marginLeft: 'auto',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  notifButtonText: {
-    fontSize: 11,
-    fontWeight: '700',
+  heroIdentity: {
+    flex: 1,
+    gap: 4,
   },
   greeting: {
-    fontSize: 22,
+    fontSize: 21,
     fontWeight: '800',
     letterSpacing: -0.3,
   },
-  orgText: {
-    fontSize: 14,
-    fontWeight: '500',
+  heroMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  countsRow: {
+  licenseMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  bellButton: {
+    width: 42,
+    height: 42,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: Colors.brand.amber,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadgeText: {
+    color: Colors.brand.navy,
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  statsRow: {
     flexDirection: 'row',
     gap: 8,
-    marginTop: 14,
   },
-  countTile: {
+  statTile: {
     flex: 1,
-    borderRadius: 12,
+    borderRadius: Radius.md,
     borderWidth: 1,
-    paddingVertical: 10,
+    paddingVertical: 9,
     paddingHorizontal: 4,
     alignItems: 'center',
     gap: 2,
   },
-  countValue: {
-    fontSize: 20,
+  statValue: {
+    fontSize: 19,
     fontWeight: '800',
   },
-  countLabel: {
+  statLabel: {
     fontSize: 10,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.2,
+  },
+  shortcutsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  shortcut: {
+    flex: 1,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    alignItems: 'center',
+    gap: 6,
+  },
+  shortcutIconWrap: {
+    width: 34,
+    height: 34,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shortcutBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: Colors.brand.amber,
+  },
+  shortcutLabel: {
+    fontSize: 11,
+    fontWeight: '700',
   },
   section: {
     gap: 10,
@@ -496,16 +623,16 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   sectionTitle: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
   viewAllText: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '700',
   },
   listGap: {
-    gap: 12,
+    gap: 10,
   },
 });
