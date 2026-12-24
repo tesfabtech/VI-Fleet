@@ -190,9 +190,9 @@ export interface MaintenanceRecordItem {
   maintenanceType: MaintenanceType;
   title: string;
   description: string | null;
-  actualCost: string | null;
+  actualCost: Prisma.Decimal | null;
   maintenanceDate: Date;
-  odometer: string | null;
+  odometer: Prisma.Decimal | null;
   serviceProvider: string | null;
   status: MaintenanceStatus;
   createdAt: Date;
@@ -285,9 +285,9 @@ export async function getMaintenanceRecordsPage(
     maintenanceType: r.maintenanceType,
     title: r.title,
     description: r.description,
-    actualCost: r.cost?.toString() ?? null,
+    actualCost: r.cost,
     maintenanceDate: r.maintenanceDate,
-    odometer: r.odometer?.toString() ?? null,
+    odometer: r.odometer,
     serviceProvider: r.serviceProvider,
     status: r.status,
     createdAt: r.createdAt,

@@ -528,6 +528,22 @@ function getDefaultNavIcon(label: string): ReactNode {
         </svg>
       );
 
+    case "fleet monitoring":
+      return (
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="h-5 w-5 shrink-0"
+          aria-hidden="true"
+        >
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+      );
+
     case "trip history":
       return (
         <svg

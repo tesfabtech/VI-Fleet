@@ -149,6 +149,7 @@ export function buildTransportNavigation(
     PERMISSIONS.GPS_VIEW,
   );
   const canViewReports = hasGpsReportsAuthority(authContext);
+  const canViewMonitoring = canViewLiveTracking; // Same permission as live tracking
 
   const canViewMaintenanceRequests =
     authContext.isSystemAdministrator ||
@@ -175,6 +176,7 @@ export function buildTransportNavigation(
       ? [
           { label: "Live Tracking", href: "/transport/tracking" },
           { label: "Geofencing", href: "/transport/geofencing" },
+          { label: "Fleet Monitoring", href: "/transport/monitoring" },
         ]
       : []),
     ...(canViewTrips ? [{ label: "Trips", href: "/transport/trips" }] : []),
