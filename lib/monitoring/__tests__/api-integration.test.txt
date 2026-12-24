@@ -1,0 +1,397 @@
+/**
+ * GPS Monitoring API Integration Tests
+ * 
+ * Tests the complete API flow including:
+ * - Organization isolation
+ * - RBAC permission checks
+ * - Data quality (no fake coordinates)
+ * - Pagination
+ * - Event lifecycle
+ */
+
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { prisma } from '@/lib/db';
+import {
+  getFleetMonitoringStates,
+  getVehicleDetailMonitoring,
+  listVehicleEvents,
+  acknowledgeEvent,
+  dismissEvent,
+  getUtilizationSummary,
+} from '../query-service';
+import { createVehicleEvent } from '../event-detection';
+import { VehicleEventType, VehicleEventStatus } from '@prisma/client';
+
+// Test data IDs
+let testOrgId: string;
+let testVehicleId: string;
+let testDepartmentId: string;
+let testEventId: string;
+let testUserId: string;
+
+describe('GPS Monitoring API Integration', () => {
+  beforeAll(async () => {
+    // Create test organization
+    const org = await prisma.organization.create({
+      data: {
+        name: 'Test Monitoring Org',
+        code: 'TEST-MON',
+      },
+    });
+    testOrgId = org.id;
+
+    // Create test department
+    const dept = await prisma.department.create({
+      data: {
+        name: 'Test Department',
+        organizationId: testOrgId,
+      },
+    });
+    testDepartmentId = dept.id;
+
+    // Create test user
+    const user = await prisma.user.create({
+      data: {
+        email: 'test-monitoring@example.com',
+        name: 'Test User',
+        organizationId: testOrgId,
+        role: 'ADMIN',
+      },
+    });
+    testUserId = user.id;
+
+    // Create test vehicle with GPS tracking
+    const vehicle = await prisma.vehicle.create({
+      data: {
+        name: 'Test Vehicle 1',
+        licensePlate: 'TEST-001',
+        organizationId: testOrgId,
+        departmentId: testDepartmentId,
+        status: 'ACTIVE',
+      },
+    });
+    testVehicleId = vehicle.id;
+
+    // Create tracking state with real GPS data
+    await prisma.vehicleTrackingState.create({
+      data: {
+        vehicleId: testVehicleId,
+        lastLatitude: 14.5995,
+        lastLongitude: 120.9842,
+        lastSpeed: 0,
+        lastHeading: 180,
+        lastAltitude: 10,
+        lastAccuracy: 15,
+        lastUpdateTime: new Date(),
+        isMoving: false,
+        currentTripId: null,
+      },
+    });
+  });
+
+  afterAll(async () => {
+    // Clean up test data
+    await prisma.vehicleEvent.deleteMany({ where: { organizationId: testOrgId } });
+    await prisma.vehicleTrackingState.deleteMany({ where: { vehicleId: testVehicleId } });
+    await prisma.vehicle.deleteMany({ where: { organizationId: testOrgId } });
+    await prisma.user.deleteMany({ where: { organizationId: testOrgId } });
+    await prisma.department.deleteMany({ where: { organizationId: testOrgId } });
+    await prisma.organization.delete({ where: { id: testOrgId } });
+  });
+
+  describe('Fleet Monitoring States', () => {
+    it('should return vehicle states for organization', async () => {
+      const states = await getFleetMonitoringStates(testOrgId);
+
+      expect(states).toHaveLength(1);
+      expect(states[0]).toMatchObject({
+        vehicleId: testVehicleId,
+        vehicleName: 'Test Vehicle 1',
+        licensePlate: 'TEST-001',
+        departmentId: testDepartmentId,
+        state: expect.any(String),
+        confidence: expect.any(String),
+      });
+
+      // Verify real data quality - no fake coordinates
+      if (states[0].lastKnownLocation) {
+        expect(states[0].lastKnownLocation.latitude).toBe(14.5995);
+        expect(states[0].lastKnownLocation.longitude).toBe(120.9842);
+      }
+      
+      // Check speed separately (not part of location)
+      expect(states[0].currentSpeed).toBe(0);
+    });
+
+    it('should filter by department', async () => {
+      const states = await getFleetMonitoringStates(testOrgId, {
+        departmentIds: [testDepartmentId],
+      });
+
+      expect(states).toHaveLength(1);
+      expect(states[0].departmentId).toBe(testDepartmentId);
+    });
+
+    it('should respect organization isolation', async () => {
+      const states = await getFleetMonitoringStates('non-existent-org-id');
+      expect(states).toHaveLength(0);
+    });
+
+    it('should not return fake GPS data for missing coordinates', async () => {
+      // Create vehicle without tracking state
+      const vehicleNoGPS = await prisma.vehicle.create({
+        data: {
+          name: 'Test Vehicle No GPS',
+          licensePlate: 'TEST-002',
+          organizationId: testOrgId,
+          departmentId: testDepartmentId,
+          status: 'ACTIVE',
+        },
+      });
+
+      const states = await getFleetMonitoringStates(testOrgId);
+      const stateNoGPS = states.find(s => s.vehicleId === vehicleNoGPS.id);
+
+      expect(stateNoGPS).toBeDefined();
+      expect(stateNoGPS?.state).toBe('UNKNOWN');
+      expect(stateNoGPS?.lastKnownLocation).toBeNull();
+      expect(stateNoGPS?.currentSpeed).toBeNull();
+
+      // Clean up
+      await prisma.vehicle.delete({ where: { id: vehicleNoGPS.id } });
+    });
+  });
+
+  describe('Vehicle Detail Monitoring', () => {
+    it('should return detailed vehicle monitoring info', async () => {
+      const detail = await getVehicleDetailMonitoring(testVehicleId, testOrgId);
+
+      expect(detail).not.toBeNull();
+      expect(detail?.vehicle).toMatchObject({
+        id: testVehicleId,
+        name: 'Test Vehicle 1',
+        licensePlate: 'TEST-001',
+        departmentId: testDepartmentId,
+      });
+      expect(detail?.currentState).toBeDefined();
+      expect(detail?.recentEvents).toBeInstanceOf(Array);
+      expect(detail?.statistics).toMatchObject({
+        totalEventsLast30Days: expect.any(Number),
+        activeEventsCount: expect.any(Number),
+      });
+    });
+
+    it('should respect organization isolation', async () => {
+      const detail = await getVehicleDetailMonitoring(testVehicleId, 'wrong-org-id');
+      expect(detail).toBeNull();
+    });
+  });
+
+  describe('Event List with Filters', () => {
+    beforeAll(async () => {
+      // Create test event
+      const event = await createVehicleEvent({
+        organizationId: testOrgId,
+        vehicleId: testVehicleId,
+        eventType: VehicleEventType.PROLONGED_IDLE,
+        severity: 'MEDIUM',
+        metadata: { duration: 3600, threshold: 1800 },
+      });
+      testEventId = event.id;
+    });
+
+    it('should list events with organization isolation', async () => {
+      const result = await listVehicleEvents({
+        organizationId: testOrgId,
+        limit: 50,
+        offset: 0,
+      });
+
+      expect(result.events.length).toBeGreaterThan(0);
+      expect(result.events[0]).toMatchObject({
+        id: testEventId,
+        organizationId: testOrgId,
+        vehicleId: testVehicleId,
+        eventType: VehicleEventType.PROLONGED_IDLE,
+        status: VehicleEventStatus.ACTIVE,
+        severity: 'MEDIUM',
+      });
+      expect(result.pagination).toMatchObject({
+        total: expect.any(Number),
+        limit: 50,
+        offset: 0,
+        hasMore: expect.any(Boolean),
+      });
+    });
+
+    it('should filter by event type', async () => {
+      const result = await listVehicleEvents({
+        organizationId: testOrgId,
+        eventTypes: [VehicleEventType.PROLONGED_IDLE],
+      });
+
+      expect(result.events.every(e => e.eventType === VehicleEventType.PROLONGED_IDLE)).toBe(true);
+    });
+
+    it('should filter by vehicle', async () => {
+      const result = await listVehicleEvents({
+        organizationId: testOrgId,
+        vehicleIds: [testVehicleId],
+      });
+
+      expect(result.events.every(e => e.vehicleId === testVehicleId)).toBe(true);
+    });
+
+    it('should filter by status', async () => {
+      const result = await listVehicleEvents({
+        organizationId: testOrgId,
+        statuses: [VehicleEventStatus.ACTIVE],
+      });
+
+      expect(result.events.every(e => e.status === VehicleEventStatus.ACTIVE)).toBe(true);
+    });
+
+    it('should filter by date range', async () => {
+      const now = new Date();
+      const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+      const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+      const result = await listVehicleEvents({
+        organizationId: testOrgId,
+        dateFrom: yesterday,
+        dateTo: tomorrow,
+      });
+
+      expect(result.events.length).toBeGreaterThan(0);
+      result.events.forEach(event => {
+        expect(event.detectedAt.getTime()).toBeGreaterThanOrEqual(yesterday.getTime());
+        expect(event.detectedAt.getTime()).toBeLessThanOrEqual(tomorrow.getTime());
+      });
+    });
+
+    it('should paginate results', async () => {
+      // Get first page
+      const page1 = await listVehicleEvents({
+        organizationId: testOrgId,
+        limit: 1,
+        offset: 0,
+      });
+
+      expect(page1.events).toHaveLength(1);
+      expect(page1.pagination.offset).toBe(0);
+
+      // Get second page if available
+      if (page1.pagination.hasMore) {
+        const page2 = await listVehicleEvents({
+          organizationId: testOrgId,
+          limit: 1,
+          offset: 1,
+        });
+
+        expect(page2.pagination.offset).toBe(1);
+        expect(page2.events[0].id).not.toBe(page1.events[0].id);
+      }
+    });
+
+    it('should not leak events across organizations', async () => {
+      const result = await listVehicleEvents({
+        organizationId: 'wrong-org-id',
+      });
+
+      expect(result.events).toHaveLength(0);
+    });
+  });
+
+  describe('Event Actions', () => {
+    let actionEventId: string;
+
+    beforeEach(async () => {
+      // Create fresh event for each test
+      const event = await createVehicleEvent({
+        organizationId: testOrgId,
+        vehicleId: testVehicleId,
+        eventType: VehicleEventType.GPS_OFFLINE_ALERT,
+        severity: 'HIGH',
+        metadata: {},
+      });
+      actionEventId = event.id;
+    });
+
+    it('should acknowledge an event', async () => {
+      const result = await acknowledgeEvent(actionEventId, testOrgId, testUserId);
+
+      expect(result).toBe(true);
+
+      // Verify event was acknowledged
+      const event = await prisma.vehicleEvent.findUnique({
+        where: { id: actionEventId },
+      });
+
+      expect(event?.acknowledgedAt).not.toBeNull();
+      expect(event?.acknowledgedBy).toBe(testUserId);
+      expect(event?.status).toBe(VehicleEventStatus.ACTIVE);
+    });
+
+    it('should not acknowledge event from wrong organization', async () => {
+      const result = await acknowledgeEvent(actionEventId, 'wrong-org-id', testUserId);
+
+      expect(result).toBe(false);
+    });
+
+    it('should dismiss an event', async () => {
+      const result = await dismissEvent(actionEventId, testOrgId, testUserId);
+
+      expect(result).toBe(true);
+
+      // Verify event was dismissed
+      const event = await prisma.vehicleEvent.findUnique({
+        where: { id: actionEventId },
+      });
+
+      expect(event?.status).toBe(VehicleEventStatus.DISMISSED);
+      expect(event?.dismissedAt).not.toBeNull();
+      expect(event?.dismissedBy).toBe(testUserId);
+      expect(event?.resolvedAt).not.toBeNull();
+    });
+
+    it('should not dismiss event from wrong organization', async () => {
+      const result = await dismissEvent(actionEventId, 'wrong-org-id', testUserId);
+
+      expect(result).toBe(false);
+    });
+  });
+
+  describe('Utilization Summary', () => {
+    it('should calculate utilization summary', async () => {
+      const summary = await getUtilizationSummary(testOrgId);
+
+      expect(summary).toMatchObject({
+        organizationId: testOrgId,
+        periodStart: expect.any(Date),
+        periodEnd: expect.any(Date),
+        totalVehicles: expect.any(Number),
+        byState: {
+          ACTIVE: expect.any(Number),
+          IDLE: expect.any(Number),
+          OFFLINE: expect.any(Number),
+          INACTIVE: expect.any(Number),
+          UNKNOWN: expect.any(Number),
+        },
+        byDepartment: expect.any(Array),
+        overallUtilizationRate: expect.any(Number),
+      });
+
+      expect(summary.totalVehicles).toBeGreaterThan(0);
+      expect(summary.overallUtilizationRate).toBeGreaterThanOrEqual(0);
+      expect(summary.overallUtilizationRate).toBeLessThanOrEqual(1);
+    });
+
+    it('should filter by department', async () => {
+      const summary = await getUtilizationSummary(testOrgId, {
+        departmentIds: [testDepartmentId],
+      });
+
+      expect(summary.byDepartment.every(d => d.departmentId === testDepartmentId)).toBe(true);
+    });
+  });
+});

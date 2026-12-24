@@ -179,14 +179,13 @@ export default async function VehiclesPage({
       ...(canViewGps
         ? {
             gpsDevices: {
-              where: { deletedAt: null },
-              orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
               select: {
                 id: true,
                 deviceIdentifier: true,
                 sourceType: true,
                 status: true,
                 isPrimary: true,
+                deletedAt: true,
               },
             },
           }

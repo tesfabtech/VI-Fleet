@@ -190,9 +190,9 @@ export interface MaintenanceRecordItem {
   maintenanceType: MaintenanceType;
   title: string;
   description: string | null;
-  actualCost: string | null;
+  actualCost: Prisma.Decimal | null;
   maintenanceDate: Date;
-  odometer: string | null;
+  odometer: Prisma.Decimal | null;
   serviceProvider: string | null;
   status: MaintenanceStatus;
   createdAt: Date;
@@ -285,9 +285,9 @@ export async function getMaintenanceRecordsPage(
     maintenanceType: r.maintenanceType,
     title: r.title,
     description: r.description,
-    actualCost: r.cost?.toString() ?? null,
+    actualCost: r.cost,
     maintenanceDate: r.maintenanceDate,
-    odometer: r.odometer?.toString() ?? null,
+    odometer: r.odometer,
     serviceProvider: r.serviceProvider,
     status: r.status,
     createdAt: r.createdAt,
@@ -581,12 +581,12 @@ export async function getMaintenanceDashboard(organizationId: string) {
     prisma.$queryRaw<[{ count: bigint }]>`
       SELECT COUNT(*)::bigint as count
       FROM "vehicles"
-      WHERE "organization_id" = ${organizationId}
-        AND "deleted_at" IS NULL
-        AND "current_odometer" IS NOT NULL
-        AND "next_service_odometer" IS NOT NULL
-        AND "service_mileage" IS NOT NULL
-        AND ("next_service_odometer" - "current_odometer") <= 500
+      WHERE "organizationId" = ${organizationId}
+        AND "deletedAt" IS NULL
+        AND "currentOdometer" IS NOT NULL
+        AND "nextServiceOdometer" IS NOT NULL
+        AND "serviceMileage" IS NOT NULL
+        AND ("nextServiceOdometer" - "currentOdometer") <= 500
     `.then((result) => Number(result[0]?.count ?? 0)),
     // Total verified maintenance expenditure
     prisma.maintenanceCostReport.aggregate({
