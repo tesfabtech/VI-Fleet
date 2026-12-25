@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import {
   notifyApprovalCompletedAndTransportHandover,
   notifyChangesRequested,
+  notifyOperationalWorkflowApproved,
   notifyStageEntered,
   notifyWorkflowRejected,
   recordApprovalDecision,
@@ -21,6 +22,39 @@ export type ApproverActionState = {
   error?: string;
   message?: string;
 };
+
+function revalidateWorkflowEntityPaths(
+  instanceId: string,
+  entityType: string | null | undefined,
+  entityRequestId: string | null,
+) {
+  revalidatePath("/approvals");
+  revalidatePath(`/approvals/${instanceId}`);
+
+  if (entityType === "TRANSPORTATION_REQUEST") {
+    revalidatePath("/department");
+    revalidatePath("/department/requests");
+    revalidatePath("/organization");
+    revalidatePath("/organization/requests");
+    revalidatePath("/transport");
+    revalidatePath("/transport/trips");
+    if (entityRequestId) {
+      revalidatePath(`/department/requests/${entityRequestId}`);
+      revalidatePath(`/organization/requests/${entityRequestId}`);
+    }
+  } else if (entityType === "FUEL_REQUEST") {
+    revalidatePath("/transport/fuel/requests");
+    if (entityRequestId) {
+      revalidatePath(`/transport/fuel/requests/${entityRequestId}`);
+    }
+  } else if (entityType === "MAINTENANCE_REQUEST") {
+    revalidatePath("/transport/maintenance/requests");
+    revalidatePath("/dashboard/maintenance");
+    if (entityRequestId) {
+      revalidatePath(`/transport/maintenance/requests/${entityRequestId}`);
+    }
+  }
+}
 
 export async function processWorkflowDecisionAction(
   _prev: ApproverActionState,
@@ -78,12 +112,13 @@ export async function processWorkflowDecisionAction(
       !user ||
       user.status !== "ACTIVE" ||
       user.deletedAt !== null ||
-      !user.organizationId
+      !user.organizationId ||
+      user.organizationId !== authContext.organizationId
     ) {
       return { error: "User is not active in this organization." };
     }
 
-    const organizationId = user.organizationId;
+    const organizationId = authContext.organizationId;
     const actorName =
       [user.firstName, user.lastName].filter(Boolean).join(" ") ||
       user.email ||
@@ -222,24 +257,243 @@ export async function processWorkflowDecisionAction(
             comment,
           });
         }
+      } else if (instance.entityType === "FUEL_REQUEST") {
+        const fuelReq = await tx.fuelRequest.findFirst({
+          where: { id: instance.entityId, organizationId, deletedAt: null },
+        });
+        if (!fuelReq) {
+          throw new Error(
+            "Associated fuel request was not found in this organization or has been deleted.",
+          );
+        }
+        entityRequestId = fuelReq.id;
+        const now = new Date();
+        const cycleNumber = decisionResult.stageInstance.cycleNumber;
+        const stageName = decisionResult.stage.name;
+
+        if (
+          decisionResult.outcome === "STAGE_ADVANCED" &&
+          decisionResult.nextStageInstance
+        ) {
+          const nextStage = await tx.approvalWorkflowStage.findUnique({
+            where: { id: decisionResult.nextStageInstance.stageId },
+            select: { id: true, name: true, stageOrder: true },
+          });
+          if (nextStage) {
+            await notifyStageEntered({
+              tx,
+              organizationId,
+              instanceId,
+              stageInstanceId: decisionResult.nextStageInstance.id,
+              stageId: nextStage.id,
+              stageName: nextStage.name,
+              stageOrder: nextStage.stageOrder,
+              cycleNumber: decisionResult.nextStageInstance.cycleNumber,
+              requesterId: fuelReq.requestedById,
+              departmentId: instance.departmentId,
+              requestPurpose: fuelReq.purpose,
+              requestEntityId: fuelReq.id,
+              entityType: "FUEL_REQUEST",
+              isResubmission: false,
+            });
+          }
+        } else if (decisionResult.outcome === "WORKFLOW_APPROVED") {
+          await tx.fuelRequest.update({
+            where: { id: fuelReq.id },
+            data: {
+              status: "APPROVED",
+              approvedById: user.id,
+              approvedAt: now,
+              rejectionReason: null,
+            },
+          });
+
+          await notifyOperationalWorkflowApproved({
+            tx,
+            organizationId,
+            instanceId,
+            cycleNumber,
+            actorName,
+            requesterId: fuelReq.requestedById,
+            entityType: "FUEL_REQUEST",
+            requestEntityId: fuelReq.id,
+            requestTitle: fuelReq.purpose,
+            actionUrl: `/transport/fuel/requests/${fuelReq.id}`,
+          });
+        } else if (decisionResult.outcome === "REJECTED") {
+          await tx.fuelRequest.update({
+            where: { id: fuelReq.id },
+            data: {
+              status: "REJECTED",
+              approvedById: user.id,
+              approvedAt: now,
+              rejectionReason: comment,
+            },
+          });
+
+          await notifyWorkflowRejected({
+            tx,
+            organizationId,
+            instanceId,
+            stageInstanceId: decisionResult.stageInstance.id,
+            stageName,
+            cycleNumber,
+            actorId: user.id,
+            actorName,
+            requesterId: fuelReq.requestedById,
+            requestPurpose: fuelReq.purpose,
+            requestEntityId: fuelReq.id,
+            reason: comment,
+            entityType: "FUEL_REQUEST",
+            requesterActionUrl: `/transport/fuel/requests/${fuelReq.id}`,
+          });
+        } else if (decisionResult.outcome === "CHANGES_REQUESTED") {
+          await tx.fuelRequest.update({
+            where: { id: fuelReq.id },
+            data: { status: "CHANGES_REQUESTED" },
+          });
+
+          await notifyChangesRequested({
+            tx,
+            organizationId,
+            instanceId,
+            stageInstanceId: decisionResult.stageInstance.id,
+            stageName,
+            cycleNumber,
+            actorId: user.id,
+            actorName,
+            requesterId: fuelReq.requestedById,
+            requestPurpose: fuelReq.purpose,
+            requestEntityId: fuelReq.id,
+            comment,
+            entityType: "FUEL_REQUEST",
+            requesterActionUrl: `/transport/fuel/requests/${fuelReq.id}`,
+          });
+        }
+      } else if (instance.entityType === "MAINTENANCE_REQUEST") {
+        const maintReq = await tx.maintenanceRequest.findFirst({
+          where: { id: instance.entityId, organizationId, deletedAt: null },
+        });
+        if (!maintReq) {
+          throw new Error(
+            "Associated maintenance request was not found in this organization or has been deleted.",
+          );
+        }
+        entityRequestId = maintReq.id;
+        const now = new Date();
+        const cycleNumber = decisionResult.stageInstance.cycleNumber;
+        const stageName = decisionResult.stage.name;
+
+        if (
+          decisionResult.outcome === "STAGE_ADVANCED" &&
+          decisionResult.nextStageInstance
+        ) {
+          const nextStage = await tx.approvalWorkflowStage.findUnique({
+            where: { id: decisionResult.nextStageInstance.stageId },
+            select: { id: true, name: true, stageOrder: true },
+          });
+          if (nextStage) {
+            await notifyStageEntered({
+              tx,
+              organizationId,
+              instanceId,
+              stageInstanceId: decisionResult.nextStageInstance.id,
+              stageId: nextStage.id,
+              stageName: nextStage.name,
+              stageOrder: nextStage.stageOrder,
+              cycleNumber: decisionResult.nextStageInstance.cycleNumber,
+              requesterId: maintReq.requestedById,
+              departmentId: instance.departmentId,
+              requestPurpose: maintReq.title,
+              requestEntityId: maintReq.id,
+              entityType: "MAINTENANCE_REQUEST",
+              isResubmission: false,
+            });
+          }
+        } else if (decisionResult.outcome === "WORKFLOW_APPROVED") {
+          await tx.maintenanceRequest.update({
+            where: { id: maintReq.id },
+            data: {
+              status: "APPROVED",
+              approvedById: user.id,
+              approvedAt: now,
+              rejectionReason: null,
+            },
+          });
+
+          await notifyOperationalWorkflowApproved({
+            tx,
+            organizationId,
+            instanceId,
+            cycleNumber,
+            actorName,
+            requesterId: maintReq.requestedById,
+            entityType: "MAINTENANCE_REQUEST",
+            requestEntityId: maintReq.id,
+            requestTitle: maintReq.title,
+            actionUrl: `/transport/maintenance/requests/${maintReq.id}`,
+          });
+        } else if (decisionResult.outcome === "REJECTED") {
+          await tx.maintenanceRequest.update({
+            where: { id: maintReq.id },
+            data: {
+              status: "REJECTED",
+              approvedById: user.id,
+              approvedAt: now,
+              rejectionReason: comment,
+            },
+          });
+
+          await notifyWorkflowRejected({
+            tx,
+            organizationId,
+            instanceId,
+            stageInstanceId: decisionResult.stageInstance.id,
+            stageName,
+            cycleNumber,
+            actorId: user.id,
+            actorName,
+            requesterId: maintReq.requestedById,
+            requestPurpose: maintReq.title,
+            requestEntityId: maintReq.id,
+            reason: comment,
+            entityType: "MAINTENANCE_REQUEST",
+            requesterActionUrl: `/transport/maintenance/requests/${maintReq.id}`,
+          });
+        } else if (decisionResult.outcome === "CHANGES_REQUESTED") {
+          await tx.maintenanceRequest.update({
+            where: { id: maintReq.id },
+            data: { status: "CHANGES_REQUESTED" },
+          });
+
+          await notifyChangesRequested({
+            tx,
+            organizationId,
+            instanceId,
+            stageInstanceId: decisionResult.stageInstance.id,
+            stageName,
+            cycleNumber,
+            actorId: user.id,
+            actorName,
+            requesterId: maintReq.requestedById,
+            requestPurpose: maintReq.title,
+            requestEntityId: maintReq.id,
+            comment,
+            entityType: "MAINTENANCE_REQUEST",
+            requesterActionUrl: `/transport/maintenance/requests/${maintReq.id}`,
+          });
+        }
       }
 
-      return { decisionResult, entityRequestId };
+      return { decisionResult, entityType: instance.entityType, entityRequestId };
     });
 
     try {
-      revalidatePath("/approvals");
-      revalidatePath(`/approvals/${instanceId}`);
-      revalidatePath("/department");
-      revalidatePath("/department/requests");
-      if (outcome.entityRequestId) {
-        revalidatePath(`/department/requests/${outcome.entityRequestId}`);
-        revalidatePath(`/organization/requests/${outcome.entityRequestId}`);
-      }
-      revalidatePath("/organization");
-      revalidatePath("/organization/requests");
-      revalidatePath("/transport");
-      revalidatePath("/transport/trips");
+      revalidateWorkflowEntityPaths(
+        instanceId,
+        outcome.entityType,
+        outcome.entityRequestId,
+      );
     } catch { }
 
     const messages: Record<string, string> = {
@@ -315,12 +569,13 @@ export async function skipWorkflowStageAction(
       !user ||
       user.status !== "ACTIVE" ||
       user.deletedAt !== null ||
-      !user.organizationId
+      !user.organizationId ||
+      user.organizationId !== authContext.organizationId
     ) {
       return { error: "User is not active in this organization." };
     }
 
-    const organizationId = user.organizationId;
+    const organizationId = authContext.organizationId;
     const actorName =
       [user.firstName, user.lastName].filter(Boolean).join(" ") ||
       user.email ||
@@ -372,11 +627,22 @@ export async function skipWorkflowStageAction(
             });
           }
         } else if (skipResult.outcome === "WORKFLOW_APPROVED") {
+          const lastHumanApprove = await tx.approvalDecision.findFirst({
+            where: {
+              organizationId,
+              instanceId,
+              cycleNumber: instance.currentCycleNumber,
+              decisionType: "APPROVE",
+            },
+            orderBy: { decidedAt: "desc" },
+            select: { approverId: true },
+          });
+
           await tx.transportationRequest.update({
             where: { id: req.id },
             data: {
               status: "APPROVED",
-              reviewedById: user.id,
+              reviewedById: lastHumanApprove?.approverId ?? null,
               reviewedAt: now,
               rejectionReason: null,
             },
@@ -390,7 +656,9 @@ export async function skipWorkflowStageAction(
             organizationId,
             instanceId,
             cycleNumber: instance.currentCycleNumber,
-            actorName,
+            actorName: lastHumanApprove
+              ? `${actorName} (optional stage skipped)`
+              : "System (no human approval decision recorded)",
             requesterId: req.requestedById,
             departmentId: req.departmentId,
             departmentName: req.department.name,
@@ -403,24 +671,157 @@ export async function skipWorkflowStageAction(
             comment: `Optional stage skipped: ${reason}`,
           });
         }
+      } else if (instance.entityType === "FUEL_REQUEST") {
+        const fuelReq = await tx.fuelRequest.findFirst({
+          where: { id: instance.entityId, organizationId, deletedAt: null },
+        });
+        if (!fuelReq) {
+          throw new Error(
+            "Associated fuel request was not found in this organization or has been deleted.",
+          );
+        }
+        entityRequestId = fuelReq.id;
+        const now = new Date();
+        if (skipResult.outcome === "STAGE_ADVANCED" && skipResult.nextStageInstance) {
+          const nextStage = await tx.approvalWorkflowStage.findUnique({
+            where: { id: skipResult.nextStageInstance.stageId },
+            select: { id: true, name: true, stageOrder: true },
+          });
+          if (nextStage) {
+            await notifyStageEntered({
+              tx,
+              organizationId,
+              instanceId,
+              stageInstanceId: skipResult.nextStageInstance.id,
+              stageId: nextStage.id,
+              stageName: nextStage.name,
+              stageOrder: nextStage.stageOrder,
+              cycleNumber: skipResult.nextStageInstance.cycleNumber,
+              requesterId: fuelReq.requestedById,
+              departmentId: instance.departmentId,
+              requestPurpose: fuelReq.purpose,
+              requestEntityId: fuelReq.id,
+              entityType: "FUEL_REQUEST",
+              isResubmission: false,
+            });
+          }
+        } else if (skipResult.outcome === "WORKFLOW_APPROVED") {
+          const lastHumanApprove = await tx.approvalDecision.findFirst({
+            where: {
+              organizationId,
+              instanceId,
+              cycleNumber: instance.currentCycleNumber,
+              decisionType: "APPROVE",
+            },
+            orderBy: { decidedAt: "desc" },
+            select: { approverId: true },
+          });
+
+          await tx.fuelRequest.update({
+            where: { id: fuelReq.id },
+            data: {
+              status: "APPROVED",
+              approvedById: lastHumanApprove?.approverId ?? null,
+              approvedAt: now,
+              rejectionReason: null,
+            },
+          });
+          await notifyOperationalWorkflowApproved({
+            tx,
+            organizationId,
+            instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            actorName: lastHumanApprove
+              ? `${actorName} (optional stage skipped)`
+              : "System (no human approval decision recorded)",
+            requesterId: fuelReq.requestedById,
+            entityType: "FUEL_REQUEST",
+            requestEntityId: fuelReq.id,
+            requestTitle: fuelReq.purpose,
+            actionUrl: `/transport/fuel/requests/${fuelReq.id}`,
+          });
+        }
+      } else if (instance.entityType === "MAINTENANCE_REQUEST") {
+        const maintReq = await tx.maintenanceRequest.findFirst({
+          where: { id: instance.entityId, organizationId, deletedAt: null },
+        });
+        if (!maintReq) {
+          throw new Error(
+            "Associated maintenance request was not found in this organization or has been deleted.",
+          );
+        }
+        entityRequestId = maintReq.id;
+        const now = new Date();
+        if (skipResult.outcome === "STAGE_ADVANCED" && skipResult.nextStageInstance) {
+          const nextStage = await tx.approvalWorkflowStage.findUnique({
+            where: { id: skipResult.nextStageInstance.stageId },
+            select: { id: true, name: true, stageOrder: true },
+          });
+          if (nextStage) {
+            await notifyStageEntered({
+              tx,
+              organizationId,
+              instanceId,
+              stageInstanceId: skipResult.nextStageInstance.id,
+              stageId: nextStage.id,
+              stageName: nextStage.name,
+              stageOrder: nextStage.stageOrder,
+              cycleNumber: skipResult.nextStageInstance.cycleNumber,
+              requesterId: maintReq.requestedById,
+              departmentId: instance.departmentId,
+              requestPurpose: maintReq.title,
+              requestEntityId: maintReq.id,
+              entityType: "MAINTENANCE_REQUEST",
+              isResubmission: false,
+            });
+          }
+        } else if (skipResult.outcome === "WORKFLOW_APPROVED") {
+          const lastHumanApprove = await tx.approvalDecision.findFirst({
+            where: {
+              organizationId,
+              instanceId,
+              cycleNumber: instance.currentCycleNumber,
+              decisionType: "APPROVE",
+            },
+            orderBy: { decidedAt: "desc" },
+            select: { approverId: true },
+          });
+
+          await tx.maintenanceRequest.update({
+            where: { id: maintReq.id },
+            data: {
+              status: "APPROVED",
+              approvedById: lastHumanApprove?.approverId ?? null,
+              approvedAt: now,
+              rejectionReason: null,
+            },
+          });
+          await notifyOperationalWorkflowApproved({
+            tx,
+            organizationId,
+            instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            actorName: lastHumanApprove
+              ? `${actorName} (optional stage skipped)`
+              : "System (no human approval decision recorded)",
+            requesterId: maintReq.requestedById,
+            entityType: "MAINTENANCE_REQUEST",
+            requestEntityId: maintReq.id,
+            requestTitle: maintReq.title,
+            actionUrl: `/transport/maintenance/requests/${maintReq.id}`,
+          });
+        }
       }
 
-      return { skipResult, entityRequestId };
+      return { skipResult, entityType: instance.entityType, entityRequestId };
     });
 
     try {
-      revalidatePath("/approvals");
-      revalidatePath(`/approvals/${instanceId}`);
-      revalidatePath("/department");
-      revalidatePath("/department/requests");
-      if (outcome.entityRequestId) {
-        revalidatePath(`/department/requests/${outcome.entityRequestId}`);
-        revalidatePath(`/organization/requests/${outcome.entityRequestId}`);
-      }
-      revalidatePath("/organization");
-      revalidatePath("/organization/requests");
-      revalidatePath("/transport");
-      revalidatePath("/transport/trips");
+      revalidateWorkflowEntityPaths(
+        instanceId,
+        outcome.entityType,
+        outcome.entityRequestId,
+      );
     } catch { }
 
     return {

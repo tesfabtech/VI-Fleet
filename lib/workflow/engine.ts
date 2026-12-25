@@ -19,7 +19,10 @@ import {
   WorkflowNotFoundError,
   WorkflowValidationError,
 } from "./errors";
-import { getSystemDefaultWorkflow } from "./resolution";
+import {
+  getSystemDefaultWorkflow,
+  resolveDedicatedCategoryWorkflow,
+} from "./resolution";
 import type {
   ApprovalWorkflowWithVersion,
   CancelWorkflowInput,
@@ -107,6 +110,15 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
     let workflow: ApprovalWorkflowWithVersion | null = null;
     if (resolvedWorkflow) {
       workflow = resolvedWorkflow;
+    } else if (
+      category === "FUEL_REQUEST" ||
+      category === "MAINTENANCE_REQUEST"
+    ) {
+      workflow = await resolveDedicatedCategoryWorkflow({
+        organizationId,
+        category,
+        tx,
+      });
     } else if (workflowType === "TRANSPORTATION_REQUEST") {
       const targetCategory = category ?? "NORMAL";
       const activeNormal = await tx.approvalWorkflow.findFirst({

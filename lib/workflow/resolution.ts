@@ -286,6 +286,45 @@ export async function resolveAvailableCategoriesForRequester(params: {
 }
 
 /**
+ * Authoritative server-side workflow resolution for dedicated operational categories
+ * (FUEL_REQUEST, MAINTENANCE_REQUEST).
+ *
+ * Mandatory policy:
+ * - Requires an active, published, organization-owned dedicated workflow for the category.
+ * - Never falls back to NORMAL or the system default workflow.
+ */
+export async function resolveDedicatedCategoryWorkflow(params: {
+  organizationId: string;
+  category: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  tx?: Prisma.TransactionClient;
+}): Promise<ApprovalWorkflowWithVersion> {
+  const { organizationId, category, tx = prisma } = params;
+
+  const wf = await tx.approvalWorkflow.findFirst({
+    where: {
+      organizationId,
+      workflowType: "TRANSPORTATION_REQUEST",
+      ownershipType: "ORGANIZATION",
+      isSystemDefault: false,
+      category,
+      status: "ACTIVE",
+      deletedAt: null,
+    },
+    include: WORKFLOW_WITH_CURRENT_VERSION_INCLUDE,
+  });
+
+  if (!wf) {
+    const label = getCategoryDefinition(category).label;
+    throw new WorkflowValidationError(
+      `No active dedicated approval workflow is configured for ${label} (${category}). An organization administrator must configure and activate a ${label} workflow before submitting this request.`,
+    );
+  }
+
+  validatePublishedWorkflowReady(wf);
+  return wf;
+}
+
+/**
  * Authoritative server-side workflow resolution for transportation request submission.
  * Never accepts workflow IDs or version IDs from the client.
  */
@@ -313,6 +352,37 @@ export async function resolveWorkflowForTransportationRequestSubmission(params: 
       );
     }
     requestedCategory = parsed;
+  }
+
+  // Dedicated operational categories never fall back to NORMAL or system default.
+  if (
+    requestedCategory === "FUEL_REQUEST" ||
+    requestedCategory === "MAINTENANCE_REQUEST"
+  ) {
+    const dedicatedWf = await resolveDedicatedCategoryWorkflow({
+      organizationId,
+      category: requestedCategory,
+      tx,
+    });
+    const ver = dedicatedWf.currentVersion!;
+    const initCheck = await evaluateInitiatorEligibility({
+      organizationId,
+      userId,
+      departmentId,
+      restrictToInitiatingRoles: ver.restrictToInitiatingRoles,
+      initiatingRoleIds: ver.initiatingRoles.map((r) => r.roleId),
+      tx,
+    });
+    if (!initCheck.eligible) {
+      throw new InitiatorNotEligibleError(initCheck.reason);
+    }
+    return {
+      category: requestedCategory,
+      workflow: dedicatedWf,
+      matchedInitiatingRoleId: initCheck.matchedRoleId ?? null,
+      usedFallbackToNormal: false,
+      usedSystemDefault: false,
+    };
   }
 
   const activeMap = await getActiveCustomizedWorkflowsByCategory(organizationId, tx);

@@ -4,6 +4,7 @@ import { Prisma, type FuelRequestStatus, type FuelRequestType, type FuelType } f
 import { prisma } from "@/lib/prisma";
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "@/lib/driver-trip/types";
@@ -12,6 +13,15 @@ import {
   requireAuthorizationContext,
 } from "@/lib/rbac";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
+import {
+  notifyOperationalWorkflowApproved,
+  notifyStageEntered,
+  notifyWorkflowRejected,
+  recordApprovalDecision,
+  resolveDedicatedCategoryWorkflow,
+  resubmitWorkflowInstance,
+  startWorkflowInstance,
+} from "@/lib/workflow";
 
 export interface FuelActor {
   userId: string;
@@ -546,12 +556,93 @@ export async function createFuelRequest(
       },
     });
 
-    return { request: created, deduplicated: false };
+    // Mandatory dedicated FUEL_REQUEST workflow (never falls back to NORMAL).
+    const dedicatedWorkflow = await resolveDedicatedCategoryWorkflow({
+      organizationId,
+      category: "FUEL_REQUEST",
+      tx,
+    });
+
+    const requestSnapshot: Prisma.InputJsonValue = {
+      vehicleId: vehicle.id,
+      vehicleRegistration: vehicle.registrationNumber,
+      driverId: resolvedDriverId,
+      tripId: input.tripId ?? null,
+      requestType: input.requestType,
+      fuelType: requestedFuelType,
+      estimatedLiters: estimatedLiters.toString(),
+      estimatedTotalCost: estimatedTotalCost.toString(),
+      purpose: input.purpose.trim(),
+      requestedDate: created.requestedDate.toISOString(),
+    };
+
+    const started = await startWorkflowInstance({
+      organizationId,
+      workflowType: "TRANSPORTATION_REQUEST",
+      category: "FUEL_REQUEST",
+      entityType: "FUEL_REQUEST",
+      entityId: created.id,
+      requesterId: actor.userId,
+      departmentId: null,
+      requestSnapshot,
+      tx,
+      resolvedWorkflow: dedicatedWorkflow,
+    });
+
+    if (started.stageInstance && started.firstStage) {
+      await notifyStageEntered({
+        tx,
+        organizationId,
+        instanceId: started.instance.id,
+        stageInstanceId: started.stageInstance.id,
+        stageId: started.firstStage.id,
+        stageName: started.firstStage.name,
+        stageOrder: started.firstStage.stageOrder,
+        cycleNumber: started.cycle.cycleNumber,
+        requesterId: actor.userId,
+        departmentId: null,
+        requestPurpose: created.purpose,
+        requestEntityId: created.id,
+        entityType: "FUEL_REQUEST",
+        isResubmission: false,
+      });
+      return { request: created, deduplicated: false, workflowInstance: started.instance };
+    }
+
+    if (started.outcome === "WORKFLOW_APPROVED") {
+      // Phase 1 all-stage automatic skip: approve request without fabricating a human approver.
+      const approved = await tx.fuelRequest.update({
+        where: { id: created.id },
+        data: {
+          status: "APPROVED",
+          approvedById: null,
+          approvedAt: started.instance.completedAt ?? new Date(),
+          rejectionReason: null,
+        },
+      });
+
+      await notifyOperationalWorkflowApproved({
+        tx,
+        organizationId,
+        instanceId: started.instance.id,
+        cycleNumber: started.cycle.cycleNumber,
+        actorName: "System (automatic self-approval prevention)",
+        requesterId: actor.userId,
+        entityType: "FUEL_REQUEST",
+        requestEntityId: created.id,
+        requestTitle: created.purpose,
+        actionUrl: `/transport/fuel/requests/${created.id}`,
+      });
+
+      return { request: approved, deduplicated: false, workflowInstance: started.instance };
+    }
+
+    return { request: created, deduplicated: false, workflowInstance: started.instance };
   }, { timeout: 15000, maxWait: 10000 });
 }
 
 /**
- * Approve a fuel request. Only users with FUEL_REQUEST_APPROVE permission can approve.
+ * Approve a fuel request through the workflow engine.
  * Approval does not mean fuel was purchased - it authorizes the purchase.
  */
 export async function approveFuelRequest(
@@ -587,23 +678,93 @@ export async function approveFuelRequest(
       );
     }
 
-    const now = new Date();
-    const updated = await tx.fuelRequest.update({
-      where: { id: existing.id },
-      data: {
-        status: "APPROVED",
-        approvedById: actor.userId,
-        approvedAt: now,
-        rejectionReason: null,
+    const wfInstance = await tx.approvalWorkflowInstance.findFirst({
+      where: {
+        organizationId,
+        entityType: "FUEL_REQUEST",
+        entityId: existing.id,
       },
+      orderBy: { createdAt: "desc" },
     });
 
-    return updated;
+    if (!wfInstance) {
+      throw new ConflictError(
+        "This fuel request has no associated approval workflow instance and cannot be approved directly.",
+      );
+    }
+
+    const decisionResult = await recordApprovalDecision({
+      organizationId,
+      instanceId: wfInstance.id,
+      approverId: actor.userId,
+      decisionType: "APPROVE",
+      comment: input.rejectionReason ?? null,
+      tx,
+    });
+
+    if (
+      decisionResult.outcome === "STAGE_ADVANCED" &&
+      decisionResult.nextStageInstance
+    ) {
+      const nextStage = await tx.approvalWorkflowStage.findUnique({
+        where: { id: decisionResult.nextStageInstance.stageId },
+        select: { id: true, name: true, stageOrder: true },
+      });
+      if (nextStage) {
+        await notifyStageEntered({
+          tx,
+          organizationId,
+          instanceId: wfInstance.id,
+          stageInstanceId: decisionResult.nextStageInstance.id,
+          stageId: nextStage.id,
+          stageName: nextStage.name,
+          stageOrder: nextStage.stageOrder,
+          cycleNumber: decisionResult.nextStageInstance.cycleNumber,
+          requesterId: existing.requestedById,
+          departmentId: wfInstance.departmentId,
+          requestPurpose: existing.purpose,
+          requestEntityId: existing.id,
+          entityType: "FUEL_REQUEST",
+          isResubmission: false,
+        });
+      }
+      return existing;
+    }
+
+    if (decisionResult.outcome === "WORKFLOW_APPROVED") {
+      const now = new Date();
+      const updated = await tx.fuelRequest.update({
+        where: { id: existing.id },
+        data: {
+          status: "APPROVED",
+          approvedById: actor.userId,
+          approvedAt: now,
+          rejectionReason: null,
+        },
+      });
+
+      await notifyOperationalWorkflowApproved({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        cycleNumber: decisionResult.stageInstance.cycleNumber,
+        actorName: actor.actorLabel,
+        requesterId: existing.requestedById,
+        entityType: "FUEL_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: existing.purpose,
+        actionUrl: `/transport/fuel/requests/${existing.id}`,
+      });
+
+      return updated;
+    }
+
+    return existing;
   }, { timeout: 15000, maxWait: 10000 });
 }
 
 /**
- * Reject a fuel request. Requires a rejection reason.
+ * Reject a fuel request through the workflow engine. Requires a rejection reason.
  */
 export async function rejectFuelRequest(
   organizationId: string,
@@ -645,6 +806,37 @@ export async function rejectFuelRequest(
       );
     }
 
+    const wfInstance = await tx.approvalWorkflowInstance.findFirst({
+      where: {
+        organizationId,
+        entityType: "FUEL_REQUEST",
+        entityId: existing.id,
+      },
+      orderBy: { createdAt: "desc" },
+    });
+
+    if (!wfInstance) {
+      throw new ConflictError(
+        "This fuel request has no associated approval workflow instance and cannot be rejected directly.",
+      );
+    }
+
+    const trimmedReason = input.reason.trim();
+    const decisionResult = await recordApprovalDecision({
+      organizationId,
+      instanceId: wfInstance.id,
+      approverId: actor.userId,
+      decisionType: "REJECT",
+      comment: trimmedReason,
+      tx,
+    });
+
+    if (decisionResult.outcome !== "REJECTED") {
+      throw new ConflictError(
+        `Unexpected workflow outcome "${decisionResult.outcome}" when rejecting fuel request.`,
+      );
+    }
+
     const now = new Date();
     const updated = await tx.fuelRequest.update({
       where: { id: existing.id },
@@ -652,31 +844,355 @@ export async function rejectFuelRequest(
         status: "REJECTED",
         approvedById: actor.userId,
         approvedAt: now,
-        rejectionReason: input.reason.trim(),
+        rejectionReason: trimmedReason,
       },
     });
 
-    await tx.alert.createMany({
-      data: [{
-        organizationId,
-        recipientUserId: existing.requestedById,
-        vehicleId: existing.vehicleId,
-        tripId: existing.tripId,
-        alertType: "FUEL_REQUEST_REJECTED",
-        severity: "WARNING",
-        title: "Fuel request rejected",
-        message: `Your fuel request was rejected: ${input.reason.trim()}`,
-        entityType: "FUEL_REQUEST",
-        entityId: existing.id,
-        actionUrl: `/driver/fuel-requests/${existing.id}`,
-        idempotencyKey: `fuel-request-rejected:${existing.id}`,
-        occurredAt: now,
-      }],
-      skipDuplicates: true,
+    await notifyWorkflowRejected({
+      tx,
+      organizationId,
+      instanceId: wfInstance.id,
+      stageInstanceId: decisionResult.stageInstance.id,
+      stageName: decisionResult.stage.name,
+      cycleNumber: decisionResult.stageInstance.cycleNumber,
+      actorId: actor.userId,
+      actorName: actor.actorLabel,
+      requesterId: existing.requestedById,
+      requestPurpose: existing.purpose,
+      requestEntityId: existing.id,
+      reason: trimmedReason,
+      entityType: "FUEL_REQUEST",
+      requesterActionUrl: `/transport/fuel/requests/${existing.id}`,
     });
 
     return updated;
   }, { timeout: 15000, maxWait: 10000 });
+}
+
+export interface ResubmitFuelRequestInput {
+  requestId: string;
+  purpose?: string;
+  estimatedLiters?: number | string;
+  estimatedUnitPrice?: number | string | null;
+  estimatedTotalCost?: number | string | null;
+  currentOdometer?: number | string | null;
+  requestedDate?: Date | string;
+  comment?: string | null;
+}
+
+/**
+ * Shared atomic helper to resubmit a CHANGES_REQUESTED fuel request.
+ * Reuses the existing workflow instance and pinned published version, starts a new
+ * approval cycle, preserves prior cycle history, and handles Phase 1 auto-skip completion.
+ */
+export async function resubmitFuelRequestInTx(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  actor: FuelActor;
+  input: ResubmitFuelRequestInput;
+}) {
+  const { tx, organizationId, actor, input } = params;
+
+  await lockFuelRequestRow(tx, organizationId, input.requestId);
+
+  const existing = await tx.fuelRequest.findFirst({
+    where: {
+      id: input.requestId,
+      organizationId,
+      deletedAt: null,
+    },
+    include: {
+      vehicle: { select: { id: true, registrationNumber: true, currentOdometer: true } },
+    },
+  });
+
+  if (!existing) {
+    throw new NotFoundError(
+      "Fuel request not found or does not belong to your organization.",
+    );
+  }
+
+  if (existing.requestedById !== actor.userId) {
+    throw new ForbiddenError(
+      "Only the original requester may resubmit this fuel request.",
+    );
+  }
+
+  if (existing.status !== "CHANGES_REQUESTED") {
+    throw new ConflictError(
+      `Only CHANGES_REQUESTED fuel requests can be resubmitted (current status: ${existing.status}).`,
+    );
+  }
+
+  if (existing.purchaseActionAt !== null) {
+    throw new ConflictError(
+      "Cannot resubmit a fuel request after purchase confirmation has already occurred.",
+    );
+  }
+
+  const nextPurpose = input.purpose !== undefined ? input.purpose.trim() : existing.purpose;
+  if (!nextPurpose || nextPurpose.length < 3 || nextPurpose.length > 200) {
+    throw new ValidationError("Purpose must be between 3 and 200 characters.");
+  }
+
+  const trimmedComment = input.comment !== undefined && input.comment !== null
+    ? input.comment.trim()
+    : "";
+  if (trimmedComment.length > 1000) {
+    throw new ValidationError("Resubmission notes must not exceed 1000 characters.");
+  }
+
+  const parseFiniteDecimal = (
+    raw: number | string,
+    label: string,
+    { allowZero }: { allowZero: boolean },
+  ): Prisma.Decimal => {
+    const numeric = Number(raw);
+    if (!Number.isFinite(numeric)) {
+      throw new ValidationError(`${label} must be a finite number.`);
+    }
+    if (allowZero ? numeric < 0 : numeric <= 0) {
+      throw new ValidationError(
+        allowZero
+          ? `${label} cannot be negative.`
+          : `${label} must be greater than zero.`,
+      );
+    }
+    return new Prisma.Decimal(raw);
+  };
+
+  // Preserve server-calculated trip quantities for TRIP_BASED requests.
+  const isTripBased = existing.requestType === "TRIP_BASED";
+
+  const nextEstimatedLiters =
+    !isTripBased && input.estimatedLiters !== undefined
+      ? parseFiniteDecimal(input.estimatedLiters, "Estimated quantity", { allowZero: false })
+      : existing.estimatedLiters;
+
+  const nextUnitPrice =
+    !isTripBased && input.estimatedUnitPrice !== undefined
+      ? input.estimatedUnitPrice === null
+        ? null
+        : parseFiniteDecimal(input.estimatedUnitPrice, "Estimated unit price", { allowZero: true })
+      : existing.estimatedUnitPrice;
+
+  const nextTotalCost = isTripBased
+    ? existing.estimatedTotalCost
+    : nextUnitPrice !== null
+      ? nextEstimatedLiters.times(nextUnitPrice)
+      : input.estimatedTotalCost !== undefined && input.estimatedTotalCost !== null
+        ? parseFiniteDecimal(input.estimatedTotalCost, "Estimated total cost", { allowZero: true })
+        : existing.estimatedTotalCost;
+
+  if (nextTotalCost.lessThan(0)) {
+    throw new ValidationError("Estimated total cost cannot be negative.");
+  }
+
+  const nextRequestedDate =
+    input.requestedDate !== undefined
+      ? input.requestedDate instanceof Date
+        ? input.requestedDate
+        : new Date(input.requestedDate)
+      : existing.requestedDate;
+  if (Number.isNaN(nextRequestedDate.getTime())) {
+    throw new ValidationError("Invalid requested date.");
+  }
+
+  let nextOdometer = existing.currentOdometer;
+  if (input.currentOdometer !== undefined) {
+    if (input.currentOdometer === null) {
+      nextOdometer = null;
+    } else {
+      const odo = Number(input.currentOdometer);
+      if (!Number.isFinite(odo) || odo <= 0) {
+        throw new ValidationError("Current odometer must be a positive number.");
+      }
+      if (existing.vehicle.currentOdometer && odo < existing.vehicle.currentOdometer.toNumber()) {
+        throw new ValidationError(
+          "Current odometer cannot be lower than the latest trusted vehicle odometer.",
+        );
+      }
+      nextOdometer = new Prisma.Decimal(odo);
+    }
+  }
+
+  const wfInstance = await tx.approvalWorkflowInstance.findFirst({
+    where: {
+      organizationId,
+      entityType: "FUEL_REQUEST",
+      entityId: existing.id,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  if (!wfInstance) {
+    throw new ConflictError(
+      "This fuel request has no associated approval workflow instance and cannot be resubmitted.",
+    );
+  }
+
+  const mergedCalculationSnapshot: Prisma.JsonObject =
+    existing.calculationSnapshot &&
+    typeof existing.calculationSnapshot === "object" &&
+    !Array.isArray(existing.calculationSnapshot)
+      ? {
+          ...(existing.calculationSnapshot as Prisma.JsonObject),
+          estimatedQuantity: nextEstimatedLiters.toString(),
+          estimatedTotalCost: nextTotalCost.toString(),
+          resubmittedAt: new Date().toISOString(),
+        }
+      : {
+          estimatedQuantity: nextEstimatedLiters.toString(),
+          estimatedTotalCost: nextTotalCost.toString(),
+          resubmittedAt: new Date().toISOString(),
+        };
+
+  const requestSnapshot: Prisma.InputJsonValue = {
+    vehicleId: existing.vehicleId,
+    vehicleRegistration: existing.vehicle.registrationNumber,
+    driverId: existing.driverId,
+    tripId: existing.tripId,
+    requestType: existing.requestType,
+    fuelType: existing.fuelType,
+    estimatedLiters: nextEstimatedLiters.toString(),
+    estimatedUnitPrice: nextUnitPrice ? nextUnitPrice.toString() : null,
+    estimatedTotalCost: nextTotalCost.toString(),
+    currentOdometer: nextOdometer ? nextOdometer.toString() : null,
+    distanceKm: existing.distanceKm ? existing.distanceKm.toString() : null,
+    consumptionRate: existing.consumptionRate ? existing.consumptionRate.toString() : null,
+    consumptionRateSource: existing.consumptionRateSource ?? null,
+    calculationSnapshot: mergedCalculationSnapshot,
+    purpose: nextPurpose,
+    requestedDate: nextRequestedDate.toISOString(),
+  };
+
+  const resubmitted = await resubmitWorkflowInstance({
+    organizationId,
+    instanceId: wfInstance.id,
+    requesterId: actor.userId,
+    comment: trimmedComment || undefined,
+    requestSnapshot,
+    tx,
+  });
+
+  if (resubmitted.stageInstance && resubmitted.firstStage) {
+    const updated = await tx.fuelRequest.update({
+      where: { id: existing.id },
+      data: {
+        purpose: nextPurpose,
+        estimatedLiters: nextEstimatedLiters,
+        estimatedUnitPrice: nextUnitPrice,
+        estimatedTotalCost: nextTotalCost,
+        currentOdometer: nextOdometer,
+        requestedDate: nextRequestedDate,
+        calculationSnapshot: mergedCalculationSnapshot,
+        status: "PENDING",
+        rejectionReason: null,
+      },
+    });
+
+    await notifyStageEntered({
+      tx,
+      organizationId,
+      instanceId: wfInstance.id,
+      stageInstanceId: resubmitted.stageInstance.id,
+      stageId: resubmitted.firstStage.id,
+      stageName: resubmitted.firstStage.name,
+      stageOrder: resubmitted.firstStage.stageOrder,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      requesterId: actor.userId,
+      departmentId: wfInstance.departmentId,
+      requestPurpose: nextPurpose,
+      requestEntityId: existing.id,
+      entityType: "FUEL_REQUEST",
+      isResubmission: true,
+    });
+
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: false,
+    };
+  }
+
+  if (resubmitted.outcome === "WORKFLOW_APPROVED") {
+    const updated = await tx.fuelRequest.update({
+      where: { id: existing.id },
+      data: {
+        purpose: nextPurpose,
+        estimatedLiters: nextEstimatedLiters,
+        estimatedUnitPrice: nextUnitPrice,
+        estimatedTotalCost: nextTotalCost,
+        currentOdometer: nextOdometer,
+        requestedDate: nextRequestedDate,
+        calculationSnapshot: mergedCalculationSnapshot,
+        status: "APPROVED",
+        approvedById: null,
+        approvedAt: resubmitted.instance.completedAt ?? new Date(),
+        rejectionReason: null,
+      },
+    });
+
+    await notifyOperationalWorkflowApproved({
+      tx,
+      organizationId,
+      instanceId: wfInstance.id,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      actorName: "System (automatic self-approval prevention)",
+      requesterId: actor.userId,
+      entityType: "FUEL_REQUEST",
+      requestEntityId: existing.id,
+      requestTitle: nextPurpose,
+      actionUrl: `/transport/fuel/requests/${existing.id}`,
+    });
+
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: true,
+    };
+  }
+
+  throw new ConflictError(
+    `Unexpected workflow outcome "${resubmitted.outcome}" when resubmitting fuel request.`,
+  );
+}
+
+/**
+ * Resubmit a CHANGES_REQUESTED fuel request into a new approval cycle on the
+ * existing workflow instance.
+ */
+export async function resubmitFuelRequest(
+  organizationId: string,
+  actor: FuelActor,
+  input: ResubmitFuelRequestInput,
+) {
+  const context = await requireAuthorizationContext();
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ForbiddenError(
+      "Organization context does not match the authenticated user.",
+    );
+  }
+  if (actor.userId !== context.userId) {
+    throw new ForbiddenError(
+      "Actor identity does not match the authenticated user.",
+    );
+  }
+  const authorizedDriver =
+    context.legacyRole === "DRIVER" &&
+    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE, { organizationId });
+  if (!authorizedDriver) {
+    context.requirePermission(PERMISSIONS.FUEL_REQUEST_CREATE, {
+      organizationId,
+    });
+  }
+
+  return prisma.$transaction(
+    (tx) => resubmitFuelRequestInTx({ tx, organizationId, actor, input }),
+    { timeout: 15000, maxWait: 10000 },
+  );
 }
 
 /**
@@ -709,7 +1225,7 @@ export async function cancelFuelRequest(
       );
     }
 
-    if (!["PENDING", "APPROVED"].includes(existing.status)) {
+    if (!["PENDING", "CHANGES_REQUESTED", "APPROVED"].includes(existing.status)) {
       throw new ConflictError(
         `Cannot cancel a fuel request that is currently ${existing.status}.`,
       );

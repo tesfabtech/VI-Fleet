@@ -5,9 +5,11 @@ import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatCurrencyAmount } from "@/components/energy/energy-badges";
 import { getFuelRequestById } from "@/lib/fuel/request-service";
 import FuelRequestTracker from "@/components/fuel/fuel-request-tracker";
+import { prisma } from "@/lib/prisma";
 import {
   approveFuelRequestAction,
   rejectFuelRequestAction,
+  resubmitFuelRequestAction,
 } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -47,20 +49,22 @@ function formatDateTime(date: string | Date | null | undefined): string {
 
 function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
-    PENDING:   "bg-amber-50 text-amber-700 border-amber-200",
-    APPROVED:  "bg-emerald-50 text-emerald-700 border-emerald-200",
-    PURCHASED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    FULFILLED: "bg-emerald-50 text-emerald-700 border-emerald-200",
-    REJECTED:  "bg-red-50 text-red-700 border-red-200",
-    CANCELLED: "bg-slate-100 text-slate-500 border-slate-200",
+    PENDING:           "bg-amber-50 text-amber-700 border-amber-200",
+    CHANGES_REQUESTED: "bg-amber-50 text-amber-800 border-amber-300",
+    APPROVED:          "bg-emerald-50 text-emerald-700 border-emerald-200",
+    PURCHASED:         "bg-emerald-50 text-emerald-700 border-emerald-200",
+    FULFILLED:         "bg-emerald-50 text-emerald-700 border-emerald-200",
+    REJECTED:          "bg-red-50 text-red-700 border-red-200",
+    CANCELLED:         "bg-slate-100 text-slate-500 border-slate-200",
   };
   const label: Record<string, string> = {
-    PENDING:   "Pending",
-    APPROVED:  "Approved",
-    PURCHASED: "Purchased",
-    FULFILLED: "Purchased",
-    REJECTED:  "Rejected",
-    CANCELLED: "Cancelled",
+    PENDING:           "Pending",
+    CHANGES_REQUESTED: "Changes Requested",
+    APPROVED:          "Approved",
+    PURCHASED:         "Purchased",
+    FULFILLED:         "Purchased",
+    REJECTED:          "Rejected",
+    CANCELLED:         "Cancelled",
   };
   return (
     <span
@@ -156,10 +160,49 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
       : "—";
 
   const isPending  = request.status === "PENDING";
+  const isChangesRequested = request.status === "CHANGES_REQUESTED";
   const isApproved = request.status === "APPROVED";
   const isRejected = request.status === "REJECTED";
   const isPurchased =
     request.status === "PURCHASED" || request.status === "FULFILLED";
+  const hasPurchaseAction = Boolean((request as { purchaseActionAt?: Date | null }).purchaseActionAt);
+  const canResubmit =
+    isChangesRequested &&
+    request.requestedById === context.userId &&
+    !hasPurchaseAction;
+
+  const latestChangesDecision = isChangesRequested
+    ? await prisma.approvalWorkflowInstance
+        .findFirst({
+          where: {
+            organizationId,
+            entityType: "FUEL_REQUEST",
+            entityId: id,
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            id: true,
+            decisions: {
+              where: { decisionType: "REQUEST_CHANGES" },
+              orderBy: { decidedAt: "desc" },
+              take: 1,
+              select: {
+                comment: true,
+                decidedAt: true,
+                approver: { select: { firstName: true, lastName: true } },
+              },
+            },
+          },
+        })
+        .then((inst) => ({
+          instanceId: inst?.id ?? null,
+          decision: inst?.decisions[0] ?? null,
+        }))
+    : null;
+
+  const requestedDateInputValue = request.requestedDate
+    ? new Date(request.requestedDate).toISOString().slice(0, 10)
+    : "";
 
   return (
     <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
@@ -191,6 +234,16 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
       {success === "cancelled" && (
         <div role="status" className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
           Fuel request cancelled.
+        </div>
+      )}
+      {success === "resubmitted" && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Fuel request updated and resubmitted for approval.
+        </div>
+      )}
+      {success === "resubmitted_approved" && (
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Fuel request resubmitted and automatically approved (all conflicting stages skipped to prevent self-approval). Purchase must be confirmed separately.
         </div>
       )}
       {error && (
@@ -312,6 +365,185 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
               View in Purchase Reports →
             </Link>
           </div>
+        </section>
+      )}
+
+      {/* ── Changes requested feedback & requester edit/resubmit form ──────── */}
+      {isChangesRequested && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50/60 p-6 shadow-xs space-y-5">
+          <div>
+            <h2 className="text-sm font-semibold text-amber-900">
+              Changes Requested by Approver
+            </h2>
+            {latestChangesDecision?.decision ? (
+              <div className="mt-2 rounded-lg border border-amber-200 bg-white p-4 text-sm text-slate-800">
+                <p className="whitespace-pre-wrap">
+                  {latestChangesDecision.decision.comment || "Please review and update this request."}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  Requested by{" "}
+                  <span className="font-medium text-slate-700">
+                    {[
+                      latestChangesDecision.decision.approver.firstName,
+                      latestChangesDecision.decision.approver.lastName,
+                    ]
+                      .filter(Boolean)
+                      .join(" ") || "Approver"}
+                  </span>{" "}
+                  on {formatDateTime(latestChangesDecision.decision.decidedAt)}
+                  {latestChangesDecision.instanceId && (
+                    <>
+                      {" "}•{" "}
+                      <Link
+                        href={`/approvals/${latestChangesDecision.instanceId}`}
+                        className="font-semibold text-blue-700 hover:underline"
+                      >
+                        View Workflow Timeline
+                      </Link>
+                    </>
+                  )}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-1 text-xs text-amber-800">
+                An approver requested changes before this request can proceed.
+              </p>
+            )}
+          </div>
+
+          {canResubmit && (
+            <form action={resubmitFuelRequestAction} className="space-y-4 rounded-lg border border-amber-200 bg-white p-5">
+              <input type="hidden" name="requestId" value={request.id} />
+              <h3 className="text-sm font-semibold text-slate-900">
+                Edit &amp; Resubmit Request
+              </h3>
+              <p className="text-xs text-slate-500">
+                Update the requested details below to start a new approval cycle on the existing workflow instance. Previous review history is preserved.
+              </p>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label htmlFor="resubmit-purpose" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Purpose <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="resubmit-purpose"
+                    name="purpose"
+                    type="text"
+                    required
+                    minLength={3}
+                    maxLength={200}
+                    defaultValue={request.purpose}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="resubmit-liters" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Estimated Quantity ({request.fuelType?.toUpperCase() === "ELECTRICITY" ? "kWh" : "L"}) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    id="resubmit-liters"
+                    name="estimatedLiters"
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    required
+                    readOnly={request.requestType === "TRIP_BASED"}
+                    defaultValue={request.estimatedLiters.toString()}
+                    className={`w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${request.requestType === "TRIP_BASED" ? "bg-slate-50 text-slate-600" : ""}`}
+                  />
+                  {request.requestType === "TRIP_BASED" && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Preserved from the trip-based fuel calculation.
+                    </p>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="resubmit-unit-price" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Estimated Unit Price (ETB)
+                  </label>
+                  <input
+                    id="resubmit-unit-price"
+                    name="estimatedUnitPrice"
+                    type="number"
+                    step="0.0001"
+                    min="0"
+                    readOnly={request.requestType === "TRIP_BASED"}
+                    defaultValue={request.estimatedUnitPrice ? request.estimatedUnitPrice.toString() : ""}
+                    className={`w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${request.requestType === "TRIP_BASED" ? "bg-slate-50 text-slate-600" : ""}`}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="resubmit-total-cost" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Estimated Total Cost (ETB)
+                  </label>
+                  <input
+                    id="resubmit-total-cost"
+                    name="estimatedTotalCost"
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    readOnly={request.requestType === "TRIP_BASED"}
+                    defaultValue={request.estimatedTotalCost.toString()}
+                    className={`w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 ${request.requestType === "TRIP_BASED" ? "bg-slate-50 text-slate-600" : ""}`}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="resubmit-odometer" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Current Odometer (km)
+                  </label>
+                  <input
+                    id="resubmit-odometer"
+                    name="currentOdometer"
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    defaultValue={request.currentOdometer ? request.currentOdometer.toString() : ""}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="resubmit-date" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Requested Date
+                  </label>
+                  <input
+                    id="resubmit-date"
+                    name="requestedDate"
+                    type="date"
+                    defaultValue={requestedDateInputValue}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="resubmit-comment" className="block text-xs font-semibold text-slate-700 mb-1">
+                    Resubmission Notes (Optional)
+                  </label>
+                  <textarea
+                    id="resubmit-comment"
+                    name="comment"
+                    rows={2}
+                    placeholder="Summarize what you updated for the approver..."
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+                >
+                  Save &amp; Resubmit for Approval
+                </button>
+              </div>
+            </form>
+          )}
         </section>
       )}
 
