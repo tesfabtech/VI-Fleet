@@ -212,7 +212,7 @@ export async function createWorkflowDraft(input: CreateWorkflowDraftInput) {
     resolvedCategory = parseTransportationRequestCategory(input.category);
     if (!resolvedCategory) {
       throw new WorkflowValidationError(
-        "A valid transportation request category (NORMAL, EMERGENCY, EXECUTIVE, FIELD_OPERATION, or LOGISTICS) is required.",
+        "A valid operational request category (NORMAL, EMERGENCY, EXECUTIVE, FIELD_OPERATION, LOGISTICS, FUEL_REQUEST, or MAINTENANCE_REQUEST) is required.",
       );
     }
     resolvedName = getCanonicalWorkflowNameForCategory(resolvedCategory);
@@ -270,7 +270,7 @@ export async function createWorkflowDraft(input: CreateWorkflowDraftInput) {
       });
       if (existingCount >= 7) {
         throw new WorkflowConflictError(
-          "Maximum limit reached: an organization can have at most seven customized workflows (one per category).",
+          "Maximum limit reached: an organization can have a maximum of 7 non-trashed operational workflows (one per category).",
         );
       }
     }
@@ -1037,7 +1037,7 @@ export async function validateWorkflowVersionInternal(params: {
   const isTransportWorkflow = wf.workflowType === "TRANSPORTATION_REQUEST";
   if (isTransportWorkflow) {
     if (!wf.category || !parseTransportationRequestCategory(wf.category)) {
-      errors.push("Workflow must be assigned to one of the five valid transportation request categories.");
+      errors.push("Workflow must be assigned to one of the seven valid operational request categories.");
     } else {
       // Category uniqueness check
       const duplicateCategoryWf = await tx.approvalWorkflow.findFirst({

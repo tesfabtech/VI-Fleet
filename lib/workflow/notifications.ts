@@ -255,6 +255,7 @@ export async function notifyStageEntered(params: {
   departmentId: string | null;
   requestPurpose: string;
   requestEntityId: string;
+  entityType?: string;
   isResubmission?: boolean;
 }) {
   const {
@@ -270,6 +271,7 @@ export async function notifyStageEntered(params: {
     departmentId,
     requestPurpose,
     requestEntityId,
+    entityType = "TRANSPORTATION_REQUEST",
     isResubmission = false,
   } = params;
 
@@ -295,7 +297,7 @@ export async function notifyStageEntered(params: {
       severity: "INFO",
       title: `${prefix}: ${requestPurpose}`,
       message: `Cycle ${cycleNumber} • Stage ${stageOrder} (${stageName}) is awaiting your review decision.`,
-      entityType: "TRANSPORTATION_REQUEST",
+      entityType,
       entityId: requestEntityId,
       actionUrl: `/approvals/${instanceId}`,
       idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:enter:${approverId}`,
@@ -319,6 +321,8 @@ export async function notifyChangesRequested(params: {
   requestPurpose: string;
   requestEntityId: string;
   comment: string;
+  entityType?: string;
+  requesterActionUrl?: string;
 }) {
   const {
     tx,
@@ -333,7 +337,12 @@ export async function notifyChangesRequested(params: {
     requestPurpose,
     requestEntityId,
     comment,
+    entityType = "TRANSPORTATION_REQUEST",
+    requesterActionUrl,
   } = params;
+
+  const resolvedRequesterUrl =
+    requesterActionUrl ?? `/department/requests/${requestEntityId}`;
 
   // 1. Notify requester
   await createIdempotentAlert({
@@ -344,9 +353,9 @@ export async function notifyChangesRequested(params: {
     severity: "WARNING",
     title: `Changes Requested: ${requestPurpose}`,
     message: `${actorName} requested changes at stage "${stageName}" (Cycle ${cycleNumber}): ${comment}`,
-    entityType: "TRANSPORTATION_REQUEST",
+    entityType,
     entityId: requestEntityId,
-    actionUrl: `/department/requests/${requestEntityId}`,
+    actionUrl: resolvedRequesterUrl,
     idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:changes:req:${requesterId}`,
   });
 
@@ -366,7 +375,7 @@ export async function notifyChangesRequested(params: {
       severity: "INFO",
       title: `Changes Requested on Reviewed Request: ${requestPurpose}`,
       message: `${actorName} requested changes at stage "${stageName}" (Cycle ${cycleNumber}). Reason: ${comment}`,
-      entityType: "TRANSPORTATION_REQUEST",
+      entityType,
       entityId: requestEntityId,
       actionUrl: `/approvals/${instanceId}`,
       idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:changes:prev:${prevApproverId}`,
@@ -390,6 +399,8 @@ export async function notifyWorkflowRejected(params: {
   requestPurpose: string;
   requestEntityId: string;
   reason: string;
+  entityType?: string;
+  requesterActionUrl?: string;
 }) {
   const {
     tx,
@@ -404,7 +415,12 @@ export async function notifyWorkflowRejected(params: {
     requestPurpose,
     requestEntityId,
     reason,
+    entityType = "TRANSPORTATION_REQUEST",
+    requesterActionUrl,
   } = params;
+
+  const resolvedRequesterUrl =
+    requesterActionUrl ?? `/department/requests/${requestEntityId}`;
 
   await createIdempotentAlert({
     tx,
@@ -414,9 +430,9 @@ export async function notifyWorkflowRejected(params: {
     severity: "WARNING",
     title: `Request Rejected: ${requestPurpose}`,
     message: `${actorName} rejected your request at stage "${stageName}" (Cycle ${cycleNumber}). Reason: ${reason}`,
-    entityType: "TRANSPORTATION_REQUEST",
+    entityType,
     entityId: requestEntityId,
-    actionUrl: `/department/requests/${requestEntityId}`,
+    actionUrl: resolvedRequesterUrl,
     idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:reject:req:${requesterId}`,
   });
 
@@ -435,12 +451,66 @@ export async function notifyWorkflowRejected(params: {
       severity: "INFO",
       title: `Previously Reviewed Request Rejected: ${requestPurpose}`,
       message: `${actorName} rejected the request at stage "${stageName}" (Cycle ${cycleNumber}). Reason: ${reason}`,
-      entityType: "TRANSPORTATION_REQUEST",
+      entityType,
       entityId: requestEntityId,
       actionUrl: `/approvals/${instanceId}`,
       idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:reject:prev:${prevApproverId}`,
     });
   }
+}
+
+/**
+ * Notifies the requester when a non-transportation operational workflow
+ * (FUEL_REQUEST, MAINTENANCE_REQUEST) completes approval.
+ */
+export async function notifyOperationalWorkflowApproved(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  cycleNumber: number;
+  actorName: string;
+  requesterId: string;
+  entityType: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  requestEntityId: string;
+  requestTitle: string;
+  actionUrl: string;
+  message?: string;
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleNumber,
+    actorName,
+    requesterId,
+    entityType,
+    requestEntityId,
+    requestTitle,
+    actionUrl,
+    message,
+  } = params;
+
+  const defaultMessage =
+    entityType === "FUEL_REQUEST"
+      ? `${actorName} completed approval (Cycle ${cycleNumber}). Fuel purchase is now authorized; please confirm purchase separately once completed.`
+      : `${actorName} completed approval (Cycle ${cycleNumber}). Your corrective maintenance request is now approved.`;
+
+  await createIdempotentAlert({
+    tx,
+    organizationId,
+    recipientUserId: requesterId,
+    alertType:
+      entityType === "FUEL_REQUEST"
+        ? "FUEL_REQUEST_APPROVED"
+        : "MAINTENANCE_REQUEST_APPROVED",
+    severity: "INFO",
+    title: `Request Approved: ${requestTitle}`,
+    message: message ?? defaultMessage,
+    entityType,
+    entityId: requestEntityId,
+    actionUrl,
+    idempotencyKey: `wf:${instanceId}:approved:req:${requesterId}`,
+  });
 }
 
 /**

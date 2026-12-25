@@ -8,6 +8,10 @@ import { prisma } from "@/lib/prisma";
 import { resolveAuthContext } from "@/lib/driver-trip/auth-context";
 import { createIdempotentAlert } from "@/lib/workflow/notifications";
 import { getDriverAssignedVehicles } from "@/lib/maintenance/queries";
+import {
+  resubmitCorrectiveMaintenanceRequestInTx,
+  startCorrectiveMaintenanceWorkflowInTx,
+} from "@/lib/maintenance/request-service";
 
 function text(fd: FormData, key: string): string {
   const v = fd.get(key);
@@ -279,7 +283,7 @@ export async function editMaintenanceCompletionAction(
           data: {
             title: workPerformed,
             maintenanceDate: new Date(completionDate),
-            odometer: odometerDecimal,
+            odometer: odometerDecimal ? odometerDecimal.toString() : null,
           },
         });
       }
@@ -390,6 +394,21 @@ export async function submitCorrectiveRequestAction(
         },
       });
 
+      const vehicle = assignedVehicles.find((v) => v.id === vehicleId);
+      await startCorrectiveMaintenanceWorkflowInTx({
+        tx,
+        organizationId: auth.organizationId,
+        requesterId: auth.userId,
+        requestId: created.id,
+        title,
+        vehicleId,
+        vehicleRegistration: vehicle?.registrationNumber ?? null,
+        issueCategory,
+        urgency,
+        estimatedCost: null,
+        requestedDate: created.requestedDate,
+      });
+
       // Notify transport managers
       const managers = await tx.user.findMany({
         where: {
@@ -472,21 +491,42 @@ export async function editCorrectiveRequestAction(
         select: { id: true, status: true },
       });
       if (!existing) throw new Error("Request not found or not yours to edit.");
-      if (existing.status !== "PENDING") throw new Error("Only PENDING requests can be edited.");
+      if (existing.status !== "PENDING" && existing.status !== "CHANGES_REQUESTED") {
+        throw new Error("Only PENDING or CHANGES_REQUESTED requests can be edited.");
+      }
 
       const odometerDecimal = odometerRaw ? decimal(odometerRaw) : null;
+      const preferredDate = preferredServiceDate ? new Date(preferredServiceDate) : null;
 
-      await tx.maintenanceRequest.update({
-        where: { id: requestId },
-        data: {
-          title,
-          description,
-          issueCategory,
-          urgency,
-          odometer: odometerDecimal,
-          preferredServiceDate: preferredServiceDate ? new Date(preferredServiceDate) : null,
-        },
-      });
+      if (existing.status === "CHANGES_REQUESTED") {
+        await resubmitCorrectiveMaintenanceRequestInTx({
+          tx,
+          organizationId: auth.organizationId,
+          requesterId: auth.userId,
+          input: {
+            requestId,
+            title,
+            description,
+            issueCategory,
+            urgency,
+            odometer: odometerDecimal ? odometerDecimal.toString() : null,
+            preferredServiceDate: preferredDate,
+            comment: text(formData, "resubmissionComment") || null,
+          },
+        });
+      } else {
+        await tx.maintenanceRequest.update({
+          where: { id: requestId },
+          data: {
+            title,
+            description,
+            issueCategory,
+            urgency,
+            odometer: odometerDecimal ? odometerDecimal.toString() : null,
+            preferredServiceDate: preferredDate,
+          },
+        });
+      }
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unable to update request.";

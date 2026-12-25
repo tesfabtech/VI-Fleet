@@ -146,6 +146,7 @@ export default async function ApprovalsInboxPage({
     startedAt: Date;
     requesterName: string;
     departmentName: string;
+    title: string;
     transportDetails?: {
       purpose: string;
       origin: string;
@@ -154,6 +155,19 @@ export default async function ApprovalsInboxPage({
       requestedStart: Date;
       requestedEnd: Date;
       priority: string;
+    } | null;
+    fuelDetails?: {
+      vehicleRegistration: string;
+      fuelType: string;
+      estimatedLiters: string;
+      estimatedTotalCost: string;
+      requestType: string;
+    } | null;
+    maintenanceDetails?: {
+      vehicleRegistration: string;
+      urgency: string;
+      issueCategory: string | null;
+      estimatedCost: string | null;
     } | null;
   }> = [];
 
@@ -182,10 +196,13 @@ export default async function ApprovalsInboxPage({
     if (!eligibility.eligible) continue;
 
     let transportDetails = null;
+    let fuelDetails = null;
+    let maintenanceDetails = null;
+    let title = inst.workflow.name;
     let trCategory = inst.category ?? "NORMAL";
     if (inst.entityType === "TRANSPORTATION_REQUEST") {
-      const tr = await prisma.transportationRequest.findUnique({
-        where: { id: inst.entityId },
+      const tr = await prisma.transportationRequest.findFirst({
+        where: { id: inst.entityId, organizationId },
         select: {
           purpose: true,
           origin: true,
@@ -204,6 +221,7 @@ export default async function ApprovalsInboxPage({
       }
 
       trCategory = tr.category;
+      title = tr.purpose;
       const meta = decodeSpecialRequirements(tr.specialRequirements);
       transportDetails = {
         purpose: tr.purpose,
@@ -213,6 +231,50 @@ export default async function ApprovalsInboxPage({
         requestedStart: tr.requestedStart,
         requestedEnd: tr.requestedEnd,
         priority: meta.priority,
+      };
+    } else if (inst.entityType === "FUEL_REQUEST") {
+      const fr = await prisma.fuelRequest.findFirst({
+        where: { id: inst.entityId, organizationId, deletedAt: null },
+        select: {
+          purpose: true,
+          fuelType: true,
+          requestType: true,
+          estimatedLiters: true,
+          estimatedTotalCost: true,
+          vehicle: { select: { registrationNumber: true } },
+        },
+      });
+      if (!fr) continue;
+
+      trCategory = "FUEL_REQUEST";
+      title = fr.purpose;
+      fuelDetails = {
+        vehicleRegistration: fr.vehicle.registrationNumber,
+        fuelType: fr.fuelType,
+        estimatedLiters: fr.estimatedLiters.toString(),
+        estimatedTotalCost: fr.estimatedTotalCost.toString(),
+        requestType: fr.requestType,
+      };
+    } else if (inst.entityType === "MAINTENANCE_REQUEST") {
+      const mr = await prisma.maintenanceRequest.findFirst({
+        where: { id: inst.entityId, organizationId, deletedAt: null },
+        select: {
+          title: true,
+          urgency: true,
+          issueCategory: true,
+          estimatedCost: true,
+          vehicle: { select: { registrationNumber: true } },
+        },
+      });
+      if (!mr) continue;
+
+      trCategory = "MAINTENANCE_REQUEST";
+      title = mr.title;
+      maintenanceDetails = {
+        vehicleRegistration: mr.vehicle.registrationNumber,
+        urgency: mr.urgency,
+        issueCategory: mr.issueCategory,
+        estimatedCost: mr.estimatedCost ? mr.estimatedCost.toString() : null,
       };
     }
 
@@ -237,28 +299,62 @@ export default async function ApprovalsInboxPage({
       startedAt: inst.startedAt,
       requesterName,
       departmentName: inst.department?.name ?? "General",
+      title,
       transportDetails,
+      fuelDetails,
+      maintenanceDetails,
     });
   }
 
   const historyRequestIds = historyRaw
     .filter((h) => h.entityType === "TRANSPORTATION_REQUEST")
     .map((h) => h.entityId);
+  const historyFuelIds = historyRaw
+    .filter((h) => h.entityType === "FUEL_REQUEST")
+    .map((h) => h.entityId);
+  const historyMaintIds = historyRaw
+    .filter((h) => h.entityType === "MAINTENANCE_REQUEST")
+    .map((h) => h.entityId);
 
-  const historyRequests = historyRequestIds.length
-    ? await prisma.transportationRequest.findMany({
-      where: { id: { in: historyRequestIds }, organizationId },
-      select: {
-        id: true,
-        purpose: true,
-        origin: true,
-        destination: true,
-        category: true,
-        status: true,
-      },
-    })
-    : [];
+  const [historyRequests, historyFuelRequests, historyMaintRequests] =
+    await Promise.all([
+      historyRequestIds.length
+        ? prisma.transportationRequest.findMany({
+            where: { id: { in: historyRequestIds }, organizationId },
+            select: {
+              id: true,
+              purpose: true,
+              origin: true,
+              destination: true,
+              category: true,
+              status: true,
+            },
+          })
+        : Promise.resolve([]),
+      historyFuelIds.length
+        ? prisma.fuelRequest.findMany({
+            where: { id: { in: historyFuelIds }, organizationId },
+            select: {
+              id: true,
+              purpose: true,
+              status: true,
+            },
+          })
+        : Promise.resolve([]),
+      historyMaintIds.length
+        ? prisma.maintenanceRequest.findMany({
+            where: { id: { in: historyMaintIds }, organizationId },
+            select: {
+              id: true,
+              title: true,
+              status: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
   const historyReqMap = new Map(historyRequests.map((r) => [r.id, r]));
+  const historyFuelMap = new Map(historyFuelRequests.map((r) => [r.id, r]));
+  const historyMaintMap = new Map(historyMaintRequests.map((r) => [r.id, r]));
 
   return (
     <div className="space-y-6">
@@ -359,7 +455,7 @@ export default async function ApprovalsInboxPage({
                     </div>
 
                     <h2 className="text-base font-semibold text-slate-900">
-                      {item.transportDetails?.purpose ?? item.workflowName}
+                      {item.title}
                     </h2>
 
                     {item.transportDetails && (
@@ -375,6 +471,50 @@ export default async function ApprovalsInboxPage({
                         <span>
                           Departure: <strong>{formatAddisDate(item.transportDetails.requestedStart)}</strong>
                         </span>
+                      </div>
+                    )}
+
+                    {item.fuelDetails && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+                        <span>
+                          Vehicle: <strong>{item.fuelDetails.vehicleRegistration}</strong>
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Fuel: <strong>{item.fuelDetails.fuelType}</strong> ({item.fuelDetails.estimatedLiters} L)
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Est. Cost: <strong>{item.fuelDetails.estimatedTotalCost}</strong>
+                        </span>
+                      </div>
+                    )}
+
+                    {item.maintenanceDetails && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600">
+                        <span>
+                          Vehicle: <strong>{item.maintenanceDetails.vehicleRegistration}</strong>
+                        </span>
+                        <span>•</span>
+                        <span>
+                          Urgency: <strong>{item.maintenanceDetails.urgency}</strong>
+                        </span>
+                        {item.maintenanceDetails.issueCategory && (
+                          <>
+                            <span>•</span>
+                            <span>
+                              Category: <strong>{item.maintenanceDetails.issueCategory}</strong>
+                            </span>
+                          </>
+                        )}
+                        {item.maintenanceDetails.estimatedCost && (
+                          <>
+                            <span>•</span>
+                            <span>
+                              Est. Cost: <strong>{item.maintenanceDetails.estimatedCost}</strong>
+                            </span>
+                          </>
+                        )}
                       </div>
                     )}
 
@@ -403,7 +543,15 @@ export default async function ApprovalsInboxPage({
       ) : (
         <div className="space-y-3">
           {historyRaw.map((inst) => {
-            const tr = historyReqMap.get(inst.entityId);
+            const tr = inst.entityType === "TRANSPORTATION_REQUEST"
+              ? historyReqMap.get(inst.entityId)
+              : undefined;
+            const fr = inst.entityType === "FUEL_REQUEST"
+              ? historyFuelMap.get(inst.entityId)
+              : undefined;
+            const mr = inst.entityType === "MAINTENANCE_REQUEST"
+              ? historyMaintMap.get(inst.entityId)
+              : undefined;
             const myDecision = inst.decisions[0];
             const requesterName =
               [inst.requester.firstName, inst.requester.middleName, inst.requester.lastName]
@@ -412,8 +560,13 @@ export default async function ApprovalsInboxPage({
               inst.requester.email ||
               "Requester";
             const catLabel = getCategoryDefinition(
-              tr?.category ?? inst.category ?? "NORMAL",
+              inst.entityType === "FUEL_REQUEST"
+                ? "FUEL_REQUEST"
+                : inst.entityType === "MAINTENANCE_REQUEST"
+                  ? "MAINTENANCE_REQUEST"
+                  : tr?.category ?? inst.category ?? "NORMAL",
             ).label;
+            const itemTitle = tr?.purpose ?? fr?.purpose ?? mr?.title ?? inst.workflow.name;
 
             return (
               <div
@@ -439,7 +592,7 @@ export default async function ApprovalsInboxPage({
                     )}
                   </div>
                   <p className="text-sm font-semibold text-slate-900">
-                    {tr?.purpose ?? inst.workflow.name}
+                    {itemTitle}
                   </p>
                   <p className="text-xs text-slate-500">
                     {inst.department?.name ?? "General"} • Requested by {requesterName}

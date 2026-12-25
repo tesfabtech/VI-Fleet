@@ -118,6 +118,7 @@ enum FuelRequestType {
 
 enum FuelRequestStatus {
   PENDING
+  CHANGES_REQUESTED
   APPROVED
   PURCHASED
   REJECTED
@@ -140,6 +141,7 @@ enum VerificationStatus {
 
 enum MaintenanceRequestStatus {
   PENDING
+  CHANGES_REQUESTED
   APPROVED
   REJECTED
   COMPLETED

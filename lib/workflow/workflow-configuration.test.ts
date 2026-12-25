@@ -200,7 +200,7 @@ test("2. Workflow creation and metadata update: draft initialization and canonic
     },
     (err: unknown) =>
       err instanceof WorkflowValidationError &&
-      err.message.includes("transportation request category"),
+      err.message.includes("operational request category"),
   );
 
   // Valid draft creation for NORMAL category (canonical auto-name, starts DRAFT)

@@ -669,6 +669,7 @@ test("8. Request-changes behavior: pausing, requester resubmission, and iteratio
   });
 
   assert.equal(resubmitRes.instance.status, "IN_PROGRESS");
+  assert.ok(resubmitRes.stageInstance);
   assert.equal(resubmitRes.stageInstance.iteration, 2);
   assert.equal(resubmitRes.stageInstance.status, "IN_PROGRESS");
 
@@ -2357,4 +2358,781 @@ test("31. Concurrency: Simultaneous decision and cancellation safely serializes 
     assert.equal(finalState.instance.status, "CANCELLED");
     assert.equal(finalState.instance.stageInstances[0].status, "CANCELLED");
   }
+});
+
+// ============================================================
+// PHASE 1: PREVENT WORKFLOW SELF-APPROVAL DEADLOCKS TESTS
+// ============================================================
+
+async function createCustomRoleWithOptionalPermission(params: {
+  organizationId: string;
+  label: string;
+  permissionCode?: string;
+}) {
+  const slug = `auto-skip-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  const role = await prisma.organizationRole.create({
+    data: {
+      organizationId: params.organizationId,
+      name: `${params.label} ${slug.slice(-6)}`,
+      slug,
+      roleType: "CUSTOM",
+      scopeAllowed: "ORGANIZATION_OR_DEPARTMENT",
+      status: "ACTIVE",
+    },
+  });
+
+  if (params.permissionCode) {
+    const permission = await prisma.permission.findUniqueOrThrow({
+      where: { code: params.permissionCode },
+    });
+    await prisma.rolePermission.create({
+      data: {
+        organizationId: params.organizationId,
+        roleId: role.id,
+        permissionId: permission.id,
+      },
+    });
+  }
+
+  return role;
+}
+
+test("32. Auto-skip: requester eligible for first stage skips Stage 1 and activates Stage 2", async () => {
+  const org = await createTestOrg("AutoSkip First Stage Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const approver2 = await createTestUser({ organizationId: org.id });
+
+  const stage1Role = await createTestApproverRole(org.id, [requester.id], "Stage1Role");
+  const stage2Role = await createTestApproverRole(org.id, [approver2.id], "Stage2Role");
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip First Stage WF",
+    workflowType: "AUTOSKIP_FIRST_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 1 Mandatory",
+    stageOrder: 1,
+    isOptional: false,
+    approvers: [{ approverType: "ROLE", roleId: stage1Role.id }],
+  });
+
+  const s2 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 2 Final",
+    stageOrder: 2,
+    isOptional: false,
+    approvers: [{ approverType: "ROLE", roleId: stage2Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_FIRST_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-1",
+    requesterId: requester.id,
+  });
+
+  assert.equal(started.outcome, "STAGE_ADVANCED");
+  assert.equal(started.firstStage?.id, s2.id);
+  assert.equal(started.stageInstance?.stageId, s2.id);
+  assert.equal(started.skippedStageInstances.length, 1);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.instance.status, "IN_PROGRESS");
+  assert.equal(state.instance.currentStageId, s2.id);
+  assert.equal(state.activeStageInstance?.stageId, s2.id);
+
+  const si1 = state.instance.stageInstances.find((si) => si.stageId === s1.id);
+  const si2 = state.instance.stageInstances.find((si) => si.stageId === s2.id);
+  assert.ok(si1 && si2);
+  assert.equal(si1.status, "SKIPPED");
+  assert.ok(si1.completedAt !== null);
+  assert.equal(si1.decisions.length, 0);
+  assert.equal(si2.status, "IN_PROGRESS");
+
+  const events = await getWorkflowHistory({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  const skipEvent = events.find((e) => e.eventType === "STAGE_SKIPPED");
+  assert.ok(skipEvent);
+  assert.equal(skipEvent.actorId, null);
+  assert.equal(skipEvent.toStatus, "SKIPPED");
+  const details = skipEvent.details as Record<string, unknown>;
+  assert.equal(details.automatic, true);
+  assert.equal(details.skipType, "AUTO_SELF_APPROVAL_PREVENTION");
+  assert.equal(details.skippedStageId, s1.id);
+});
+
+test("33. Auto-skip: requester eligible for middle stage skips it during progression", async () => {
+  const org = await createTestOrg("AutoSkip Middle Stage Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const approver1 = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const approver3 = await createTestUser({ organizationId: org.id });
+
+  const stage1Role = await createTestApproverRole(org.id, [approver1.id], "S1Role");
+  const stage2Role = await createTestApproverRole(org.id, [requester.id], "S2Role");
+  const stage3Role = await createTestApproverRole(org.id, [approver3.id], "S3Role");
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Middle Stage WF",
+    workflowType: "AUTOSKIP_MIDDLE_WF",
+  });
+
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 1",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: stage1Role.id }],
+  });
+  const s2 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 2 Middle",
+    stageOrder: 2,
+    approvers: [{ approverType: "ROLE", roleId: stage2Role.id }],
+  });
+  const s3 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 3 Final",
+    stageOrder: 3,
+    approvers: [{ approverType: "ROLE", roleId: stage3Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_MIDDLE_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-2",
+    requesterId: requester.id,
+  });
+  assert.equal(started.firstStage?.stageOrder, 1);
+
+  const res = await recordApprovalDecision({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+    approverId: approver1.id,
+    decisionType: "APPROVE",
+  });
+
+  assert.equal(res.outcome, "STAGE_ADVANCED");
+  assert.equal(res.nextStageInstance?.stageId, s3.id);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.instance.currentStageId, s3.id);
+  const si2 = state.instance.stageInstances.find((si) => si.stageId === s2.id);
+  assert.equal(si2?.status, "SKIPPED");
+  assert.ok(si2?.completedAt !== null);
+  assert.equal(si2?.decisions.length, 0);
+
+  const events = await getWorkflowHistory({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  const skipEvent = events.find(
+    (e) => e.eventType === "STAGE_SKIPPED" && e.stageInstanceId === si2?.id,
+  );
+  assert.ok(skipEvent);
+  assert.equal(skipEvent.actorId, null);
+  assert.equal((skipEvent.details as Record<string, unknown>).automatic, true);
+});
+
+test("34. Auto-skip: requester eligible for consecutive stages skips all conflicting stages", async () => {
+  const org = await createTestOrg("AutoSkip Consecutive Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const approver3 = await createTestUser({ organizationId: org.id });
+
+  const s1Role = await createTestApproverRole(org.id, [requester.id], "Consec1");
+  const s2Role = await createTestApproverRole(org.id, [requester.id], "Consec2");
+  const s3Role = await createTestApproverRole(org.id, [approver3.id], "Consec3");
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Consecutive WF",
+    workflowType: "AUTOSKIP_CONSEC_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 1",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: s1Role.id }],
+  });
+  const s2 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 2",
+    stageOrder: 2,
+    approvers: [{ approverType: "ROLE", roleId: s2Role.id }],
+  });
+  const s3 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 3",
+    stageOrder: 3,
+    approvers: [{ approverType: "ROLE", roleId: s3Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_CONSEC_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-3",
+    requesterId: requester.id,
+  });
+
+  assert.equal(started.skippedStageInstances.length, 2);
+  assert.equal(started.firstStage?.id, s3.id);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.instance.currentStageId, s3.id);
+  assert.equal(state.instance.stageInstances.find((si) => si.stageId === s1.id)?.status, "SKIPPED");
+  assert.equal(state.instance.stageInstances.find((si) => si.stageId === s2.id)?.status, "SKIPPED");
+  assert.equal(state.instance.stageInstances.find((si) => si.stageId === s3.id)?.status, "IN_PROGRESS");
+
+  const skipEvents = (
+    await getWorkflowHistory({ organizationId: org.id, instanceId: started.instance.id })
+  ).filter((e) => e.eventType === "STAGE_SKIPPED");
+  assert.equal(skipEvents.length, 2);
+  for (const ev of skipEvents) {
+    assert.equal(ev.actorId, null);
+    assert.equal((ev.details as Record<string, unknown>).automatic, true);
+  }
+});
+
+test("35. Auto-skip: requester with matching role but lacking required permission is NOT skipped", async () => {
+  const org = await createTestOrg("AutoSkip Missing Perm Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id, role: "DEPARTMENT_USER" });
+  const approverWithPerm = await createTestUser({ organizationId: org.id });
+
+  const roleWithoutPerm = await createCustomRoleWithOptionalPermission({
+    organizationId: org.id,
+    label: "NoPermRole",
+  });
+  const roleWithPerm = await createCustomRoleWithOptionalPermission({
+    organizationId: org.id,
+    label: "HasPermRole",
+    permissionCode: PERMISSIONS.REQUESTS_APPROVE,
+  });
+
+  await prisma.userRoleAssignment.create({
+    data: {
+      organizationId: org.id,
+      userId: requester.id,
+      roleId: roleWithoutPerm.id,
+      status: "ACTIVE",
+    },
+  });
+  await prisma.userRoleAssignment.create({
+    data: {
+      organizationId: org.id,
+      userId: approverWithPerm.id,
+      roleId: roleWithoutPerm.id,
+      status: "ACTIVE",
+    },
+  });
+  await prisma.userRoleAssignment.create({
+    data: {
+      organizationId: org.id,
+      userId: approverWithPerm.id,
+      roleId: roleWithPerm.id,
+      status: "ACTIVE",
+    },
+  });
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Perm WF",
+    workflowType: "AUTOSKIP_PERM_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Permission-Gated Stage",
+    stageOrder: 1,
+    requiredPermissionCode: PERMISSIONS.REQUESTS_APPROVE,
+    approvers: [
+      { approverType: "ROLE", roleId: roleWithoutPerm.id },
+      { approverType: "ROLE", roleId: roleWithPerm.id },
+    ],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_PERM_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-4",
+    requesterId: requester.id,
+    departmentId: requester.departmentId,
+  });
+
+  assert.equal(started.outcome, "STAGE_ADVANCED");
+  assert.equal(started.firstStage?.id, s1.id);
+  assert.equal(started.skippedStageInstances.length, 0);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.activeStageInstance?.stageId, s1.id);
+  assert.equal(state.activeStageInstance?.status, "IN_PROGRESS");
+});
+
+test("36. Auto-skip: requester with department-scoped assignment for a different department is NOT skipped", async () => {
+  const org = await createTestOrg("AutoSkip Dept Scope Org");
+  const deptA = await createTestDept(org.id, "Dept A");
+  const deptB = await createTestDept(org.id, "Dept B");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({
+    organizationId: org.id,
+    role: "DEPARTMENT_USER",
+    departmentId: deptA.id,
+  });
+  const deptAApprover = await createTestUser({
+    organizationId: org.id,
+    role: "DEPARTMENT_USER",
+    departmentId: deptA.id,
+  });
+
+  const scopedRole = await createCustomRoleWithOptionalPermission({
+    organizationId: org.id,
+    label: "DeptScopedApprover",
+  });
+
+  await prisma.userRoleAssignment.create({
+    data: {
+      organizationId: org.id,
+      userId: requester.id,
+      roleId: scopedRole.id,
+      departmentId: deptB.id,
+      status: "ACTIVE",
+    },
+  });
+  await prisma.userRoleAssignment.create({
+    data: {
+      organizationId: org.id,
+      userId: deptAApprover.id,
+      roleId: scopedRole.id,
+      departmentId: deptA.id,
+      status: "ACTIVE",
+    },
+  });
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Dept Scope WF",
+    workflowType: "AUTOSKIP_DEPT_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Department Stage",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: scopedRole.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_DEPT_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-5",
+    requesterId: requester.id,
+    departmentId: deptA.id,
+  });
+
+  assert.equal(started.skippedStageInstances.length, 0);
+  assert.equal(started.firstStage?.id, s1.id);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.activeStageInstance?.stageId, s1.id);
+  assert.equal(state.activeStageInstance?.status, "IN_PROGRESS");
+});
+
+test("37. Auto-skip: requester with no active matching role assignment is NOT skipped", async () => {
+  const org = await createTestOrg("AutoSkip Inactive Role Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const approver = await createTestUser({ organizationId: org.id });
+
+  const stageRole = await createTestApproverRole(org.id, [approver.id], "ActiveOnly");
+  // Assign role to requester as REVOKED
+  await prisma.userRoleAssignment.create({
+    data: {
+      organizationId: org.id,
+      userId: requester.id,
+      roleId: stageRole.id,
+      status: "REVOKED",
+      revokedAt: new Date(),
+      revocationReason: "Role revoked prior to request",
+    },
+  });
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Revoked Role WF",
+    workflowType: "AUTOSKIP_REVOKED_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Role Stage",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: stageRole.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_REVOKED_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-6",
+    requesterId: requester.id,
+  });
+
+  assert.equal(started.skippedStageInstances.length, 0);
+  assert.equal(started.firstStage?.id, s1.id);
+});
+
+test("38. Auto-skip: stage is still skipped even when other eligible approvers exist", async () => {
+  const org = await createTestOrg("AutoSkip Other Approvers Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const peerApprover = await createTestUser({ organizationId: org.id });
+  const stage2Approver = await createTestUser({ organizationId: org.id });
+
+  const sharedStage1Role = await createTestApproverRole(
+    org.id,
+    [requester.id, peerApprover.id],
+    "SharedS1",
+  );
+  const stage2Role = await createTestApproverRole(
+    org.id,
+    [stage2Approver.id],
+    "PeerS2",
+  );
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Shared Role WF",
+    workflowType: "AUTOSKIP_SHARED_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Shared Stage 1",
+    stageOrder: 1,
+    approvalPolicy: "ANY_ONE",
+    approvers: [{ approverType: "ROLE", roleId: sharedStage1Role.id }],
+  });
+  const s2 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 2",
+    stageOrder: 2,
+    approvers: [{ approverType: "ROLE", roleId: stage2Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_SHARED_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-7",
+    requesterId: requester.id,
+  });
+
+  assert.equal(started.skippedStageInstances.length, 1);
+  assert.equal(started.firstStage?.id, s2.id);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.instance.stageInstances.find((si) => si.stageId === s1.id)?.status, "SKIPPED");
+  assert.equal(state.instance.currentStageId, s2.id);
+});
+
+test("39. Auto-skip: all stages skipped completes workflow APPROVED without fake human decision", async () => {
+  const org = await createTestOrg("AutoSkip All Stages Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+
+  const s1Role = await createTestApproverRole(org.id, [requester.id], "AllS1");
+  const s2Role = await createTestApproverRole(org.id, [requester.id], "AllS2");
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip All WF",
+    workflowType: "AUTOSKIP_ALL_WF",
+  });
+
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 1",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: s1Role.id }],
+  });
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 2",
+    stageOrder: 2,
+    approvers: [{ approverType: "ROLE", roleId: s2Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_ALL_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-8",
+    requesterId: requester.id,
+  });
+
+  assert.equal(started.outcome, "WORKFLOW_APPROVED");
+  assert.equal(started.firstStage, null);
+  assert.equal(started.stageInstance, null);
+  assert.equal(started.skippedStageInstances.length, 2);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  assert.equal(state.instance.status, "APPROVED");
+  assert.equal(state.instance.currentStageId, null);
+  assert.ok(state.instance.completedAt !== null);
+  assert.equal(state.activeStageInstance, null);
+  assert.equal(state.instance.cycles[0].status, "APPROVED");
+  assert.ok(state.instance.cycles[0].completedAt !== null);
+  assert.equal(state.instance.stageInstances.length, 2);
+  for (const si of state.instance.stageInstances) {
+    assert.equal(si.status, "SKIPPED");
+    assert.ok(si.completedAt !== null);
+    assert.equal(si.decisions.length, 0);
+  }
+
+  const decisions = await prisma.approvalDecision.findMany({
+    where: { instanceId: started.instance.id },
+  });
+  assert.equal(decisions.length, 0);
+
+  const events = await getWorkflowHistory({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  const approvedEvent = events.find((e) => e.eventType === "INSTANCE_APPROVED");
+  assert.ok(approvedEvent);
+  assert.equal(approvedEvent.actorId, null);
+  assert.equal((approvedEvent.details as Record<string, unknown>).autoCompleted, true);
+});
+
+test("40. Auto-skip: resubmission applies the same automatic-skip behavior on new cycle", async () => {
+  const org = await createTestOrg("AutoSkip Resubmit Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const approver2 = await createTestUser({ organizationId: org.id });
+
+  const s1Role = await createTestApproverRole(org.id, [requester.id], "ResubS1");
+  const s2Role = await createTestApproverRole(org.id, [approver2.id], "ResubS2");
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "AutoSkip Resubmit WF",
+    workflowType: "AUTOSKIP_RESUB_WF",
+  });
+
+  const s1 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 1",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: s1Role.id }],
+  });
+  const s2 = await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Stage 2",
+    stageOrder: 2,
+    approvers: [{ approverType: "ROLE", roleId: s2Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_RESUB_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-9",
+    requesterId: requester.id,
+  });
+  assert.equal(started.firstStage?.id, s2.id);
+
+  await recordApprovalDecision({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+    approverId: approver2.id,
+    decisionType: "REQUEST_CHANGES",
+    comment: "Please update schedule details.",
+  });
+
+  const resubmitted = await resubmitWorkflowInstance({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+    requesterId: requester.id,
+    comment: "Updated schedule details.",
+  });
+
+  assert.equal(resubmitted.outcome, "STAGE_ADVANCED");
+  assert.equal(resubmitted.cycle.cycleNumber, 2);
+  assert.equal(resubmitted.firstStage?.id, s2.id);
+  assert.equal(resubmitted.skippedStageInstances.length, 1);
+
+  const state = await getWorkflowInstanceState({
+    organizationId: org.id,
+    instanceId: started.instance.id,
+  });
+  const c2S1 = state.instance.stageInstances.find(
+    (si) => si.cycleNumber === 2 && si.stageId === s1.id,
+  );
+  const c2S2 = state.instance.stageInstances.find(
+    (si) => si.cycleNumber === 2 && si.stageId === s2.id,
+  );
+  assert.equal(c2S1?.status, "SKIPPED");
+  assert.equal(c2S1?.decisions.length, 0);
+  assert.equal(c2S2?.status, "IN_PROGRESS");
+
+  const c2SkipEvent = (
+    await getWorkflowHistory({ organizationId: org.id, instanceId: started.instance.id })
+  ).find((e) => e.eventType === "STAGE_SKIPPED" && e.stageInstanceId === c2S1?.id);
+  assert.ok(c2SkipEvent);
+  assert.equal(c2SkipEvent.actorId, null);
+  assert.equal((c2SkipEvent.details as Record<string, unknown>).automatic, true);
+});
+
+test("41. Self-approval protection still rejects requester attempting to approve an active stage", async () => {
+  const org = await createTestOrg("SelfApproval Protection Org");
+  const admin = await createTestUser({ organizationId: org.id });
+  const requester = await createTestUser({ organizationId: org.id });
+  const approver = await createTestUser({ organizationId: org.id });
+
+  const s1Role = await createTestApproverRole(org.id, [approver.id], "ProtectS1");
+
+  const { version } = await createWorkflowDraft({
+    organizationId: org.id,
+    name: "Self Approval Protect WF",
+    workflowType: "AUTOSKIP_PROTECT_WF",
+  });
+
+  await addStageToDraft({
+    organizationId: org.id,
+    versionId: version.id,
+    name: "Active Stage",
+    stageOrder: 1,
+    approvers: [{ approverType: "ROLE", roleId: s1Role.id }],
+  });
+
+  await publishWorkflowVersion({
+    organizationId: org.id,
+    versionId: version.id,
+    publishedById: admin.id,
+  });
+
+  const started = await startWorkflowInstance({
+    organizationId: org.id,
+    workflowType: "AUTOSKIP_PROTECT_WF",
+    entityType: "GENERIC_REQUEST",
+    entityId: "REQ-AS-10",
+    requesterId: requester.id,
+  });
+
+  await assert.rejects(
+    async () => {
+      await recordApprovalDecision({
+        organizationId: org.id,
+        instanceId: started.instance.id,
+        approverId: requester.id,
+        decisionType: "APPROVE",
+      });
+    },
+    SelfApprovalProhibitedError,
+  );
 });
