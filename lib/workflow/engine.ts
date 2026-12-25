@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import {
   canCoverAllRolesWithDistinctApprovers,
   evaluateApproverEligibility,
+  evaluateRequesterStageEligibility,
   getEligibleApproverIdsForStage,
   getEligibleApproversWithRolesForStage,
 } from "./eligibility";
@@ -211,8 +212,6 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       );
     }
 
-    const firstStage = activeStages[0];
-
     const instance = await tx.approvalWorkflowInstance.create({
       data: {
         organizationId,
@@ -224,7 +223,7 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         initiatingRoleId,
         departmentId: departmentId ?? null,
         requesterId,
-        currentStageId: firstStage.id,
+        currentStageId: null,
         currentCycleNumber: 1,
         status: "IN_PROGRESS",
       },
@@ -239,19 +238,6 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         status: "IN_PROGRESS",
         startedById: requesterId,
         ...(requestSnapshot !== undefined ? { requestSnapshot } : {}),
-      },
-    });
-
-    const stageInstance = await tx.approvalStageInstance.create({
-      data: {
-        organizationId,
-        instanceId: instance.id,
-        cycleId: cycle.id,
-        cycleNumber: 1,
-        stageId: firstStage.id,
-        stageOrder: firstStage.stageOrder,
-        iteration: 1,
-        status: "IN_PROGRESS",
       },
     });
 
@@ -291,28 +277,27 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       },
     });
 
-    await tx.approvalWorkflowEvent.create({
-      data: {
-        organizationId,
-        instanceId: instance.id,
-        stageInstanceId: stageInstance.id,
-        eventType: "STAGE_ENTERED",
-        actorId: requesterId,
-        toStatus: "IN_PROGRESS",
-        details: {
-          cycleNumber: 1,
-          stageId: firstStage.id,
-          stageName: firstStage.name,
-          stageOrder: firstStage.stageOrder,
-        },
-      },
+    const entryResult = await enterNextEligibleStageOrComplete({
+      tx,
+      organizationId,
+      instanceId: instance.id,
+      cycleId: cycle.id,
+      cycleNumber: 1,
+      stages: activeStages,
+      startIndex: 0,
+      requesterId,
+      departmentId: departmentId ?? null,
+      actorId: requesterId,
+      isWorkflowStart: true,
     });
 
     return {
-      instance,
-      cycle,
-      stageInstance,
-      firstStage,
+      outcome: entryResult.outcome,
+      instance: entryResult.instance,
+      cycle: entryResult.cycle ?? cycle,
+      stageInstance: entryResult.nextStageInstance,
+      firstStage: entryResult.activeStage,
+      skippedStageInstances: entryResult.skippedStageInstances,
     };
   };
 
@@ -431,7 +416,209 @@ export async function getWorkflowInstanceState(params: {
 }
 
 /**
- * Advances a workflow instance to the next stage within the active cycle, or completes
+ * Evaluates candidate workflow stages starting at `startIndex`. Any stage where the
+ * requester would otherwise qualify as an approver is automatically skipped (without
+ * creating any human ApprovalDecision or recording the requester as an approver).
+ * Enters the first non-conflicting stage, or completes the cycle and workflow as
+ * APPROVED if no remaining stage applies.
+ */
+async function enterNextEligibleStageOrComplete<
+  TStage extends { id: string; name: string; stageOrder: number },
+>(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  cycleId: string | null;
+  cycleNumber: number;
+  stages: TStage[];
+  startIndex: number;
+  requesterId: string;
+  departmentId: string | null;
+  actorId: string | null;
+  isWorkflowStart?: boolean;
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleId,
+    cycleNumber,
+    stages,
+    startIndex,
+    requesterId,
+    departmentId,
+    actorId,
+    isWorkflowStart = false,
+  } = params;
+
+  const now = new Date();
+  const skippedStageInstances = [];
+
+  for (let i = startIndex; i < stages.length; i++) {
+    const stage = stages[i];
+
+    const requesterEligibility = await evaluateRequesterStageEligibility({
+      organizationId,
+      stageId: stage.id,
+      requesterId,
+      departmentId,
+      tx,
+    });
+
+    if (requesterEligibility.eligible) {
+      const skippedStageInstance = await tx.approvalStageInstance.create({
+        data: {
+          organizationId,
+          instanceId,
+          cycleId,
+          cycleNumber,
+          stageId: stage.id,
+          stageOrder: stage.stageOrder,
+          iteration: cycleNumber,
+          status: "SKIPPED",
+          enteredAt: now,
+          completedAt: now,
+          decisionSummary:
+            "Automatically skipped to prevent requester self-approval",
+        },
+      });
+
+      await tx.approvalWorkflowEvent.create({
+        data: {
+          organizationId,
+          instanceId,
+          stageInstanceId: skippedStageInstance.id,
+          eventType: "STAGE_SKIPPED",
+          actorId: null,
+          fromStatus: "PENDING",
+          toStatus: "SKIPPED",
+          details: {
+            automatic: true,
+            skipType: "AUTO_SELF_APPROVAL_PREVENTION",
+            skipReason: "SELF_APPROVAL_PREVENTION",
+            reason:
+              "Stage automatically skipped to prevent requester self-approval because the requester is otherwise eligible to approve this stage.",
+            cycleNumber,
+            skippedStageId: stage.id,
+            stageName: stage.name,
+            stageOrder: stage.stageOrder,
+            requesterId,
+            matchedRoleIds: requesterEligibility.matchedRoleIds ?? [],
+          },
+        },
+      });
+
+      skippedStageInstances.push(skippedStageInstance);
+      continue;
+    }
+
+    const updatedInstance = await tx.approvalWorkflowInstance.update({
+      where: { id: instanceId },
+      data: {
+        currentStageId: stage.id,
+      },
+    });
+
+    const nextStageInstance = await tx.approvalStageInstance.create({
+      data: {
+        organizationId,
+        instanceId,
+        cycleId,
+        cycleNumber,
+        stageId: stage.id,
+        stageOrder: stage.stageOrder,
+        iteration: cycleNumber,
+        status: "IN_PROGRESS",
+        enteredAt: now,
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        stageInstanceId: nextStageInstance.id,
+        eventType: "STAGE_ENTERED",
+        actorId,
+        ...(isWorkflowStart ? {} : { fromStatus: "IN_PROGRESS" }),
+        toStatus: "IN_PROGRESS",
+        details: {
+          cycleNumber,
+          stageId: stage.id,
+          stageName: stage.name,
+          stageOrder: stage.stageOrder,
+        },
+      },
+    });
+
+    return {
+      outcome: "STAGE_ADVANCED" as const,
+      instance: updatedInstance,
+      cycle: null,
+      nextStageInstance,
+      activeStage: stage,
+      skippedStageInstances,
+    };
+  }
+
+  let updatedCycle = null;
+  if (cycleId) {
+    updatedCycle = await tx.approvalWorkflowCycle.update({
+      where: { id: cycleId },
+      data: {
+        status: "APPROVED",
+        completedAt: now,
+      },
+    });
+  }
+
+  const updatedInstance = await tx.approvalWorkflowInstance.update({
+    where: { id: instanceId },
+    data: {
+      status: "APPROVED",
+      completedAt: now,
+      currentStageId: null,
+    },
+  });
+
+  const autoCompleted = skippedStageInstances.length > 0;
+
+  await tx.approvalWorkflowEvent.create({
+    data: {
+      organizationId,
+      instanceId,
+      eventType: "INSTANCE_APPROVED",
+      actorId: autoCompleted ? null : actorId,
+      fromStatus: "IN_PROGRESS",
+      toStatus: "APPROVED",
+      details: {
+        cycleNumber,
+        completedAt: now.toISOString(),
+        ...(autoCompleted
+          ? {
+              autoCompleted: true,
+              completedViaAutoSkip: true,
+              skippedStageCount: skippedStageInstances.length,
+              skippedStageIds: skippedStageInstances.map((s) => s.stageId),
+            }
+          : {}),
+      },
+    },
+  });
+
+  return {
+    outcome: "WORKFLOW_APPROVED" as const,
+    instance: updatedInstance,
+    cycle: updatedCycle,
+    nextStageInstance: null,
+    activeStage: null,
+    skippedStageInstances,
+  };
+}
+
+/**
+ * Advances a workflow instance to the next eligible stage within the active cycle
+ * (automatically skipping any stage where the requester is eligible), or completes
  * both the cycle and workflow instance as APPROVED.
  */
 async function advanceWorkflowOrComplete(params: {
@@ -467,98 +654,22 @@ async function advanceWorkflowOrComplete(params: {
     },
   });
 
-  const nextStage = instance.workflowVersion.stages.find(
-    (s) => s.stageOrder > currentStageOrder,
-  );
+  const stages = instance.workflowVersion.stages;
+  const startIndex = stages.findIndex((s) => s.stageOrder > currentStageOrder);
 
-  const now = new Date();
-
-  if (!nextStage) {
-    if (cycleId) {
-      await tx.approvalWorkflowCycle.update({
-        where: { id: cycleId },
-        data: {
-          status: "APPROVED",
-          completedAt: now,
-        },
-      });
-    }
-
-    const updatedInstance = await tx.approvalWorkflowInstance.update({
-      where: { id: instanceId },
-      data: {
-        status: "APPROVED",
-        completedAt: now,
-        currentStageId: null,
-      },
-    });
-
-    await tx.approvalWorkflowEvent.create({
-      data: {
-        organizationId,
-        instanceId,
-        eventType: "INSTANCE_APPROVED",
-        actorId,
-        fromStatus: "IN_PROGRESS",
-        toStatus: "APPROVED",
-        details: {
-          cycleNumber,
-          completedAt: now.toISOString(),
-        },
-      },
-    });
-
-    return {
-      outcome: "WORKFLOW_APPROVED" as const,
-      instance: updatedInstance,
-      nextStageInstance: null,
-    };
-  }
-
-  const updatedInstance = await tx.approvalWorkflowInstance.update({
-    where: { id: instanceId },
-    data: {
-      currentStageId: nextStage.id,
-    },
+  return enterNextEligibleStageOrComplete({
+    tx,
+    organizationId,
+    instanceId,
+    cycleId,
+    cycleNumber,
+    stages,
+    startIndex: startIndex === -1 ? stages.length : startIndex,
+    requesterId: instance.requesterId,
+    departmentId: instance.departmentId,
+    actorId,
+    isWorkflowStart: false,
   });
-
-  const nextStageInstance = await tx.approvalStageInstance.create({
-    data: {
-      organizationId,
-      instanceId,
-      cycleId,
-      cycleNumber,
-      stageId: nextStage.id,
-      stageOrder: nextStage.stageOrder,
-      iteration: cycleNumber,
-      status: "IN_PROGRESS",
-      enteredAt: now,
-    },
-  });
-
-  await tx.approvalWorkflowEvent.create({
-    data: {
-      organizationId,
-      instanceId,
-      stageInstanceId: nextStageInstance.id,
-      eventType: "STAGE_ENTERED",
-      actorId,
-      fromStatus: "IN_PROGRESS",
-      toStatus: "IN_PROGRESS",
-      details: {
-        cycleNumber,
-        stageId: nextStage.id,
-        stageName: nextStage.name,
-        stageOrder: nextStage.stageOrder,
-      },
-    },
-  });
-
-  return {
-    outcome: "STAGE_ADVANCED" as const,
-    instance: updatedInstance,
-    nextStageInstance,
-  };
 }
 
 /**
@@ -1229,7 +1340,7 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       where: { id: instanceId, status: "CHANGES_REQUESTED" },
       data: {
         status: "IN_PROGRESS",
-        currentStageId: firstStage.id,
+        currentStageId: null,
         currentCycleNumber: nextCycleNumber,
       },
     });
@@ -1254,29 +1365,10 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       },
     });
 
-    const newStageInstance = await tx.approvalStageInstance.create({
-      data: {
-        organizationId,
-        instanceId,
-        cycleId: newCycle.id,
-        cycleNumber: nextCycleNumber,
-        stageId: firstStage.id,
-        stageOrder: firstStage.stageOrder,
-        iteration: nextCycleNumber,
-        status: "IN_PROGRESS",
-        enteredAt: now,
-      },
-    });
-
-    const updatedInstance = await tx.approvalWorkflowInstance.findUniqueOrThrow({
-      where: { id: instanceId },
-    });
-
     await tx.approvalWorkflowEvent.create({
       data: {
         organizationId,
         instanceId,
-        stageInstanceId: newStageInstance.id,
         eventType: "REQUEST_RESUBMITTED",
         actorId: requesterId,
         fromStatus: "CHANGES_REQUESTED",
@@ -1307,28 +1399,27 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       },
     });
 
-    await tx.approvalWorkflowEvent.create({
-      data: {
-        organizationId,
-        instanceId,
-        stageInstanceId: newStageInstance.id,
-        eventType: "STAGE_ENTERED",
-        actorId: requesterId,
-        toStatus: "IN_PROGRESS",
-        details: {
-          cycleNumber: nextCycleNumber,
-          stageId: firstStage.id,
-          stageName: firstStage.name,
-          stageOrder: firstStage.stageOrder,
-        },
-      },
+    const entryResult = await enterNextEligibleStageOrComplete({
+      tx,
+      organizationId,
+      instanceId,
+      cycleId: newCycle.id,
+      cycleNumber: nextCycleNumber,
+      stages,
+      startIndex: 0,
+      requesterId: instance.requesterId,
+      departmentId: instance.departmentId,
+      actorId: requesterId,
+      isWorkflowStart: true,
     });
 
     return {
-      instance: updatedInstance,
-      cycle: newCycle,
-      stageInstance: newStageInstance,
-      firstStage,
+      outcome: entryResult.outcome,
+      instance: entryResult.instance,
+      cycle: entryResult.cycle ?? newCycle,
+      stageInstance: entryResult.nextStageInstance,
+      firstStage: entryResult.activeStage,
+      skippedStageInstances: entryResult.skippedStageInstances,
     };
   };
 
