@@ -235,7 +235,7 @@ export default async function WorkflowsDirectoryPage({
           <div className="flex items-center gap-4 text-xs">
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-center border border-slate-200">
               <div className="font-bold text-slate-900 text-base">
-                {orgWorkflowsByCategory.size} / 5
+                {orgWorkflowsByCategory.size} / {TRANSPORTATION_REQUEST_CATEGORY_VALUES.length}
               </div>
               <div className="text-slate-500">Categories Configured</div>
             </div>
@@ -302,11 +302,11 @@ export default async function WorkflowsDirectoryPage({
         </section>
       )}
 
-      {/* 5 Predefined Category Slots */}
+      {/* 7 Predefined Operational Request Category Slots */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-900">
-            Transportation Request Categories (Max 5)
+            Operational Request Categories (Max {TRANSPORTATION_REQUEST_CATEGORY_VALUES.length})
           </h2>
           <span className="text-xs text-slate-500">
             Categories and workflow names are centrally controlled by VI-Fleet

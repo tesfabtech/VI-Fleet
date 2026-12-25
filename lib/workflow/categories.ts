@@ -79,11 +79,11 @@ export const TRANSPORTATION_REQUEST_CATEGORIES: Record<
   },
   MAINTENANCE_REQUEST: {
     category: "MAINTENANCE_REQUEST",
-    label: "Maintenance Request",
-    shortLabel: "Maintenance",
+    label: "Corrective Maintenance Request",
+    shortLabel: "Corrective Maintenance",
     workflowName: "Maintenance Request Workflow",
     description:
-      "Maintenance and service requests for organizational vehicles, including preventive and corrective maintenance.",
+      "Corrective maintenance and repair requests for organizational vehicles. Preventive maintenance remains outside this approval workflow.",
     badgeClass: "bg-cyan-50 text-cyan-800 border-cyan-200",
   },
 };

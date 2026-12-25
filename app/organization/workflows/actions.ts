@@ -199,7 +199,7 @@ export async function createWorkflowAction(formData: FormData) {
   if (!category || !isValidTransportationRequestCategory(category)) {
     redirectWithError(
       `${WORKFLOWS_PATH}/new`,
-      "Please select a valid transportation request category.",
+      "Please select a valid operational request category.",
     );
   }
   const description = readText(formData, "description");

@@ -348,7 +348,7 @@ export async function resolveWorkflowForTransportationRequestSubmission(params: 
     const parsed = parseTransportationRequestCategory(rawCategory);
     if (!parsed) {
       throw new WorkflowValidationError(
-        `Invalid transportation request category "${String(rawCategory)}".`,
+        `Invalid operational request category "${String(rawCategory)}".`,
       );
     }
     requestedCategory = parsed;
