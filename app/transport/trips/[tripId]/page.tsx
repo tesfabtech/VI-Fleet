@@ -31,6 +31,7 @@ import {
   decimalToNumber,
 } from "@/lib/driver-trip/serializer";
 import { PhotoEvidenceViewer } from "@/components/driver/photo-evidence-viewer";
+import { TripLiveMapAction } from "@/components/tracking/trip-live-map-panel";
 
 const badgeStyles: Record<string, string> = {
   SCHEDULED: "bg-blue-50 text-blue-800 border-blue-200",
@@ -239,6 +240,14 @@ export default async function TransportTripDetailPage({
             {req.origin} → {req.destination}
           </p>
         </div>
+        {trip.status === "IN_PROGRESS" && (
+          <TripLiveMapAction
+            tripId={trip.id}
+            tripStatus={trip.status}
+            vehicleRegistration={trip.vehicle.registrationNumber}
+            tripPurpose={req.purpose}
+          />
+        )}
       </div>
 
       {query.scheduled === "1" && (
