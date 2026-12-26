@@ -166,3 +166,41 @@ export interface VehicleTrackingUpdateEvent {
   vehicleId: string;
   updatedAt: string;
 }
+
+export type TripLiveLocationAvailability =
+  | "AVAILABLE"
+  | "NO_LOCATION"
+  | "TRIP_NOT_IN_PROGRESS";
+
+export interface TripLiveSmartphoneLocationDTO {
+  id: string;
+  tripId: string;
+  sourceType: "SMARTPHONE";
+  latitude: number;
+  longitude: number;
+  recordedAt: string;
+  receivedAt: string;
+  accuracyM: number | null;
+  speedKmh: number | null;
+  headingDeg: number | null;
+  altitudeM: number | null;
+  isMoving: boolean | null;
+}
+
+export interface TripLiveLocationResponseDTO {
+  tripId: string;
+  tripStatus: TripStatus;
+  isLiveTrackable: boolean;
+  availability: TripLiveLocationAvailability;
+  location: TripLiveSmartphoneLocationDTO | null;
+}
+
+export interface TripLiveLocationQueryResult {
+  trip: {
+    id: string;
+    organizationId: string;
+    departmentId: string;
+    status: TripStatus;
+  };
+  location: TripLiveSmartphoneLocationDTO | null;
+}
