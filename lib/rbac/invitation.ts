@@ -10,6 +10,7 @@ import {
 import { getAuthorizationContext } from "./authorization";
 import { BUILT_IN_ROLES, isPlatformOnlyPermission, PERMISSIONS } from "./permissions";
 import { createPendingRoleAssignment } from "./assignment";
+import { assertCanManageViceOrgAdminRole } from "./security-guards";
 import {
   AuthorizationContext,
   ForbiddenError,
@@ -368,6 +369,14 @@ export async function inviteOrganizationUserWithRole(
           );
         }
 
+        // Phase 1B: Only an active Organization Administrator may invite Vice Organization Admin
+        await assertCanManageViceOrgAdminRole(tx, {
+          organizationId,
+          actorUserId: actorContext.userId,
+          targetRoleSlug: role.slug,
+          targetRoleType: role.roleType,
+        });
+
         const legacyRole = resolveLegacyUserRoleFromOrganizationRole({
           roleType: role.roleType,
           slug: role.slug,
@@ -669,6 +678,8 @@ export async function resendOrganizationUserInvitation(
                 select: {
                   id: true,
                   name: true,
+                  slug: true,
+                  roleType: true,
                 },
               },
               department: {
@@ -713,6 +724,14 @@ export async function resendOrganizationUserInvitation(
           "No active pending role assignment was found for this invitation.",
         );
       }
+
+      // Phase 1B: Only an active Organization Administrator may resend Vice Organization Admin invitations
+      await assertCanManageViceOrgAdminRole(tx, {
+        organizationId,
+        actorUserId: actorContext.userId,
+        targetRoleSlug: pendingAssignment.role.slug,
+        targetRoleType: pendingAssignment.role.roleType,
+      });
 
       if (cooldownMs > 0) {
         const lastSent = targetUser.receivedInvitations[0]?.createdAt;

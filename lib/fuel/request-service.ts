@@ -9,10 +9,36 @@ import {
   ValidationError,
 } from "@/lib/driver-trip/types";
 import {
+  BUILT_IN_ROLES,
+  evaluateAssignmentPermission,
   PERMISSIONS,
   requireAuthorizationContext,
+  type AuthorizationContext,
 } from "@/lib/rbac";
+
+/**
+ * Checks whether the authenticated user holds an active, organization-wide
+ * built-in `driver` assignment granting `trips:execute` (independent of legacyRole).
+ */
+export function isAuthorizedDriverForFuelRequest(
+  context: AuthorizationContext,
+  organizationId: string,
+): boolean {
+  return context.assignments.some(
+    (assignment) =>
+      assignment.roleType === "BUILT_IN" &&
+      assignment.roleSlug === BUILT_IN_ROLES.DRIVER &&
+      assignment.scope.type === "ORGANIZATION" &&
+      evaluateAssignmentPermission(
+        assignment,
+        PERMISSIONS.TRIPS_EXECUTE,
+        { organizationId },
+        context.organizationId,
+      ),
+  );
+}
 import { decodeSpecialRequirements } from "@/lib/department-auth";
+import { lockDriverRows, lockVehicleRows } from "@/lib/trips/scheduling-service";
 import {
   notifyOperationalWorkflowApproved,
   notifyStageEntered,
@@ -61,7 +87,7 @@ interface FuelRequestFilters {
   search?: string | null;
   completionStatus?: "AWAITING_COMPLETION" | "COMPLETED" | null;
   statusFilter?: "PENDING" | "APPROVED" | "PURCHASED" | "FULFILLED" | "REJECTED" | "RETURNED" | null;
-  verificationStatus?: "PENDING" | "VERIFIED" | "RETURNED" | null;
+  verificationStatus?: "PENDING" | "VERIFIED" | "RETURNED" | "REJECTED" | null;
   purchasedCompletedOnly?: boolean;
   purchasedOnly?: boolean;
 }
@@ -141,18 +167,19 @@ export async function createFuelRequest(
   input: CreateFuelRequestInput,
 ) {
   const context = await requireAuthorizationContext();
-  const authorizedDriver =
-    context.legacyRole === "DRIVER" &&
-    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE, { organizationId });
+  const authorizedDriver = isAuthorizedDriverForFuelRequest(
+    context,
+    organizationId,
+  );
   if (!authorizedDriver) {
     context.requirePermission(PERMISSIONS.FUEL_REQUEST_CREATE, {
       organizationId,
     });
   }
 
-  // Resolve the driver profile when the actor is a driver, for assignment validation.
+  // Resolve the driver profile when the actor holds an active driver assignment.
   let driverProfileId: string | null = null;
-  if (context.legacyRole === "DRIVER") {
+  if (authorizedDriver) {
     const driver = await prisma.driver.findFirst({
       where: {
         userId: context.userId,
@@ -186,6 +213,12 @@ export async function createFuelRequest(
       if (existing) {
         return { request: existing, deduplicated: true };
       }
+    }
+
+    // Acquire shared row locks in global order (vehicles → drivers) before reading/validating
+    await lockVehicleRows(tx, organizationId, [input.vehicleId]);
+    if (driverProfileId || input.driverId) {
+      await lockDriverRows(tx, organizationId, [driverProfileId, input.driverId]);
     }
 
     // Validate vehicle exists and belongs to organization
@@ -1180,9 +1213,10 @@ export async function resubmitFuelRequest(
       "Actor identity does not match the authenticated user.",
     );
   }
-  const authorizedDriver =
-    context.legacyRole === "DRIVER" &&
-    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE, { organizationId });
+  const authorizedDriver = isAuthorizedDriverForFuelRequest(
+    context,
+    organizationId,
+  );
   if (!authorizedDriver) {
     context.requirePermission(PERMISSIONS.FUEL_REQUEST_CREATE, {
       organizationId,
@@ -1204,9 +1238,22 @@ export async function cancelFuelRequest(
   requestId: string,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.FUEL_REQUEST_CREATE, {
+  const canManageOrApprove =
+    context.hasPermission(PERMISSIONS.FUEL_REQUEST_APPROVE, {
+      organizationId,
+    }) ||
+    context.hasPermission(PERMISSIONS.FUEL_REQUEST_REJECT, {
+      organizationId,
+    });
+  const canCreate = context.hasPermission(PERMISSIONS.FUEL_REQUEST_CREATE, {
     organizationId,
   });
+
+  if (!canManageOrApprove && !canCreate) {
+    throw new ForbiddenError(
+      "You do not have permission to cancel this fuel request.",
+    );
+  }
 
   return prisma.$transaction(async (tx) => {
     await lockFuelRequestRow(tx, organizationId, requestId);
@@ -1222,6 +1269,13 @@ export async function cancelFuelRequest(
     if (!existing) {
       throw new NotFoundError(
         "Fuel request not found or does not belong to your organization.",
+      );
+    }
+
+    // Requesters may cancel only their own requests unless they hold managerial/approval authority
+    if (!canManageOrApprove && existing.requestedById !== actor.userId) {
+      throw new ForbiddenError(
+        "You can only cancel fuel requests that you submitted.",
       );
     }
 
@@ -1532,11 +1586,22 @@ export async function confirmFuelRequestPurchase(
   actor: FuelActor,
   requestId: string,
 ) {
-  // Drivers confirm via TRIPS_EXECUTE; other users need FUEL_REQUEST_CREATE
+  // Active driver assignments confirm via TRIPS_EXECUTE; other users need FUEL_REQUEST_CREATE
   const context = await requireAuthorizationContext();
-  const authorizedDriver =
-    context.legacyRole === "DRIVER" &&
-    context.hasPermission(PERMISSIONS.TRIPS_EXECUTE, { organizationId });
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ForbiddenError(
+      "Organization context does not match the authenticated user.",
+    );
+  }
+  if (actor.userId !== context.userId) {
+    throw new ForbiddenError(
+      "Actor identity does not match the authenticated user.",
+    );
+  }
+  const authorizedDriver = isAuthorizedDriverForFuelRequest(
+    context,
+    organizationId,
+  );
   if (!authorizedDriver) {
     context.requirePermission(PERMISSIONS.FUEL_REQUEST_CREATE, { organizationId });
   }
@@ -1594,20 +1659,42 @@ export async function confirmFuelRequestPurchase(
       data: {
         status: "PURCHASED",
         purchaseActionAt: now,
-        // purchaseActionById refers to the driver relation, so use driverId of the request.
-        // If the actor is not a driver (e.g. transport manager confirming), leave null.
+        // Preserve legacy driver FK when present, and always record the authenticated acting user ID.
         purchaseActionById: existing.driverId ?? null,
+        purchaseActionByUserId: context.userId,
       },
     });
 
-    // Notify transport managers via Alert.
-    // Uses a unique idempotency key so re-runs (e.g. server action double-submit) don't double-notify.
+    // Notify active users holding effective fuel approval or purchase-report verification authority.
     const managers = await tx.user.findMany({
       where: {
         organizationId,
         status: "ACTIVE",
         deletedAt: null,
-        role: { in: ["TRANSPORT_MANAGER", "VICE_TRANSPORT_MANAGER"] },
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+        roleAssignments: {
+          some: {
+            organizationId,
+            status: "ACTIVE",
+            role: {
+              status: "ACTIVE",
+              deletedAt: null,
+              rolePermissions: {
+                some: {
+                  permission: {
+                    code: {
+                      in: [
+                        PERMISSIONS.FUEL_REQUEST_APPROVE,
+                        PERMISSIONS.FUEL_PURCHASE_REPORT_VERIFY,
+                      ],
+                    },
+                    isPlatformOnly: false,
+                  },
+                },
+              },
+            },
+          },
+        },
       },
       select: { id: true },
     });

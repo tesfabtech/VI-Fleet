@@ -322,7 +322,7 @@ export function buildCustomRoleNavigation(
 
   if (canAssignRoles) {
     items.push({
-      label: "Role Assignments",
+      label: "User Access Management",
       href: "/organization/assignments",
       group: "Organization Management",
     });

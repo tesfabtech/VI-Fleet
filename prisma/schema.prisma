@@ -137,6 +137,7 @@ enum VerificationStatus {
   PENDING
   VERIFIED
   RETURNED
+  REJECTED
 }
 
 enum MaintenanceRequestStatus {
@@ -588,6 +589,8 @@ model Organization {
   users                       User[]
   roles                       OrganizationRole[]
   rolePermissions             RolePermission[]
+  rolePermissionOverrides     RolePermissionOverride[]
+  rolePermissionAuditEvents   RolePermissionAuditEvent[]
   userRoleAssignments         UserRoleAssignment[]
   vehicles                    Vehicle[]
   drivers                     Driver[]
@@ -859,6 +862,7 @@ model User {
   deletedDepartments Department[]        @relation("DepartmentDeletedBy")
   deletedRoles       OrganizationRole[]  @relation("RoleDeletedBy")
   archiveAuditEvents ArchiveAuditEvent[] @relation("ArchiveAuditActor")
+  rolePermissionAuditEvents RolePermissionAuditEvent[] @relation("RolePermissionAuditActor")
 
   driver Driver?
 
@@ -888,6 +892,7 @@ model User {
   fuelRecords                          FuelRecord[]            @relation("FuelRecordRecordedBy")
   fuelRequestsRequestedBy              FuelRequest[]           @relation("FuelRequestRequestedBy")
   fuelRequestsApprovedBy               FuelRequest[]           @relation("FuelRequestApprovedBy")
+  fuelRequestsPurchaseActionByUser     FuelRequest[]           @relation("FuelRequestPurchaseActionByUser")
   fuelPurchaseReportsSubmittedBy       FuelPurchaseReport[]    @relation("FuelPurchaseReportSubmittedBy")
   fuelPurchaseReportsVerifiedBy        FuelPurchaseReport[]    @relation("FuelPurchaseReportVerifiedBy")
   maintenanceRequestsRequestedBy       MaintenanceRequest[]    @relation("MaintenanceRequestRequestedBy")
@@ -952,9 +957,51 @@ model Permission {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  rolePermissions RolePermission[]
+  rolePermissions               RolePermission[]
+  rolePermissionOverrides       RolePermissionOverride[]
+  rolePermissionAuditEvents     RolePermissionAuditEvent[]
+  builtInRoleDefaultPermissions BuiltInRoleDefaultPermission[]
+  builtInRolePermissionPolicies BuiltInRolePermissionPolicy[]
 
   @@map("permissions")
+}
+
+// ============================================================
+// BUILT-IN ROLE DEFAULT PERMISSION (Canonical Baseline)
+// ============================================================
+
+model BuiltInRoleDefaultPermission {
+  id           String   @id @default(uuid()) @db.Uuid
+  roleSlug     String   @map("role_slug") @db.VarChar(100)
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@unique([roleSlug, permissionId])
+  @@index([roleSlug])
+  @@index([permissionId])
+  @@map("built_in_role_default_permissions")
+}
+
+// ============================================================
+// BUILT-IN ROLE PERMISSION POLICY (DB-enforced eligibility)
+// ============================================================
+
+model BuiltInRolePermissionPolicy {
+  id             String   @id @default(uuid()) @db.Uuid
+  roleSlug       String   @map("role_slug") @db.VarChar(100)
+  permissionId   String   @map("permission_id") @db.Uuid
+  isDefault      Boolean  @map("is_default")
+  isCustomizable Boolean  @map("is_customizable")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@unique([roleSlug, permissionId])
+  @@index([roleSlug])
+  @@index([permissionId])
+  @@map("built_in_role_permission_policies")
 }
 
 // ============================================================
@@ -982,6 +1029,8 @@ model OrganizationRole {
   deletedBy    User?        @relation("RoleDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
 
   rolePermissions            RolePermission[]
+  rolePermissionOverrides    RolePermissionOverride[]
+  rolePermissionAuditEvents  RolePermissionAuditEvent[]
   userAssignments            UserRoleAssignment[]
   stageApproverAssignments   ApprovalStageApprover[]          @relation("StageApproverRole")
   workflowInitiatingRoles    ApprovalWorkflowInitiatingRole[] @relation("WorkflowInitiatingRole")
@@ -1017,6 +1066,70 @@ model RolePermission {
   @@index([roleId])
   @@index([permissionId])
   @@map("role_permissions")
+}
+
+// ============================================================
+// ROLE PERMISSION OVERRIDE (Issue #81 Phase 5)
+// ============================================================
+
+enum PermissionOverrideAction {
+  GRANT
+  REVOKE
+}
+
+enum RolePermissionAuditAction {
+  GRANT
+  REVOKE
+  RESTORE_DEFAULT
+}
+
+model RolePermissionOverride {
+  id             String                   @id @default(uuid()) @db.Uuid
+  organizationId String                   @map("organization_id") @db.Uuid
+  roleId         String                   @map("role_id") @db.Uuid
+  permissionId   String                   @map("permission_id") @db.Uuid
+  action         PermissionOverrideAction
+  createdAt      DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  role         OrganizationRole @relation(fields: [organizationId, roleId], references: [organizationId, id], onDelete: Cascade)
+  permission   Permission       @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+
+  @@unique([roleId, permissionId])
+  @@index([organizationId, roleId])
+  @@index([permissionId])
+  @@map("role_permission_overrides")
+}
+
+// ============================================================
+// ROLE PERMISSION AUDIT EVENT (Append-only, Issue #81 Phase 5)
+// ============================================================
+
+model RolePermissionAuditEvent {
+  id                String                    @id @default(uuid()) @db.Uuid
+  organizationId    String                    @map("organization_id") @db.Uuid
+  actorId           String?                   @map("actor_id") @db.Uuid
+  roleId            String                    @map("role_id") @db.Uuid
+  roleSlug          String                    @map("role_slug") @db.VarChar(100)
+  permissionId      String?                   @map("permission_id") @db.Uuid
+  permissionCode    String                    @map("permission_code") @db.VarChar(100)
+  action            RolePermissionAuditAction
+  previousEffective Boolean                   @map("previous_effective")
+  newEffective      Boolean                   @map("new_effective")
+  batchId           String?                   @map("batch_id") @db.Uuid
+  metadata          Json?
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  actor        User?            @relation("RolePermissionAuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  role         OrganizationRole @relation(fields: [organizationId, roleId], references: [organizationId, id], onDelete: Restrict)
+  permission   Permission?      @relation(fields: [permissionId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, roleId, createdAt])
+  @@index([batchId])
+  @@index([actorId])
+  @@map("role_permission_audit_events")
 }
 
 // ============================================================
@@ -2803,8 +2916,9 @@ model FuelRequest {
   approvedById          String?           @map("approved_by_id") @db.Uuid
   approvedAt            DateTime?         @map("approved_at") @db.Timestamptz(6)
   rejectionReason       String?           @map("rejection_reason") @db.VarChar(500)
-  purchaseActionAt      DateTime?         @map("purchase_action_at") @db.Timestamptz(6)
-  purchaseActionById    String?           @map("purchase_action_by_id") @db.Uuid
+  purchaseActionAt       DateTime?         @map("purchase_action_at") @db.Timestamptz(6)
+  purchaseActionById     String?           @map("purchase_action_by_id") @db.Uuid
+  purchaseActionByUserId String?           @map("purchase_action_by_user_id") @db.Uuid
   requestedById         String            @map("requested_by_id") @db.Uuid
   idempotencyKey        String?           @unique @map("idempotency_key") @db.VarChar(255)
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2817,7 +2931,8 @@ model FuelRequest {
   trip             Trip?               @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: SetNull)
   requestedBy      User                @relation("FuelRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
   approvedBy       User?               @relation("FuelRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  purchaseActionBy Driver?             @relation("FuelRequestPurchaseActionBy", fields: [organizationId, purchaseActionById], references: [organizationId, id], onDelete: SetNull)
+  purchaseActionBy     Driver?             @relation("FuelRequestPurchaseActionBy", fields: [organizationId, purchaseActionById], references: [organizationId, id], onDelete: SetNull)
+  purchaseActionByUser User?               @relation("FuelRequestPurchaseActionByUser", fields: [purchaseActionByUserId], references: [id], onDelete: SetNull)
   purchaseReport   FuelPurchaseReport? @relation("FuelRequestPurchaseReport")
 
   @@unique([organizationId, id])

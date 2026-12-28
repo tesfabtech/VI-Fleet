@@ -48,6 +48,7 @@ function verificationStatusStyles(status: string): string {
     case "PENDING": return "bg-amber-100 text-amber-800 border-amber-200";
     case "VERIFIED": return "bg-emerald-100 text-emerald-800 border-emerald-200";
     case "RETURNED": return "bg-orange-100 text-orange-800 border-orange-200";
+    case "REJECTED": return "bg-red-100 text-red-800 border-red-200";
     default: return "bg-slate-100 text-slate-700 border-slate-200";
   }
 }

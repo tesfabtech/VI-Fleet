@@ -276,8 +276,7 @@ export async function createMaintenanceCostReport(
 
 /**
  * Submit verification decision on a maintenance cost report.
- * Requester cannot verify their own report.
- * VerificationStatus only has PENDING, VERIFIED, RETURNED - REJECTED maps to RETURNED.
+ * Submitter cannot verify their own report.
  */
 export async function verifyMaintenanceCostReport(
   organizationId: string,
@@ -333,9 +332,8 @@ export async function verifyMaintenanceCostReport(
       newStatus = "SUBMITTED";
       newVerificationStatus = "RETURNED";
     } else {
-      // REJECT - VerificationStatus doesn't have REJECTED, use RETURNED as closest
       newStatus = "REJECTED";
-      newVerificationStatus = "RETURNED";
+      newVerificationStatus = "REJECTED";
     }
 
     const updated = await tx.maintenanceCostReport.update({

@@ -130,6 +130,7 @@ interface AssignRoleModalProps {
   departments: DepartmentOption[];
   returnTo?: string;
   triggerButton?: React.ReactNode;
+  triggerLabel?: string;
 }
 
 interface SelectedRoleConfig {
@@ -145,12 +146,14 @@ export function AssignRoleModal({
   departments,
   returnTo,
   triggerButton,
+  triggerLabel = "Add Another Role",
 }: AssignRoleModalProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [selectedUserId, setSelectedUserId] = useState(fixedUser?.id ?? "");
   const [selectedRoleConfigs, setSelectedRoleConfigs] = useState<
     Record<string, SelectedRoleConfig>
   >({});
+  const [isConfirmStep, setIsConfirmStep] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const modalId = useId();
 
@@ -237,6 +240,7 @@ export function AssignRoleModal({
       setSelectedUserId("");
     }
     setSelectedRoleConfigs({});
+    setIsConfirmStep(false);
   };
 
   return (
@@ -262,7 +266,7 @@ export function AssignRoleModal({
               d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.765z"
             />
           </svg>
-          Assign Role
+          {triggerLabel}
         </button>
       )}
 
@@ -368,7 +372,11 @@ export function AssignRoleModal({
                 </div>
 
                 <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 max-h-80 overflow-y-auto">
-                  {roles.map((role) => {
+                  {roles.length === 0 ? (
+                    <div className="p-6 text-center text-sm text-slate-600">
+                      This user already has all available roles.
+                    </div>
+                  ) : roles.map((role) => {
                     const isSelected = Boolean(selectedRoleConfigs[role.id]);
                     const currentConfig = selectedRoleConfigs[role.id];
                     const isDeptOnly =
@@ -504,26 +512,68 @@ export function AssignRoleModal({
                 </div>
               </div>
 
+              {/* Confirmation Summary */}
+              {isConfirmStep && canSubmit && (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-blue-950 space-y-2">
+                  <p className="font-semibold">Confirm Additional Role Assignment</p>
+                  <p>
+                    Target user: <strong>{fixedUser ? fixedUser.name : users?.find((u) => u.id === selectedUserId)?.name ?? "Selected user"}</strong>
+                  </p>
+                  <ul className="list-disc list-inside space-y-1">
+                    {payloadArray.map((item) => {
+                      const roleMeta = roles.find((r) => r.id === item.roleId);
+                      const deptMeta = departments.find((d) => d.id === item.departmentId);
+                      return (
+                        <li key={`${item.roleId}-${item.departmentId ?? "org"}`}>
+                          <strong>{roleMeta?.name ?? "Role"}</strong> —{" "}
+                          {item.scope === "DEPARTMENT"
+                            ? `Department: ${deptMeta?.name ?? "Selected department"}`
+                            : "Organization-wide"}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p className="text-blue-800">
+                    Existing assignments will not be modified, deactivated, or revoked.
+                  </p>
+                </div>
+              )}
+
               {/* Modal Actions */}
               <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => {
+                    if (isConfirmStep) {
+                      setIsConfirmStep(false);
+                      return;
+                    }
                     setIsOpen(false);
                     resetForm();
                   }}
                   disabled={isSubmitting}
                   className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none"
                 >
-                  Cancel
+                  {isConfirmStep ? "Back" : "Cancel"}
                 </button>
-                <button
-                  type="submit"
-                  disabled={!canSubmit || isSubmitting}
-                  className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 disabled:opacity-50"
-                >
-                  {isSubmitting ? "Assigning..." : `Assign ${selectedCount} Role${selectedCount === 1 ? "" : "s"}`}
-                </button>
+                {!isConfirmStep ? (
+                  <button
+                    type="button"
+                    disabled={!canSubmit || isSubmitting || roles.length === 0}
+                    onClick={() => setIsConfirmStep(true)}
+                    className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    Review Assignment
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!canSubmit || isSubmitting}
+                    className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 disabled:opacity-50"
+                  >
+                    {isSubmitting ? "Assigning..." : `Confirm & Assign ${selectedCount} Role${selectedCount === 1 ? "" : "s"}`}
+                  </button>
+                )}
               </div>
             </form>
           </div>

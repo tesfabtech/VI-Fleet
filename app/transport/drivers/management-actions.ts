@@ -9,9 +9,20 @@ import {
   sendEmailVerificationEmail,
   sendTransportManagerInvitationEmail,
 } from "@/lib/gmail-email";
+import {
+  archiveDriver,
+  DriverArchivalBlockedError,
+} from "@/lib/drivers/archival-service";
 import { formatAddisDateTime } from "@/lib/date-format";
 import { prisma } from "@/lib/prisma";
-import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  acquireOrganizationRbacLock,
+  assertOrganizationContinuityAfterMutation,
+  createPendingRoleAssignment,
+  getAuthorizationContext,
+  LockoutProtectionError,
+  PERMISSIONS,
+} from "@/lib/rbac";
 import { parseAddisDateTime } from "@/lib/request-schedule";
 import {
   findActiveOrScheduledTripsForDriver,
@@ -384,12 +395,35 @@ export async function updateDriverAccountStatus(formData: FormData): Promise<voi
       }
     }
 
+    const isDeactivating =
+      userStatus === UserStatus.INACTIVE || userStatus === UserStatus.SUSPENDED;
+
+    if (isDeactivating) {
+      await acquireOrganizationRbacLock(tx, organizationId);
+    }
+
     await tx.user.update({
       where: { id: driver.user.id },
       data: { status: userStatus },
     });
 
+    if (isDeactivating) {
+      await assertOrganizationContinuityAfterMutation(tx, organizationId);
+    }
+
     return { ok: true as const };
+  }).catch((err: unknown) => {
+    if (err instanceof LockoutProtectionError) {
+      return {
+        ok: false as const,
+        code:
+          err.guard === "ADMIN_LOCKOUT"
+            ? "last-admin-protected"
+            : "last-dispatcher-protected",
+        detail: err.message,
+      };
+    }
+    throw err;
   });
 
   if (!outcome.ok) {
@@ -400,6 +434,32 @@ export async function updateDriverAccountStatus(formData: FormData): Promise<voi
   revalidatePath(`${BASE_PATH}/${driverId}`);
   revalidatePath("/transport/trips");
   respond(path, "message", "account-status-updated");
+}
+
+export async function archiveDriverAction(formData: FormData): Promise<void> {
+  const driverId = normalizeText(formData.get("driverId"));
+  const defaultPath = driverId ? `${BASE_PATH}/${driverId}` : BASE_PATH;
+  const path = resolveReturnPath(formData, defaultPath);
+
+  if (!UUID_RE.test(driverId)) {
+    respond(BASE_PATH, "error", "driver-not-found");
+  }
+
+  try {
+    await archiveDriver(driverId);
+  } catch (err) {
+    if (err instanceof DriverArchivalBlockedError) {
+      respond(path, "error", "archive-blocked", err.message);
+    }
+    const message =
+      err instanceof Error ? err.message : "Could not archive driver.";
+    respond(path, "error", "archive-failed", message);
+  }
+
+  revalidatePath(BASE_PATH);
+  revalidatePath(`${BASE_PATH}/${driverId}`);
+  revalidatePath("/transport/trips");
+  respond(BASE_PATH, "message", "driver-archived");
 }
 
 export async function resendDriverInvitation(formData: FormData): Promise<void> {

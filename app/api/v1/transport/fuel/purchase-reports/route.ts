@@ -29,6 +29,7 @@ const VERIFICATION_STATUSES: readonly VerificationStatus[] = [
   "PENDING",
   "VERIFIED",
   "RETURNED",
+  "REJECTED",
 ];
 
 async function resolveContext() {

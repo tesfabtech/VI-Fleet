@@ -96,7 +96,7 @@ export function buildOrganizationNavigation(
       ? [{ label: "Roles & Permissions", href: "/organization/roles" }]
       : []),
     ...(canAssignRoles
-      ? [{ label: "Role Assignments", href: "/organization/assignments" }]
+      ? [{ label: "User Access Management", href: "/organization/assignments" }]
       : []),
     ...(canManageWorkflows
       ? [{ label: "Approval Workflows", href: "/organization/workflows" }]

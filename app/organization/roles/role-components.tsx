@@ -1,9 +1,13 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import { useFormStatus } from "react-dom";
 import type { RoleScopeAllowed } from "@prisma/client";
 import type { PermissionGroup } from "@/lib/rbac";
-import { setRoleStatus } from "./actions";
+import {
+  restoreBuiltInRoleDefaultsAction,
+  setRoleStatus,
+} from "./actions";
 
 const SCOPE_OPTIONS: Array<{
   value: RoleScopeAllowed;
@@ -514,5 +518,123 @@ export function ActivateRoleButton({
         {isPending ? "Activating..." : "Activate Role"}
       </button>
     </form>
+  );
+}
+
+interface RestoreDefaultsModalProps {
+  roleId: string;
+  roleName: string;
+  explicitlyGrantedCount: number;
+  explicitlyRevokedCount: number;
+  disabled?: boolean;
+}
+
+export function RestoreDefaultsModal({
+  roleId,
+  roleName,
+  explicitlyGrantedCount,
+  explicitlyRevokedCount,
+  disabled = false,
+}: RestoreDefaultsModalProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        disabled={disabled}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2 text-sm font-medium text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        Restore Defaults
+      </button>
+
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="restore-defaults-title"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl border border-slate-200">
+            <h3
+              id="restore-defaults-title"
+              className="text-lg font-semibold text-slate-900"
+            >
+              Restore &ldquo;{roleName}&rdquo; to Defaults?
+            </h3>
+            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+              This will clear all custom permission overrides for this built-in role and restore the canonical VI-Fleet baseline:
+            </p>
+            <ul className="mt-3 list-disc list-inside space-y-1 text-xs text-slate-700">
+              <li>
+                <strong>{explicitlyGrantedCount}</strong> explicitly granted permission
+                {explicitlyGrantedCount === 1 ? "" : "s"} will be removed.
+              </li>
+              <li>
+                <strong>{explicitlyRevokedCount}</strong> explicitly revoked default permission
+                {explicitlyRevokedCount === 1 ? "" : "s"} will be re-enabled.
+              </li>
+              <li>
+                Custom roles and other built-in roles will not be affected.
+              </li>
+            </ul>
+
+            <form
+              action={restoreBuiltInRoleDefaultsAction}
+              onSubmit={() => setIsSubmitting(true)}
+              className="mt-6 flex justify-end gap-3"
+            >
+              <input type="hidden" name="roleId" value={roleId} />
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                disabled={isSubmitting}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancel
+              </button>
+      <button
+        type="submit"
+        disabled={isSubmitting}
+        className="rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
+      >
+        {isSubmitting ? "Restoring..." : "Confirm Restore"}
+      </button>
+    </form>
+  </div>
+</div>
+      )}
+    </>
+  );
+}
+
+interface BuiltInPermissionActionButtonProps {
+  variant: "grant" | "revoke";
+  label?: string;
+}
+
+export function BuiltInPermissionActionButton({
+  variant,
+  label,
+}: BuiltInPermissionActionButtonProps) {
+  const { pending } = useFormStatus();
+  const isGrant = variant === "grant";
+  const idleLabel = label ?? (isGrant ? "Grant" : "Revoke");
+  const pendingLabel = isGrant ? "Granting..." : "Revoking...";
+
+  return (
+    <button
+      type="submit"
+      disabled={pending}
+      className={
+        isGrant
+          ? "rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+          : "rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+      }
+    >
+      {pending ? pendingLabel : idleLabel}
+    </button>
   );
 }
