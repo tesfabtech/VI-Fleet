@@ -222,7 +222,16 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
     }
 
     const activeStages = version.stages.filter((s) => s.deletedAt === null);
-    if (activeStages.length === 0) {
+    const resolvedCategory = category ?? workflow.category ?? null;
+    const isZeroStageEligible = isFinalResponsibilityEligibleCategory(resolvedCategory);
+
+    if (isZeroStageEligible && !version.finalResponsibleRoleId) {
+      throw new WorkflowValidationError(
+        `Published ${resolvedCategory} workflow version (v${version.versionNumber}) is missing a required final responsible role.`,
+      );
+    }
+
+    if (activeStages.length === 0 && !isZeroStageEligible) {
       throw new WorkflowValidationError(
         `Published workflow version (v${version.versionNumber}) has no active stages.`,
       );
@@ -1735,13 +1744,19 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
     }
 
     const stages = instance.workflowVersion.stages;
-    if (!stages || stages.length === 0) {
+    const isZeroStageEligible = isFinalResponsibilityEligibleCategory(instance.category);
+    if (isZeroStageEligible && !instance.workflowVersion.finalResponsibleRoleId) {
+      throw new WorkflowValidationError(
+        `Pinned ${instance.category} workflow version is missing a required final responsible role.`,
+      );
+    }
+    if ((!stages || stages.length === 0) && !isZeroStageEligible) {
       throw new StageNotActiveError(
         "No active workflow stages found on the pinned workflow version.",
       );
     }
 
-    const firstStage = stages[0];
+    const firstStage = stages[0] ?? null;
     const now = new Date();
     const nextCycleNumber = instance.currentCycleNumber + 1;
 
@@ -1786,8 +1801,9 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
           cycleNumber: nextCycleNumber,
           iteration: nextCycleNumber,
           comment: comment?.trim() ?? null,
-          restartedFromStageOrder: firstStage.stageOrder,
-          restartedFromStageName: firstStage.name,
+          restartedFromStageOrder: firstStage?.stageOrder ?? null,
+          restartedFromStageName: firstStage?.name ?? null,
+          directToFinalResponsibility: firstStage === null,
         },
       },
     });

@@ -660,10 +660,11 @@ test("Supplementary static checks: mandatory role, fail-closed guards, admin vis
   const inboxSource = readFileSync(path.join(process.cwd(), "app/approvals/page.tsx"), "utf8");
   const detailSource = readFileSync(path.join(process.cwd(), "app/approvals/[id]/page.tsx"), "utf8");
 
-  // Phase 2 zero-stage exclusion guards intact
-  assert.match(serviceSource, /if \(version\.stages\.length === 0\)/);
-  assert.match(engineSource, /if \(activeStages\.length === 0\)/);
-  assert.match(resolutionSource, /if \(wf\.currentVersion\.stages\.length === 0\)/);
+  // Phase 2 zero-stage allowance is restricted strictly to Fuel & Maintenance with mandatory final role
+  assert.match(serviceSource, /version\.stages\.length === 0 &&\s*!isFinalResponsibilityEligibleCategory\(wf\.category\)/);
+  assert.match(engineSource, /if \(activeStages\.length === 0 && !isZeroStageEligible\)/);
+  assert.match(resolutionSource, /if \(wf\.currentVersion\.stages\.length === 0 && !isFinalRespCategory\)/);
+  assert.match(engineSource, /if \(isZeroStageEligible && !version\.finalResponsibleRoleId\)/);
 
   // Mandatory final role & fail-closed engine
   assert.match(serviceSource, /if \(isFinalResponsibilityEligibleCategory\(wf\.category\)\) \{\s*if \(!version\.finalResponsibleRoleId\)/);

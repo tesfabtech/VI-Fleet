@@ -530,9 +530,15 @@ export default async function WorkflowDetailPage({
             </div>
 
             {activeVersion.stages.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
-                No approval stages configured in Version {activeVersion.versionNumber}. Add at least 1 stage before publishing.
-              </div>
+              isFinalResponsibilityEligibleCategory(workflow.category) ? (
+                <div className="rounded-xl border border-dashed border-indigo-300 bg-indigo-50/50 p-6 text-center text-sm text-indigo-900">
+                  No intermediate approval stages configured in Version {activeVersion.versionNumber}. Requests will proceed directly to the configured <strong>Final Responsible Role</strong> after automatic validation.
+                </div>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center text-sm text-slate-600">
+                  No approval stages configured in Version {activeVersion.versionNumber}. Add at least 1 stage before publishing.
+                </div>
+              )
             ) : (
               <div className="space-y-3">
                 {activeVersion.stages.map((stage, idx) => (

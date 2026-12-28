@@ -61,7 +61,7 @@ Every organization receives an isolated tenant-scoped Protected System Default (
 - It is **not** an intermediate approval stage.
 - It is **not** an individual user assignment.
 - It does **not** grant unrelated RBAC permissions or operational fulfillment permissions.
-- All workflows must still contain at least one active intermediate approval stage (zero-stage direct handover is **not** part of Phase 1).
+- All workflows retain final human oversight. Zero intermediate approval stages are permitted **only** for `FUEL_REQUEST` and `MAINTENANCE_REQUEST` when a valid `finalResponsibleRoleId` is configured (see Phase 2 section below). Transportation workflows must always contain at least one active intermediate approval stage.
 
 ### 2. Category Groups & Administration Toggle
 On `/organization/workflows`, a presentation-only two-group toggle (`?group=transportation` | `?group=fuel-maintenance`) organizes the seven predefined categories:
@@ -92,6 +92,22 @@ If no eligible active user holds the configured final responsible role when a re
 - An append-only `FINAL_RESPONSIBILITY_NO_ELIGIBLE_USERS` workflow event is recorded.
 - Authorized organization administrators are notified idempotently (`WORKFLOW_FINAL_RESPONSIBILITY_MISSING_USERS`).
 - When an active assignment for that exact role is later created via `assignRolesToUser()`, `notifyFinalResponsibilityRecoveryForRole()` revalidates eligibility on bounded pending instances (`take: 50`), clears `finalResponsibilityBlockedReason`, and sends idempotent recovery alerts without auto-approving or advancing the workflow.
+
+## Zero-Stage Approval & Direct Handover (Issue #83 — Phase 2)
+
+### Scope
+Zero intermediate approval stages (`stages.length === 0`) are permitted **only** for:
+- `FUEL_REQUEST`
+- `MAINTENANCE_REQUEST`
+
+Transportation categories (`NORMAL`, `EMERGENCY`, `EXECUTIVE`, `FIELD_OPERATION`, `LOGISTICS`) continue to require at least one active intermediate approval stage and retain their fixed Transport Manager handover.
+
+### Behavior
+1. **Configuration & Publishing:** A `FUEL_REQUEST` or `MAINTENANCE_REQUEST` draft may be published with zero intermediate approval stages only if a valid, active, same-organization `finalResponsibleRoleId` is configured.
+2. **Direct Handover:** On submission (or resubmission), after automatic system validation succeeds, `startWorkflowInstance()` bypasses intermediate stage entry and transitions the workflow instance directly into `FINAL_RESPONSIBILITY_PENDING`.
+3. **Fail-Closed Safety:** Requests are never automatically approved, rejected, or completed because a workflow has zero stages. Missing `finalResponsibleRoleId` fails closed with `WorkflowValidationError`, and missing eligible users leave the request in `FINAL_RESPONSIBILITY_PENDING` with operational logging and admin notifications.
+4. **Preserved Safeguards:** Self-approval prevention, organization isolation, dynamic role eligibility revalidation, `FOR UPDATE` row locking, idempotent notifications, and append-only audit events remain fully enforced.
+5. **Version Pinning:** Existing in-flight workflow instances remain pinned to their original published `workflowVersionId`.
 
 ### 6. Audit Events
 - Configuration changes record `FINAL_RESPONSIBLE_ROLE_UPDATED` in `WorkflowConfigAuditEvent`.

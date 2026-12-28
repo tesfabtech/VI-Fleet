@@ -1227,7 +1227,13 @@ export async function validateWorkflowVersionInternal(params: {
     }
   }
 
-  if (version.stages.length === 0) {
+  // Phase 2: Zero intermediate approval stages are permitted ONLY for FUEL_REQUEST
+  // and MAINTENANCE_REQUEST (which still require a valid finalResponsibleRoleId below).
+  // Transportation workflows must always contain at least one active approval stage.
+  if (
+    version.stages.length === 0 &&
+    !isFinalResponsibilityEligibleCategory(wf.category)
+  ) {
     errors.push("Workflow must contain at least one active approval stage.");
   }
 

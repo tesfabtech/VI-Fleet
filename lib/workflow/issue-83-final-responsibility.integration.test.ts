@@ -461,3 +461,208 @@ test(
     );
   },
 );
+
+test(
+  "I83-P2-1: Zero-stage Fuel & Maintenance publish with valid final role, reject missing final role, and Transportation rejects zero stages",
+  async () => {
+    const org = await createTestOrg("I83P2Publish");
+    const admin = await createTestUser({
+      organizationId: org.id,
+      roleSlug: "org-admin",
+      userRole: "ORGANIZATION_ADMINISTRATOR",
+    });
+    const finalRole = await createCustomRole(org.id, admin.id, {
+      name: "Zero Stage Final Role",
+      description: "Final decision role",
+      scopeAllowed: "ORGANIZATION_ONLY",
+      permissionCodes: [PERMISSIONS.ORG_VIEW],
+    });
+    const stageRole = await prisma.organizationRole.findFirstOrThrow({
+      where: { organizationId: org.id, slug: "org-admin" },
+    });
+
+    await publishNormalWorkflow(org.id, admin.id, stageRole.id);
+
+    // Zero-stage Transportation (EXECUTIVE) MUST still be rejected
+    const execDraft = await createWorkflowDraft({
+      organizationId: org.id,
+      category: "EXECUTIVE",
+      createdById: admin.id,
+      restrictToInitiatingRoles: false,
+    });
+    await assert.rejects(
+      () =>
+        publishWorkflowVersion({
+          organizationId: org.id,
+          versionId: execDraft.version.id,
+          publishedById: admin.id,
+        }),
+      WorkflowValidationError,
+    );
+
+    // Zero-stage Fuel WITHOUT final role MUST be rejected
+    const fuelDraft = await createWorkflowDraft({
+      organizationId: org.id,
+      category: "FUEL_REQUEST",
+      createdById: admin.id,
+      restrictToInitiatingRoles: false,
+    });
+    await assert.rejects(
+      () =>
+        publishWorkflowVersion({
+          organizationId: org.id,
+          versionId: fuelDraft.version.id,
+          publishedById: admin.id,
+        }),
+      WorkflowValidationError,
+    );
+
+    // Zero-stage Fuel WITH valid final role succeeds
+    await setDraftFinalResponsibleRole({
+      organizationId: org.id,
+      versionId: fuelDraft.version.id,
+      finalResponsibleRoleId: finalRole.id,
+      actorId: admin.id,
+    });
+    const fuelPublished = await publishWorkflowVersion({
+      organizationId: org.id,
+      versionId: fuelDraft.version.id,
+      publishedById: admin.id,
+    });
+    assert.equal(fuelPublished.status, "PUBLISHED");
+    assert.equal(fuelPublished.stages.length, 0);
+    assert.equal(fuelPublished.finalResponsibleRoleId, finalRole.id);
+
+    // Zero-stage Maintenance WITH valid final role succeeds
+    const maintDraft = await createWorkflowDraft({
+      organizationId: org.id,
+      category: "MAINTENANCE_REQUEST",
+      createdById: admin.id,
+      restrictToInitiatingRoles: false,
+      finalResponsibleRoleId: finalRole.id,
+    });
+    const maintPublished = await publishWorkflowVersion({
+      organizationId: org.id,
+      versionId: maintDraft.version.id,
+      publishedById: admin.id,
+    });
+    assert.equal(maintPublished.status, "PUBLISHED");
+    assert.equal(maintPublished.stages.length, 0);
+    assert.equal(maintPublished.finalResponsibleRoleId, finalRole.id);
+  },
+);
+
+test(
+  "I83-P2-2: Zero-stage Fuel & Maintenance enter FINAL_RESPONSIBILITY_PENDING directly, handle missing eligible users, and support final approve/reject",
+  async () => {
+    const org = await createTestOrg("I83P2Runtime");
+    const admin = await createTestUser({
+      organizationId: org.id,
+      roleSlug: "org-admin",
+      userRole: "ORGANIZATION_ADMINISTRATOR",
+    });
+    const requester = await createTestUser({
+      organizationId: org.id,
+      departmentId: org.departmentId,
+      roleSlug: "department-user",
+    });
+    const finalApprover = await createTestUser({
+      organizationId: org.id,
+      departmentId: org.departmentId,
+      roleSlug: "department-user",
+    });
+    const stageRole = await prisma.organizationRole.findFirstOrThrow({
+      where: { organizationId: org.id, slug: "org-admin" },
+    });
+    const finalRole = await createCustomRole(org.id, admin.id, {
+      name: "Direct Handover Approver",
+      description: "Zero-stage final responsible role",
+      scopeAllowed: "ORGANIZATION_ONLY",
+      permissionCodes: [PERMISSIONS.ORG_VIEW],
+    });
+
+    await publishNormalWorkflow(org.id, admin.id, stageRole.id);
+
+    // Publish zero-stage Fuel and Maintenance with NO eligible users assigned yet
+    const fuelDraft = await createWorkflowDraft({
+      organizationId: org.id,
+      category: "FUEL_REQUEST",
+      createdById: admin.id,
+      restrictToInitiatingRoles: false,
+      finalResponsibleRoleId: finalRole.id,
+    });
+    await publishWorkflowVersion({
+      organizationId: org.id,
+      versionId: fuelDraft.version.id,
+      publishedById: admin.id,
+    });
+
+    const maintDraft = await createWorkflowDraft({
+      organizationId: org.id,
+      category: "MAINTENANCE_REQUEST",
+      createdById: admin.id,
+      restrictToInitiatingRoles: false,
+      finalResponsibleRoleId: finalRole.id,
+    });
+    await publishWorkflowVersion({
+      organizationId: org.id,
+      versionId: maintDraft.version.id,
+      publishedById: admin.id,
+    });
+
+    // Start zero-stage Fuel with NO eligible users -> stays FINAL_RESPONSIBILITY_PENDING + blocked reason
+    const fuelStart = await startWorkflowInstance({
+      organizationId: org.id,
+      workflowType: "TRANSPORTATION_REQUEST",
+      category: "FUEL_REQUEST",
+      entityType: "FUEL_REQUEST",
+      entityId: "00000000-0000-0000-0000-000000000101",
+      requesterId: requester.id,
+    });
+    assert.equal(fuelStart.outcome, "FINAL_RESPONSIBILITY_PENDING");
+    assert.equal(fuelStart.instance.status, "FINAL_RESPONSIBILITY_PENDING");
+    assert.equal(fuelStart.missingEligibleUsers, true);
+    assert.ok(fuelStart.instance.finalResponsibilityBlockedReason);
+    assert.equal(fuelStart.stageInstance, null);
+
+    // Assign active user to finalRole -> approve succeeds
+    await assignRolesToUser(org.id, admin.id, {
+      userId: finalApprover.id,
+      assignments: [{ roleId: finalRole.id }],
+    });
+
+    const fuelApproved = await recordFinalResponsibilityDecision({
+      organizationId: org.id,
+      instanceId: fuelStart.instance.id,
+      approverId: finalApprover.id,
+      decisionType: "APPROVE",
+      comment: "Approved directly after validation",
+    });
+    assert.equal(fuelApproved.outcome, "WORKFLOW_APPROVED");
+    assert.equal(fuelApproved.instance.status, "APPROVED");
+
+    // Start zero-stage Maintenance -> enters FINAL_RESPONSIBILITY_PENDING directly -> reject works
+    const maintStart = await startWorkflowInstance({
+      organizationId: org.id,
+      workflowType: "TRANSPORTATION_REQUEST",
+      category: "MAINTENANCE_REQUEST",
+      entityType: "MAINTENANCE_REQUEST",
+      entityId: "00000000-0000-0000-0000-000000000102",
+      requesterId: requester.id,
+    });
+    assert.equal(maintStart.outcome, "FINAL_RESPONSIBILITY_PENDING");
+    assert.equal(maintStart.instance.status, "FINAL_RESPONSIBILITY_PENDING");
+    assert.equal(maintStart.missingEligibleUsers, false);
+    assert.equal(maintStart.stageInstance, null);
+
+    const maintRejected = await recordFinalResponsibilityDecision({
+      organizationId: org.id,
+      instanceId: maintStart.instance.id,
+      approverId: finalApprover.id,
+      decisionType: "REJECT",
+      comment: "Insufficient justification",
+    });
+    assert.equal(maintRejected.outcome, "REJECTED");
+    assert.equal(maintRejected.instance.status, "REJECTED");
+  },
+);

@@ -128,17 +128,15 @@ function validatePublishedWorkflowReady(wf: ApprovalWorkflowWithVersion) {
       `Approval workflow "${wf.name}" current version (v${wf.currentVersion.versionNumber}) is not published.`,
     );
   }
-  if (wf.currentVersion.stages.length === 0) {
-    throw new WorkflowValidationError(
-      `Approval workflow "${wf.name}" published version (v${wf.currentVersion.versionNumber}) has no active stages.`,
-    );
-  }
-  if (
-    isFinalResponsibilityEligibleCategory(wf.category) &&
-    !wf.currentVersion.finalResponsibleRoleId
-  ) {
+  const isFinalRespCategory = isFinalResponsibilityEligibleCategory(wf.category);
+  if (isFinalRespCategory && !wf.currentVersion.finalResponsibleRoleId) {
     throw new WorkflowValidationError(
       `Approval workflow "${wf.name}" published version (v${wf.currentVersion.versionNumber}) is missing a required final responsible role.`,
+    );
+  }
+  if (wf.currentVersion.stages.length === 0 && !isFinalRespCategory) {
+    throw new WorkflowValidationError(
+      `Approval workflow "${wf.name}" published version (v${wf.currentVersion.versionNumber}) has no active stages.`,
     );
   }
 }
