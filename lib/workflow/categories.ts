@@ -88,6 +88,37 @@ export const TRANSPORTATION_REQUEST_CATEGORIES: Record<
   },
 };
 
+export const TRANSPORTATION_CATEGORY_GROUP = [
+  "NORMAL",
+  "EMERGENCY",
+  "EXECUTIVE",
+  "FIELD_OPERATION",
+  "LOGISTICS",
+] as const satisfies readonly TransportationRequestCategory[];
+
+export const FUEL_MAINTENANCE_CATEGORY_GROUP = [
+  "FUEL_REQUEST",
+  "MAINTENANCE_REQUEST",
+] as const satisfies readonly TransportationRequestCategory[];
+
+export type WorkflowCategoryGroup = "transportation" | "fuel-maintenance";
+
+export function isFinalResponsibilityEligibleCategory(
+  category: TransportationRequestCategory | null | undefined,
+): category is "FUEL_REQUEST" | "MAINTENANCE_REQUEST" {
+  return category === "FUEL_REQUEST" || category === "MAINTENANCE_REQUEST";
+}
+
+export function isTransportationCategory(
+  category: TransportationRequestCategory | null | undefined,
+): boolean {
+  return (
+    category !== null &&
+    category !== undefined &&
+    (TRANSPORTATION_CATEGORY_GROUP as readonly string[]).includes(category)
+  );
+}
+
 export const ADDITIONAL_CATEGORIES: readonly TransportationRequestCategory[] = [
   "EMERGENCY",
   "EXECUTIVE",

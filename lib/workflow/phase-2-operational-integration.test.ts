@@ -155,6 +155,10 @@ async function publishCategoryWorkflow(params: {
     workflowType: "TRANSPORTATION_REQUEST",
     createdById: params.adminId,
     restrictToInitiatingRoles: false,
+    ...(params.category === "FUEL_REQUEST" ||
+    params.category === "MAINTENANCE_REQUEST"
+      ? { finalResponsibleRoleId: role.id }
+      : {}),
   });
   await addStageToDraft({
     organizationId: params.organizationId,

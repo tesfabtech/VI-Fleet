@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import {
   evaluateApproverEligibility,
+  evaluateFinalResponsibleEligibility,
   getCategoryDefinition,
 } from "@/lib/workflow";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
@@ -25,6 +26,7 @@ function formatAddisDate(date: Date) {
 
 const INSTANCE_STATUS_STYLE: Record<string, string> = {
   IN_PROGRESS: "bg-blue-100 text-blue-800",
+  FINAL_RESPONSIBILITY_PENDING: "bg-indigo-100 text-indigo-800",
   CHANGES_REQUESTED: "bg-amber-100 text-amber-800",
   APPROVED: "bg-emerald-100 text-emerald-800",
   REJECTED: "bg-rose-100 text-rose-800",
@@ -73,11 +75,12 @@ export default async function ApprovalsInboxPage({
     prisma.approvalWorkflowInstance.findMany({
       where: {
         organizationId,
-        status: "IN_PROGRESS",
+        status: { in: ["IN_PROGRESS", "FINAL_RESPONSIBILITY_PENDING"] },
       },
       include: {
         workflow: { select: { id: true, name: true, workflowType: true } },
         workflowVersion: { select: { versionNumber: true } },
+        finalResponsibleRole: { select: { id: true, name: true } },
         requester: {
           select: {
             id: true,
@@ -105,15 +108,23 @@ export default async function ApprovalsInboxPage({
     prisma.approvalWorkflowInstance.findMany({
       where: {
         organizationId,
-        decisions: {
-          some: {
-            approverId: user.id,
+        OR: [
+          {
+            decisions: {
+              some: {
+                approverId: user.id,
+              },
+            },
           },
-        },
+          {
+            finalDecisionById: user.id,
+          },
+        ],
       },
       include: {
         workflow: { select: { id: true, name: true } },
         department: { select: { name: true } },
+        finalResponsibleRole: { select: { name: true } },
         requester: {
           select: { firstName: true, middleName: true, lastName: true, email: true },
         },
@@ -139,10 +150,12 @@ export default async function ApprovalsInboxPage({
     workflowName: string;
     categoryLabel: string;
     currentStageName: string;
-    stageOrder: number;
+    stageOrder: number | null;
     cycleNumber: number;
-    approvalPolicy: string;
+    approvalPolicy: string | null;
     isOptional: boolean;
+    isFinalResponsibility: boolean;
+    finalResponsibleRoleName: string | null;
     startedAt: Date;
     requesterName: string;
     departmentName: string;
@@ -172,28 +185,60 @@ export default async function ApprovalsInboxPage({
   }> = [];
 
   for (const inst of instances) {
-    const activeStage = inst.stageInstances[0];
-    if (!activeStage) continue;
-
     // Self-approval prohibition
     if (inst.requesterId === user.id) continue;
 
-    // Check if user already submitted decision on this active stage instance
-    const alreadyDecided = activeStage.decisions.some(
-      (d) => d.approverId === user.id,
-    );
-    if (alreadyDecided) continue;
+    let currentStageName: string;
+    let stageOrder: number | null;
+    let approvalPolicy: string | null;
+    let isOptional: boolean;
+    let isFinalResponsibility = false;
+    let finalResponsibleRoleName: string | null = null;
 
-    // Evaluate authoritative approver eligibility
-    const eligibility = await evaluateApproverEligibility({
-      organizationId,
-      stageId: activeStage.stageId,
-      userId: user.id,
-      requesterId: inst.requesterId,
-      departmentId: inst.departmentId,
-    });
+    if (inst.status === "FINAL_RESPONSIBILITY_PENDING") {
+      if (!inst.finalResponsibleRoleId) continue;
+      const finalCheck = await evaluateFinalResponsibleEligibility({
+        organizationId,
+        roleId: inst.finalResponsibleRoleId,
+        userId: user.id,
+        requesterId: inst.requesterId,
+        departmentId: inst.departmentId,
+      });
+      if (!finalCheck.eligible) continue;
 
-    if (!eligibility.eligible) continue;
+      finalResponsibleRoleName =
+        inst.finalResponsibleRole?.name ?? finalCheck.roleName ?? "Configured Role";
+      currentStageName = finalResponsibleRoleName;
+      stageOrder = null;
+      approvalPolicy = null;
+      isOptional = false;
+      isFinalResponsibility = true;
+    } else {
+      const activeStage = inst.stageInstances[0];
+      if (!activeStage) continue;
+
+      // Check if user already submitted decision on this active stage instance
+      const alreadyDecided = activeStage.decisions.some(
+        (d) => d.approverId === user.id,
+      );
+      if (alreadyDecided) continue;
+
+      // Evaluate authoritative approver eligibility
+      const eligibility = await evaluateApproverEligibility({
+        organizationId,
+        stageId: activeStage.stageId,
+        userId: user.id,
+        requesterId: inst.requesterId,
+        departmentId: inst.departmentId,
+      });
+
+      if (!eligibility.eligible) continue;
+
+      currentStageName = activeStage.stage.name;
+      stageOrder = activeStage.stageOrder;
+      approvalPolicy = activeStage.stage.approvalPolicy;
+      isOptional = activeStage.stage.isOptional;
+    }
 
     let transportDetails = null;
     let fuelDetails = null;
@@ -291,11 +336,13 @@ export default async function ApprovalsInboxPage({
       entityId: inst.entityId,
       workflowName: inst.workflow.name,
       categoryLabel: getCategoryDefinition(trCategory).label,
-      currentStageName: activeStage.stage.name,
-      stageOrder: activeStage.stageOrder,
-      cycleNumber: activeStage.cycleNumber,
-      approvalPolicy: activeStage.stage.approvalPolicy,
-      isOptional: activeStage.stage.isOptional,
+      currentStageName,
+      stageOrder,
+      cycleNumber: inst.currentCycleNumber,
+      approvalPolicy,
+      isOptional,
+      isFinalResponsibility,
+      finalResponsibleRoleName,
       startedAt: inst.startedAt,
       requesterName,
       departmentName: inst.department?.name ?? "General",
@@ -441,16 +488,31 @@ export default async function ApprovalsInboxPage({
                           URGENT
                         </span>
                       )}
-                      <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-                        Cycle #{item.cycleNumber} • Stage {item.stageOrder}: {item.currentStageName}
-                      </span>
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
-                        {item.approvalPolicy === "ALL" ? "All roles required" : "Any role"}
-                      </span>
-                      {item.isOptional && (
-                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
-                          Optional
-                        </span>
+                      {item.isFinalResponsibility ? (
+                        <>
+                          <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                            Final Responsibility
+                          </span>
+                          {item.finalResponsibleRoleName && (
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+                              Role: {item.finalResponsibleRoleName}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <span className="rounded-md bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                            Cycle #{item.cycleNumber} • Stage {item.stageOrder}: {item.currentStageName}
+                          </span>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+                            {item.approvalPolicy === "ALL" ? "All roles required" : "Any role"}
+                          </span>
+                          {item.isOptional && (
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-500">
+                              Optional
+                            </span>
+                          )}
+                        </>
                       )}
                     </div>
 
@@ -553,6 +615,11 @@ export default async function ApprovalsInboxPage({
               ? historyMaintMap.get(inst.entityId)
               : undefined;
             const myDecision = inst.decisions[0];
+            const isMyFinalDecision = Boolean(
+              inst.finalDecisionById === user.id &&
+                inst.finalDecisionAt &&
+                inst.finalDecisionType,
+            );
             const requesterName =
               [inst.requester.firstName, inst.requester.middleName, inst.requester.lastName]
                 .filter(Boolean)
@@ -584,6 +651,14 @@ export default async function ApprovalsInboxPage({
                     >
                       Workflow: {inst.status}
                     </span>
+                    {isMyFinalDecision && (
+                      <span className="rounded bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                        Final responsibility: {inst.finalDecisionType}
+                        {inst.finalResponsibleRole?.name
+                          ? ` as ${inst.finalResponsibleRole.name}`
+                          : ""}
+                      </span>
+                    )}
                     {myDecision && (
                       <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                         My last decision: {myDecision.decisionType} (Cycle #{myDecision.cycleNumber})
@@ -596,7 +671,11 @@ export default async function ApprovalsInboxPage({
                   </p>
                   <p className="text-xs text-slate-500">
                     {inst.department?.name ?? "General"} • Requested by {requesterName}
-                    {myDecision ? ` • Decided ${formatAddisDate(myDecision.decidedAt)}` : ""}
+                    {isMyFinalDecision && inst.finalDecisionAt
+                      ? ` • Final decision ${formatAddisDate(inst.finalDecisionAt)}`
+                      : myDecision
+                        ? ` • Decided ${formatAddisDate(myDecision.decidedAt)}`
+                        : ""}
                   </p>
                 </div>
                 <Link

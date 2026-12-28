@@ -5,9 +5,11 @@ import { prisma } from "@/lib/prisma";
 import {
   canCoverAllRolesWithDistinctApprovers,
   evaluateApproverEligibility,
+  evaluateFinalResponsibleEligibility,
   getCategoryDefinition,
   getEligibleApproversWithRolesForStage,
 } from "@/lib/workflow";
+import FinalResponsibilityForm from "./final-responsibility-form";
 import { decodeSpecialRequirements } from "@/lib/department-auth";
 import { checkUserApprovalsAccess } from "@/lib/approvals-access";
 import { resolveUserDashboardPath } from "@/lib/dashboard";
@@ -33,6 +35,11 @@ function formatAddisDate(date: Date) {
 const STATUS_BADGES: Record<string, { label: string; bg: string; text: string }> = {
   PENDING: { label: "Pending", bg: "bg-slate-100", text: "text-slate-800" },
   IN_PROGRESS: { label: "In Progress", bg: "bg-blue-100", text: "text-blue-800" },
+  FINAL_RESPONSIBILITY_PENDING: {
+    label: "Final Responsibility Pending",
+    bg: "bg-indigo-100",
+    text: "text-indigo-800",
+  },
   APPROVED: { label: "Approved", bg: "bg-emerald-100", text: "text-emerald-800" },
   REJECTED: { label: "Rejected", bg: "bg-rose-100", text: "text-rose-800" },
   CHANGES_REQUESTED: { label: "Changes Requested", bg: "bg-amber-100", text: "text-amber-800" },
@@ -77,6 +84,16 @@ export default async function ApprovalDetailPage({
 
   const instanceInclude = {
     workflow: true,
+    finalResponsibleRole: { select: { id: true, name: true } },
+    finalDecisionBy: {
+      select: {
+        id: true,
+        firstName: true,
+        middleName: true,
+        lastName: true,
+        email: true,
+      },
+    },
     workflowVersion: {
       include: {
         stages: {
@@ -282,13 +299,38 @@ export default async function ApprovalDetailPage({
     }
   }
 
+  let isEligibleFinalResponsible = false;
+  let finalEligibilityReason: string | undefined;
+
+  if (
+    instance.status === "FINAL_RESPONSIBILITY_PENDING" &&
+    instance.finalResponsibleRoleId
+  ) {
+    const finalCheck = await evaluateFinalResponsibleEligibility({
+      organizationId,
+      roleId: instance.finalResponsibleRoleId,
+      userId: user.id,
+      requesterId: instance.requesterId,
+      departmentId: instance.departmentId,
+    });
+    isEligibleFinalResponsible = finalCheck.eligible;
+    finalEligibilityReason = finalCheck.reason;
+  }
+
+  const isWorkflowAdmin = authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+    organizationId,
+  });
+
   // Enforce tenant & participant/viewer authorization
-  const hasParticipated = instance.stageInstances.some((si) =>
-    si.decisions.some((d) => d.approverId === user.id),
-  );
+  const hasParticipated =
+    instance.finalDecisionById === user.id ||
+    instance.stageInstances.some((si) =>
+      si.decisions.some((d) => d.approverId === user.id),
+    );
   if (
     instance.requesterId !== user.id &&
     !isEligibleApprover &&
+    !isEligibleFinalResponsible &&
     !hasParticipated
   ) {
     const authCtx = await resolveAuthorizationContextForUser(user.id);
@@ -428,6 +470,44 @@ export default async function ApprovalDetailPage({
                 Stage {activeStageInstance.stageOrder}: {activeStageInstance.stage.name}
               </strong>
               {eligibilityReason ? ` (${eligibilityReason})` : ". You are viewing this request in read-only mode."}
+            </div>
+          )}
+        </>
+      )}
+
+      {instance.status === "FINAL_RESPONSIBILITY_PENDING" && (
+        <>
+          {instance.finalResponsibilityBlockedReason && isWorkflowAdmin && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900"
+            >
+              <div className="font-bold">Operational Configuration Problem</div>
+              <p className="mt-1 text-xs">
+                {instance.finalResponsibilityBlockedReason} The request remains pending and will not be automatically approved or rejected. Assign an active user to{" "}
+                <strong>{instance.finalResponsibleRole?.name ?? "the configured role"}</strong> to recover.
+              </p>
+            </div>
+          )}
+
+          {isEligibleFinalResponsible ? (
+            <FinalResponsibilityForm
+              instanceId={instance.id}
+              roleName={instance.finalResponsibleRole?.name ?? "Final Responsible Role"}
+              entityType={instance.entityType}
+            />
+          ) : (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-4 text-sm text-indigo-900">
+              <span className="font-semibold">Pending final review:</span>{" "}
+              {isWorkflowAdmin ? (
+                <>
+                  Awaiting final decision from{" "}
+                  <strong>{instance.finalResponsibleRole?.name ?? "the configured final responsible role"}</strong>.
+                  {finalEligibilityReason ? ` (${finalEligibilityReason})` : ""}
+                </>
+              ) : (
+                "This request has completed intermediate approvals and is awaiting final review."
+              )}
             </div>
           )}
         </>
@@ -747,6 +827,72 @@ export default async function ApprovalDetailPage({
               </div>
             );
           })}
+
+          {/* Distinct Final Responsibility Decision entry (never represented as an intermediate stage) */}
+          {instance.finalDecisionAt && instance.finalDecisionType && (
+            <div className="relative pl-10">
+              <div
+                className={`absolute left-0 top-1 flex h-8 w-8 items-center justify-center rounded-full text-xs font-bold shadow-xs ${
+                  instance.finalDecisionType === "APPROVE"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-rose-600 text-white"
+                }`}
+                aria-hidden="true"
+              >
+                FR
+              </div>
+
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/40 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-bold text-slate-900">
+                      Final Responsibility Decision
+                    </span>
+                    {instance.finalResponsibleRole?.name && (
+                      <span className="rounded-md bg-indigo-100 px-2 py-0.5 text-xs font-semibold text-indigo-900">
+                        {instance.finalResponsibleRole.name}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        instance.finalDecisionType === "APPROVE"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-rose-100 text-rose-800"
+                      }`}
+                    >
+                      {instance.finalDecisionType === "APPROVE"
+                        ? "Approved"
+                        : "Rejected"}
+                    </span>
+                    <span className="text-xs text-slate-400">
+                      Decided {formatAddisDate(instance.finalDecisionAt)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="mt-3 rounded-md border border-slate-200 bg-white p-3 text-xs space-y-1">
+                  <div className="font-semibold text-slate-800">
+                    {instance.finalDecisionBy
+                      ? [
+                          instance.finalDecisionBy.firstName,
+                          instance.finalDecisionBy.middleName,
+                          instance.finalDecisionBy.lastName,
+                        ]
+                          .filter(Boolean)
+                          .join(" ") || instance.finalDecisionBy.email
+                      : "Final Responsible User"}
+                  </div>
+                  {instance.finalDecisionComment && (
+                    <p className="mt-1 rounded bg-slate-50 p-2 italic text-slate-600">
+                      &ldquo;{instance.finalDecisionComment}&rdquo;
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
