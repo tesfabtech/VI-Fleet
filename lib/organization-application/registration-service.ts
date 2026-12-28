@@ -4,7 +4,9 @@ import type {
 } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import {
+  computeOfficialDocumentSha256,
   deleteOfficialDocument,
+  downloadOfficialDocumentHash,
   uploadOfficialDocument,
 } from "./document-service";
 import { generateApplicationNumber } from "./reference-number";
@@ -48,22 +50,43 @@ export interface ValidatedApplicationSubmissionInput {
   previousApplicationId?: string | null;
 }
 
+export const UNCHANGED_RESUBMISSION_ERROR =
+  "No changes were detected compared to your rejected application. Please update the relevant details or upload a corrected official document before resubmitting.";
+
 export interface UploadedDocumentMetadata {
   storageKey: string;
   originalFileName: string;
   mimeType: string;
   fileSize: number;
+  fileHash?: string;
+}
+
+export interface ResubmissionSourceSnapshot {
+  id: string;
+  status: OrganizationApplicationStatus;
+  resubmittedAs: { id: string } | null;
+  organizationName: string;
+  organizationType: OrganizationType | null;
+  website: string | null;
+  description: string | null;
+  contactEmail: string;
+  phone: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  streetAddress: string | null;
+  estimatedFleetSize: string | null;
+  departmentCount: number | null;
+  officialDocumentHash: string | null;
+  officialDocumentKey: string | null;
 }
 
 export interface ApplicationSubmissionDependencies {
   findExistingActiveByEmail: (contactEmail: string) => Promise<{ id: string } | null>;
   findResubmissionSource?: (
     applicationId: string,
-  ) => Promise<{
-    id: string;
-    status: OrganizationApplicationStatus;
-    resubmittedAs: { id: string } | null;
-  } | null>;
+  ) => Promise<ResubmissionSourceSnapshot | null>;
+  resolveLegacyDocumentHash?: (storageKey: string) => Promise<string | null>;
   uploadDocument: (params: {
     applicationId: string;
     fileName: string;
@@ -91,6 +114,7 @@ export interface ApplicationSubmissionDependencies {
     officialDocumentFileName: string;
     officialDocumentMimeType: string;
     officialDocumentSize: number;
+    officialDocumentHash: string;
   }) => Promise<{ id: string; applicationNumber: string; organizationName: string; contactEmail: string }>;
   generateReferenceNumber: () => string;
   allocateApplicationId: () => string;
@@ -109,6 +133,7 @@ export type ApplicationSubmissionResult =
       reason:
         | "DUPLICATE_PENDING"
         | "ALREADY_RESUBMITTED"
+        | "UNCHANGED_RESUBMISSION"
         | "UPLOAD_FAILED"
         | "DB_FAILED";
       message: string;
@@ -175,6 +200,35 @@ export function isPreviousApplicationUniqueCollision(error: unknown): boolean {
   ]);
 }
 
+function normalizeOptionalField(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
+export function haveSameNormalizedApplicationFields(
+  input: ValidatedApplicationSubmissionInput,
+  previous: ResubmissionSourceSnapshot,
+): boolean {
+  return (
+    input.organizationName.trim() === previous.organizationName.trim() &&
+    input.organizationType === previous.organizationType &&
+    normalizeOptionalField(input.website) ===
+      normalizeOptionalField(previous.website) &&
+    normalizeOptionalField(input.description) ===
+      normalizeOptionalField(previous.description) &&
+    input.contactEmail.trim().toLowerCase() ===
+      previous.contactEmail.trim().toLowerCase() &&
+    input.phone.trim() === normalizeOptionalField(previous.phone) &&
+    input.country.trim() === normalizeOptionalField(previous.country) &&
+    input.region.trim() === normalizeOptionalField(previous.region) &&
+    input.city.trim() === normalizeOptionalField(previous.city) &&
+    normalizeOptionalField(input.streetAddress) ===
+      normalizeOptionalField(previous.streetAddress) &&
+    input.estimatedFleetSize.trim() ===
+      normalizeOptionalField(previous.estimatedFleetSize) &&
+    (input.departmentCount ?? null) === (previous.departmentCount ?? null)
+  );
+}
+
 export async function createDefaultSubmissionDependencies(): Promise<ApplicationSubmissionDependencies> {
   const { prisma } = await import("@/lib/prisma");
 
@@ -194,8 +248,23 @@ export async function createDefaultSubmissionDependencies(): Promise<Application
           id: true,
           status: true,
           resubmittedAs: { select: { id: true } },
+          organizationName: true,
+          organizationType: true,
+          website: true,
+          description: true,
+          contactEmail: true,
+          phone: true,
+          country: true,
+          region: true,
+          city: true,
+          streetAddress: true,
+          estimatedFleetSize: true,
+          departmentCount: true,
+          officialDocumentHash: true,
+          officialDocumentKey: true,
         },
       }),
+    resolveLegacyDocumentHash: downloadOfficialDocumentHash,
     uploadDocument: uploadOfficialDocument,
     deleteDocument: deleteOfficialDocument,
     createApplicationRecord: (data) =>
@@ -220,6 +289,7 @@ export async function createDefaultSubmissionDependencies(): Promise<Application
           officialDocumentFileName: data.officialDocumentFileName,
           officialDocumentMimeType: data.officialDocumentMimeType,
           officialDocumentSize: data.officialDocumentSize,
+          officialDocumentHash: data.officialDocumentHash,
           status: "PENDING",
           paymentStatus: "NOT_REQUIRED",
         },
@@ -251,6 +321,8 @@ export async function submitOrganizationApplicationCore(
     };
   }
 
+  const newDocumentHash = computeOfficialDocumentSha256(input.documentBuffer);
+
   let verifiedPreviousApplicationId: string | null = null;
   if (input.previousApplicationId) {
     if (deps.findResubmissionSource) {
@@ -265,6 +337,25 @@ export async function submitOrganizationApplicationCore(
         };
       }
       if (source && source.status === "REJECTED") {
+        let previousDocHash = source.officialDocumentHash?.toLowerCase() ?? null;
+        if (!previousDocHash && source.officialDocumentKey && deps.resolveLegacyDocumentHash) {
+          previousDocHash =
+            (await deps.resolveLegacyDocumentHash(source.officialDocumentKey))?.toLowerCase() ??
+            null;
+        }
+
+        if (
+          previousDocHash !== null &&
+          previousDocHash === newDocumentHash &&
+          haveSameNormalizedApplicationFields(input, source)
+        ) {
+          return {
+            ok: false,
+            reason: "UNCHANGED_RESUBMISSION",
+            message: UNCHANGED_RESUBMISSION_ERROR,
+          };
+        }
+
         verifiedPreviousApplicationId = source.id;
       }
     } else {
@@ -318,6 +409,7 @@ export async function submitOrganizationApplicationCore(
           officialDocumentFileName: uploadResult.originalFileName,
           officialDocumentMimeType: uploadResult.mimeType,
           officialDocumentSize: uploadResult.fileSize,
+          officialDocumentHash: uploadResult.fileHash ?? newDocumentHash,
         });
 
         return {

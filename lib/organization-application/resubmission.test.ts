@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
+import { computeOfficialDocumentSha256 } from "./document-service";
 import { buildApplicationRejectedEmailContent } from "./email-templates";
 import { generateApplicationNumber } from "./reference-number";
 import {
@@ -12,6 +13,7 @@ import {
   createDefaultSubmissionDependencies,
   loadRejectedApplicationPrefill,
   submitOrganizationApplicationCore,
+  UNCHANGED_RESUBMISSION_ERROR,
 } from "./registration-service";
 import {
   signResubmitToken,
@@ -440,10 +442,255 @@ test("Register, Track, and Admin detail pages wire resubmission links cleanly wi
   assert.equal(pageSrc.includes("searchParams"), false);
   assert.ok(actionsSrc.includes("RESUBMIT_COOKIE_NAME"));
   assert.ok(actionsSrc.includes("getResubmitCookieOptions(0)"));
+  // Cookie must only be cleared on success or ALREADY_RESUBMITTED, leaving it active on UNCHANGED_RESUBMISSION
+  assert.equal(actionsSrc.includes("UNCHANGED_RESUBMISSION"), false);
   assert.ok(actionsSrc.includes("clearApplicationResubmissionCookie"));
   assert.ok(trackActionsSrc.includes("getResubmitCookieOptions"));
   assert.ok(trackActionsSrc.includes("/register?resubmit=1"));
   assert.ok(trackPageSrc.includes("This application has already been resubmitted as"));
   assert.ok(adminDetailSrc.includes("Resubmitted from"));
   assert.ok(adminDetailSrc.includes("Resubmitted as"));
+});
+
+test("Unchanged resubmission guard blocks identical text+file, allows text change OR new file, and persists document SHA-256", async () => {
+  const rejectedId = randomUUID();
+  const newFileAppId = randomUUID();
+  const changedTextRejectedId = randomUUID();
+  const changedTextAppId = randomUUID();
+  const oldBytes = Buffer.from("%PDF-1.4 exact-original-license");
+  const oldHash = computeOfficialDocumentSha256(oldBytes);
+  const newBytes = Buffer.from("%PDF-1.4 corrected-new-license");
+  const newHash = computeOfficialDocumentSha256(newBytes);
+  const email = `diff-guard-${Date.now()}@example.com`;
+
+  try {
+    await prisma.organizationApplication.createMany({
+      data: [
+        {
+          id: rejectedId,
+          applicationNumber: generateApplicationNumber(2026),
+          organizationName: "Nile Fleet PLC",
+          organizationType: "PRIVATE_COMPANY",
+          contactEmail: email,
+          phone: "+251911000222",
+          website: "https://nilefleet.example.com",
+          country: "Ethiopia",
+          region: "Addis Ababa",
+          city: "Addis Ababa",
+          streetAddress: "Bole Medhanialem",
+          estimatedFleetSize: "11-50",
+          departmentCount: 3,
+          description: "Passenger & cargo fleet",
+          officialDocumentKey: "organization-applications/old/nile.pdf",
+          officialDocumentFileName: "nile.pdf",
+          officialDocumentMimeType: "application/pdf",
+          officialDocumentSize: oldBytes.byteLength,
+          officialDocumentHash: oldHash,
+          status: "REJECTED",
+          rejectionReason: "Unclear license stamp",
+        },
+        {
+          id: changedTextRejectedId,
+          applicationNumber: generateApplicationNumber(2026),
+          organizationName: "Nile Fleet Two PLC",
+          organizationType: "PRIVATE_COMPANY",
+          contactEmail: `two-${email}`,
+          phone: "+251911000333",
+          website: "https://nilefleet2.example.com",
+          country: "Ethiopia",
+          region: "Addis Ababa",
+          city: "Addis Ababa",
+          streetAddress: "Kazanchis",
+          estimatedFleetSize: "11-50",
+          departmentCount: 2,
+          description: "Logistics",
+          officialDocumentKey: "organization-applications/old/nile2.pdf",
+          officialDocumentFileName: "nile2.pdf",
+          officialDocumentMimeType: "application/pdf",
+          officialDocumentSize: oldBytes.byteLength,
+          officialDocumentHash: null, // Simulate legacy row hashed via resolveLegacyDocumentHash
+          status: "REJECTED",
+          rejectionReason: "Wrong street address",
+        },
+      ],
+    });
+
+    const subDeps = await createDefaultSubmissionDependencies();
+    let uploadCount = 0;
+
+    // 1. Same text + identical document bytes -> BLOCKED (0 uploads, 0 new rows)
+    const unchangedAttempt = await submitOrganizationApplicationCore(
+      {
+        organizationName: "  Nile Fleet PLC ",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: email.toUpperCase(),
+        phone: "+251911000222",
+        website: "https://nilefleet.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Bole Medhanialem",
+        estimatedFleetSize: "11-50",
+        departmentCount: 3,
+        description: "Passenger & cargo fleet",
+        documentFileName: "nile.pdf",
+        documentBuffer: oldBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: rejectedId,
+      },
+      {
+        ...subDeps,
+        uploadDocument: async ({ applicationId }) => {
+          uploadCount++;
+          return {
+            storageKey: `should-not-upload/${applicationId}.pdf`,
+            originalFileName: "nile.pdf",
+            mimeType: "application/pdf",
+            fileSize: oldBytes.byteLength,
+            fileHash: oldHash,
+          };
+        },
+        deleteDocument: async () => undefined,
+      },
+    );
+
+    assert.equal(unchangedAttempt.ok, false);
+    if (!unchangedAttempt.ok) {
+      assert.equal(unchangedAttempt.reason, "UNCHANGED_RESUBMISSION");
+      assert.equal(unchangedAttempt.message, UNCHANGED_RESUBMISSION_ERROR);
+    }
+    assert.equal(uploadCount, 0, "Unchanged resubmission must NOT upload document");
+
+    const linkedCheckAfterBlock = await prisma.organizationApplication.findFirst({
+      where: { previousApplicationId: rejectedId },
+    });
+    assert.equal(linkedCheckAfterBlock, null);
+
+    // 2. Legacy row without stored DB hash + identical document via resolveLegacyDocumentHash -> BLOCKED
+    const legacyBlocked = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Nile Fleet Two PLC",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: `two-${email}`,
+        phone: "+251911000333",
+        website: "https://nilefleet2.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Kazanchis",
+        estimatedFleetSize: "11-50",
+        departmentCount: 2,
+        description: "Logistics",
+        documentFileName: "nile2.pdf",
+        documentBuffer: oldBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: changedTextRejectedId,
+      },
+      {
+        ...subDeps,
+        resolveLegacyDocumentHash: async () => oldHash,
+        uploadDocument: async () => {
+          uploadCount++;
+          throw new Error("Should not upload on legacy unchanged resubmission");
+        },
+        deleteDocument: async () => undefined,
+      },
+    );
+    assert.equal(legacyBlocked.ok, false);
+    assert.equal(uploadCount, 0);
+
+    // 3. Same text + NEW document -> ALLOWED and persists new SHA-256 hash
+    const sameTextNewDoc = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Nile Fleet PLC",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: email,
+        phone: "+251911000222",
+        website: "https://nilefleet.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Bole Medhanialem",
+        estimatedFleetSize: "11-50",
+        departmentCount: 3,
+        description: "Passenger & cargo fleet",
+        documentFileName: "nile-corrected.pdf",
+        documentBuffer: newBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: rejectedId,
+      },
+      {
+        ...subDeps,
+        uploadDocument: async ({ applicationId }) => {
+          uploadCount++;
+          return {
+            storageKey: `organization-applications/${applicationId}/nile-corrected.pdf`,
+            originalFileName: "nile-corrected.pdf",
+            mimeType: "application/pdf",
+            fileSize: newBytes.byteLength,
+            fileHash: newHash,
+          };
+        },
+        deleteDocument: async () => undefined,
+        allocateApplicationId: () => newFileAppId,
+      },
+    );
+
+    assert.equal(sameTextNewDoc.ok, true);
+    assert.equal(uploadCount, 1);
+    const savedNewFileRow = await prisma.organizationApplication.findUniqueOrThrow({
+      where: { id: newFileAppId },
+    });
+    assert.equal(savedNewFileRow.officialDocumentHash, newHash);
+    assert.equal(savedNewFileRow.previousApplicationId, rejectedId);
+
+    // 4. Changed text + SAME document -> ALLOWED
+    const changedTextSameDoc = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Nile Fleet Two PLC",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: `two-${email}`,
+        phone: "+251911000333",
+        website: "https://nilefleet2.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Kazanchis Suite 204", // Updated address
+        estimatedFleetSize: "11-50",
+        departmentCount: 2,
+        description: "Logistics",
+        documentFileName: "nile2.pdf",
+        documentBuffer: oldBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: changedTextRejectedId,
+      },
+      {
+        ...subDeps,
+        resolveLegacyDocumentHash: async () => oldHash,
+        uploadDocument: async ({ applicationId }) => ({
+          storageKey: `organization-applications/${applicationId}/nile2.pdf`,
+          originalFileName: "nile2.pdf",
+          mimeType: "application/pdf",
+          fileSize: oldBytes.byteLength,
+          fileHash: oldHash,
+        }),
+        deleteDocument: async () => undefined,
+        allocateApplicationId: () => changedTextAppId,
+      },
+    );
+    assert.equal(changedTextSameDoc.ok, true);
+    const savedChangedTextRow = await prisma.organizationApplication.findUniqueOrThrow({
+      where: { id: changedTextAppId },
+    });
+    assert.equal(savedChangedTextRow.officialDocumentHash, oldHash);
+    assert.equal(savedChangedTextRow.previousApplicationId, changedTextRejectedId);
+  } finally {
+    await prisma.organizationApplication.deleteMany({
+      where: {
+        id: {
+          in: [newFileAppId, changedTextAppId, rejectedId, changedTextRejectedId],
+        },
+      },
+    });
+  }
 });
