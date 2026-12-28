@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getOfficialDocumentSignedUrl } from "@/lib/organization-application/document-service";
+import { getAuthorizationContext } from "@/lib/rbac";
 import ApplicationActions from "./application-actions";
 
 function formatOrgType(type: string | null): string {
@@ -42,9 +42,9 @@ export default async function ApplicationDetailsPage({
     notFound();
   }
 
-  // Verify requester is a System Administrator before proceeding
-  const session = await auth();
-  if (!session?.user || session.user.role !== "SYSTEM_ADMINISTRATOR") {
+  // Verify requester is an active System Administrator before proceeding
+  const authContext = await getAuthorizationContext();
+  if (!authContext?.isSystemAdministrator) {
     notFound();
   }
 
@@ -52,6 +52,7 @@ export default async function ApplicationDetailsPage({
     where: { id },
     select: {
       id: true,
+      applicationNumber: true,
       organizationName: true,
       contactEmail: true,
       phone: true,
@@ -70,6 +71,7 @@ export default async function ApplicationDetailsPage({
       officialDocumentSize: true,
       status: true,
       paymentStatus: true,
+      rejectionReason: true,
       reviewNotes: true,
       submittedAt: true,
       reviewedAt: true,
@@ -86,6 +88,29 @@ export default async function ApplicationDetailsPage({
   if (!application) {
     notFound();
   }
+
+  const hasPendingInvitation =
+    application.status === "APPROVED" && application.organizationId
+      ? Boolean(
+          await prisma.organizationInvitation.findFirst({
+            where: {
+              consumedAt: null,
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+              user: {
+                organizationId: application.organizationId,
+                role: "ORGANIZATION_ADMINISTRATOR",
+                status: "INACTIVE",
+                deletedAt: null,
+                passwordHash: null,
+                email: null,
+                pendingEmail: null,
+              },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
 
   // Generate short-lived signed URLs for the official document on the server
   let documentViewUrl: string | null = null;
@@ -142,6 +167,10 @@ export default async function ApplicationDetailsPage({
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-gray-950 sm:text-3xl">
               Application details
             </h1>
+
+            <p className="mt-1 font-mono text-xs font-semibold text-blue-700">
+              Reference: {application.applicationNumber}
+            </p>
 
             <p className="mt-2 text-sm text-gray-500">
               Review the submitted organization information and official document before approval.
@@ -436,6 +465,31 @@ export default async function ApplicationDetailsPage({
             </div>
           </section>
 
+          {/* Applicant-facing rejection reason (when rejected) */}
+          {application.status === "REJECTED" && (
+            <section className="rounded-xl border border-red-200 bg-white shadow-sm">
+              <div className="border-b border-red-100 px-6 py-5">
+                <h2 className="font-semibold text-red-900">
+                  Applicant rejection reason
+                </h2>
+                <p className="mt-1 text-sm text-red-700">
+                  Visible to the applicant on the public tracking page and in the rejection email.
+                </p>
+              </div>
+              <div className="px-6 py-5">
+                {application.rejectionReason ? (
+                  <p className="whitespace-pre-wrap break-words text-sm leading-7 text-gray-800">
+                    {application.rejectionReason}
+                  </p>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    No public rejection reason recorded.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* Review history and internal notes */}
           <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
             <div className="border-b border-gray-100 px-6 py-5">
@@ -444,7 +498,7 @@ export default async function ApplicationDetailsPage({
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                Notes recorded by the System Administrator.
+                Internal notes recorded by the System Administrator. Never shared with applicants.
               </p>
             </div>
 
@@ -518,6 +572,7 @@ export default async function ApplicationDetailsPage({
               <ApplicationActions
                 applicationId={application.id}
                 status={application.status}
+                hasPendingInvitation={hasPendingInvitation}
               />
             </div>
           </div>

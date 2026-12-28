@@ -1,6 +1,10 @@
 "use server";
 
 import { OrganizationType } from "@prisma/client";
+import {
+  getAppUrl,
+  sendOrganizationApplicationSubmittedEmail,
+} from "@/lib/gmail-email";
 import { validateOfficialDocumentBuffer } from "@/lib/organization-application/document-service";
 import {
   createDefaultSubmissionDependencies,
@@ -257,6 +261,22 @@ export async function submitOrganizationApplication(
         success: false,
         message: submission.message,
       };
+    }
+
+    // Fail-safe confirmation email AFTER DB commit: email failure must never roll back submission.
+    try {
+      const trackingUrl = getAppUrl("/track-application");
+      await sendOrganizationApplicationSubmittedEmail({
+        to: submission.contactEmail,
+        organizationName: submission.organizationName,
+        applicationNumber: submission.applicationNumber,
+        trackingUrl,
+      });
+    } catch (emailError) {
+      console.error(
+        "Organization application confirmation email failed:",
+        emailError instanceof Error ? emailError.message : "Unknown email error",
+      );
     }
 
     return {
