@@ -1,0 +1,168 @@
+import type { OrganizationApplicationStatus } from "@prisma/client";
+import { checkSlidingWindowRateLimit } from "@/lib/gps/rate-limit";
+import {
+  isValidApplicationNumberFormat,
+  normalizeApplicationNumber,
+} from "./reference-number";
+
+export const GENERIC_APPLICATION_LOOKUP_ERROR =
+  "We could not find an application matching that reference number and email.";
+
+export const TRACKING_RATE_LIMIT_ERROR =
+  "Too many application tracking attempts. Please wait a few minutes before trying again.";
+
+export interface PublicTrackedApplicationDTO {
+  applicationNumber: string;
+  organizationName: string;
+  status: OrganizationApplicationStatus;
+  submittedAt: string;
+  reviewedAt: string | null;
+  rejectionReason: string | null;
+}
+
+export interface TrackApplicationState {
+  status: "idle" | "found" | "error";
+  error?: string;
+  fieldErrors?: {
+    applicationNumber?: string;
+    contactEmail?: string;
+  };
+  application?: PublicTrackedApplicationDTO;
+}
+
+export interface TrackApplicationQueryRow {
+  applicationNumber: string;
+  organizationName: string;
+  status: OrganizationApplicationStatus;
+  submittedAt: Date;
+  reviewedAt: Date | null;
+  rejectionReason: string | null;
+}
+
+export interface TrackApplicationDependencies {
+  findByReferenceAndEmail: (
+    applicationNumber: string,
+    contactEmail: string,
+  ) => Promise<TrackApplicationQueryRow | null>;
+  nowMs?: () => number;
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function createDefaultTrackingDependencies(): Promise<TrackApplicationDependencies> {
+  const { prisma } = await import("@/lib/prisma");
+
+  return {
+    findByReferenceAndEmail: (applicationNumber: string, contactEmail: string) =>
+      prisma.organizationApplication.findFirst({
+        where: {
+          applicationNumber,
+          contactEmail: {
+            equals: contactEmail,
+            mode: "insensitive",
+          },
+        },
+        select: {
+          applicationNumber: true,
+          organizationName: true,
+          status: true,
+          submittedAt: true,
+          reviewedAt: true,
+          rejectionReason: true,
+        },
+      }),
+    nowMs: () => Date.now(),
+  };
+}
+
+export async function trackOrganizationApplicationCore(
+  params: {
+    rawApplicationNumber: string;
+    rawContactEmail: string;
+    clientIp: string;
+  },
+  deps: TrackApplicationDependencies,
+): Promise<TrackApplicationState> {
+  const normalizedRef = normalizeApplicationNumber(params.rawApplicationNumber);
+  const normalizedEmail = params.rawContactEmail.trim().toLowerCase();
+
+  const fieldErrors: NonNullable<TrackApplicationState["fieldErrors"]> = {};
+  if (!normalizedRef) {
+    fieldErrors.applicationNumber = "Enter your application reference number.";
+  } else if (!isValidApplicationNumberFormat(normalizedRef)) {
+    fieldErrors.applicationNumber =
+      "Reference number must match VF-ORG-YYYY-XXXXXXXX.";
+  }
+
+  if (!normalizedEmail) {
+    fieldErrors.contactEmail = "Enter your registered contact email.";
+  } else if (
+    normalizedEmail.length > 255 ||
+    !EMAIL_PATTERN.test(normalizedEmail)
+  ) {
+    fieldErrors.contactEmail = "Enter a valid contact email address.";
+  }
+
+  if (Object.keys(fieldErrors).length > 0) {
+    return {
+      status: "error",
+      error: "Please enter a valid reference number and contact email.",
+      fieldErrors,
+    };
+  }
+
+  const nowMs = deps.nowMs ? deps.nowMs() : Date.now();
+  const safeIp = params.clientIp.trim() || "unknown";
+
+  const ipRefLimit = checkSlidingWindowRateLimit(
+    `track-app:ip-ref:${safeIp}:${normalizedRef}`,
+    {
+      maxRequests: 5,
+      windowMs: 15 * 60 * 1000,
+      nowMs,
+    },
+  );
+  if (!ipRefLimit.allowed) {
+    return {
+      status: "error",
+      error: TRACKING_RATE_LIMIT_ERROR,
+    };
+  }
+
+  const ipGlobalLimit = checkSlidingWindowRateLimit(`track-app:ip:${safeIp}`, {
+    maxRequests: 25,
+    windowMs: 15 * 60 * 1000,
+    nowMs,
+  });
+  if (!ipGlobalLimit.allowed) {
+    return {
+      status: "error",
+      error: TRACKING_RATE_LIMIT_ERROR,
+    };
+  }
+
+  const record = await deps.findByReferenceAndEmail(
+    normalizedRef,
+    normalizedEmail,
+  );
+
+  if (!record) {
+    return {
+      status: "error",
+      error: GENERIC_APPLICATION_LOOKUP_ERROR,
+    };
+  }
+
+  return {
+    status: "found",
+    application: {
+      applicationNumber: record.applicationNumber,
+      organizationName: record.organizationName,
+      status: record.status,
+      submittedAt: record.submittedAt.toISOString(),
+      reviewedAt: record.reviewedAt ? record.reviewedAt.toISOString() : null,
+      rejectionReason:
+        record.status === "REJECTED" ? record.rejectionReason : null,
+    },
+  };
+}
