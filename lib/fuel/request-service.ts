@@ -40,6 +40,8 @@ export function isAuthorizedDriverForFuelRequest(
 import { decodeSpecialRequirements } from "@/lib/department-auth";
 import { lockDriverRows, lockVehicleRows } from "@/lib/trips/scheduling-service";
 import {
+  notifyFinalResponsibilityEntered,
+  notifyFinalResponsibilityMissingUsers,
   notifyOperationalWorkflowApproved,
   notifyStageEntered,
   notifyWorkflowRejected,
@@ -642,6 +644,40 @@ export async function createFuelRequest(
       return { request: created, deduplicated: false, workflowInstance: started.instance };
     }
 
+    if (
+      started.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+      started.finalResponsibleRoleId
+    ) {
+      if (started.missingEligibleUsers) {
+        await notifyFinalResponsibilityMissingUsers({
+          tx,
+          organizationId,
+          instanceId: started.instance.id,
+          workflowId: started.instance.workflowId,
+          cycleNumber: started.cycle.cycleNumber,
+          finalResponsibleRoleId: started.finalResponsibleRoleId,
+          entityType: "FUEL_REQUEST",
+          requestEntityId: created.id,
+          requestTitle: created.purpose,
+        });
+      } else {
+        await notifyFinalResponsibilityEntered({
+          tx,
+          organizationId,
+          instanceId: started.instance.id,
+          cycleNumber: started.cycle.cycleNumber,
+          finalResponsibleRoleId: started.finalResponsibleRoleId,
+          requesterId: actor.userId,
+          departmentId: null,
+          entityType: "FUEL_REQUEST",
+          requestEntityId: created.id,
+          requestTitle: created.purpose,
+          eligibleUserIds: started.eligibleFinalUserIds,
+        });
+      }
+      return { request: created, deduplicated: false, workflowInstance: started.instance };
+    }
+
     if (started.outcome === "WORKFLOW_APPROVED") {
       // Phase 1 all-stage automatic skip: approve request without fabricating a human approver.
       const approved = await tx.fuelRequest.update({
@@ -726,6 +762,12 @@ export async function approveFuelRequest(
       );
     }
 
+    if (wfInstance.status === "FINAL_RESPONSIBILITY_PENDING") {
+      throw new ConflictError(
+        "This fuel request has completed all intermediate approval stages and is pending a final responsibility decision. Use the final responsibility approval action instead.",
+      );
+    }
+
     const decisionResult = await recordApprovalDecision({
       organizationId,
       instanceId: wfInstance.id,
@@ -759,6 +801,40 @@ export async function approveFuelRequest(
           requestEntityId: existing.id,
           entityType: "FUEL_REQUEST",
           isResubmission: false,
+        });
+      }
+      return existing;
+    }
+
+    if (
+      decisionResult.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+      decisionResult.finalResponsibleRoleId
+    ) {
+      if (decisionResult.missingEligibleUsers) {
+        await notifyFinalResponsibilityMissingUsers({
+          tx,
+          organizationId,
+          instanceId: wfInstance.id,
+          workflowId: wfInstance.workflowId,
+          cycleNumber: decisionResult.stageInstance.cycleNumber,
+          finalResponsibleRoleId: decisionResult.finalResponsibleRoleId,
+          entityType: "FUEL_REQUEST",
+          requestEntityId: existing.id,
+          requestTitle: existing.purpose,
+        });
+      } else {
+        await notifyFinalResponsibilityEntered({
+          tx,
+          organizationId,
+          instanceId: wfInstance.id,
+          cycleNumber: decisionResult.stageInstance.cycleNumber,
+          finalResponsibleRoleId: decisionResult.finalResponsibleRoleId,
+          requesterId: existing.requestedById,
+          departmentId: wfInstance.departmentId,
+          entityType: "FUEL_REQUEST",
+          requestEntityId: existing.id,
+          requestTitle: existing.purpose,
+          eligibleUserIds: decisionResult.eligibleFinalUserIds,
         });
       }
       return existing;
@@ -851,6 +927,12 @@ export async function rejectFuelRequest(
     if (!wfInstance) {
       throw new ConflictError(
         "This fuel request has no associated approval workflow instance and cannot be rejected directly.",
+      );
+    }
+
+    if (wfInstance.status === "FINAL_RESPONSIBILITY_PENDING") {
+      throw new ConflictError(
+        "This fuel request has completed all intermediate approval stages and is pending a final responsibility decision. Use the final responsibility rejection action instead.",
       );
     }
 
@@ -1141,6 +1223,60 @@ export async function resubmitFuelRequestInTx(params: {
       isResubmission: true,
     });
 
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: false,
+    };
+  }
+
+  if (
+    resubmitted.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+    resubmitted.finalResponsibleRoleId
+  ) {
+    const updated = await tx.fuelRequest.update({
+      where: { id: existing.id },
+      data: {
+        purpose: nextPurpose,
+        estimatedLiters: nextEstimatedLiters,
+        estimatedUnitPrice: nextUnitPrice,
+        estimatedTotalCost: nextTotalCost,
+        currentOdometer: nextOdometer,
+        requestedDate: nextRequestedDate,
+        calculationSnapshot: mergedCalculationSnapshot,
+        status: "PENDING",
+        rejectionReason: null,
+      },
+    });
+
+    if (resubmitted.missingEligibleUsers) {
+      await notifyFinalResponsibilityMissingUsers({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        workflowId: wfInstance.workflowId,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        finalResponsibleRoleId: resubmitted.finalResponsibleRoleId,
+        entityType: "FUEL_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: nextPurpose,
+      });
+    } else {
+      await notifyFinalResponsibilityEntered({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        finalResponsibleRoleId: resubmitted.finalResponsibleRoleId,
+        requesterId: actor.userId,
+        departmentId: wfInstance.departmentId,
+        entityType: "FUEL_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: nextPurpose,
+        eligibleUserIds: resubmitted.eligibleFinalUserIds,
+      });
+    }
     return {
       request: updated,
       workflowInstance: resubmitted.instance,

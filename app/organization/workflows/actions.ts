@@ -25,6 +25,7 @@ import {
   reorderDraftStages,
   restoreStageFromTrash,
   restoreWorkflowFromTrash,
+  setDraftFinalResponsibleRole,
   setDraftInitiatingRoles,
   softDeleteDraftStage,
   softDeleteWorkflow,
@@ -396,6 +397,49 @@ export async function setInitiatingRolesAction(formData: FormData) {
   }
 
   redirectWithSuccess(targetBasePath, "initiating-roles-updated");
+}
+
+/**
+ * 4b. Sets the final responsible role on a DRAFT Fuel or Maintenance workflow version.
+ */
+export async function setFinalResponsibleRoleAction(formData: FormData) {
+  const workflowId = readText(formData, "workflowId");
+  const versionId = readText(formData, "versionId");
+  const targetBasePath = `${WORKFLOWS_PATH}/${workflowId}?v=${versionId}`;
+  const { organizationId, userId } = await requireWorkflowManager(targetBasePath);
+
+  if (!versionId || !UUID_PATTERN.test(versionId)) {
+    redirectWithError(targetBasePath, "version-not-found");
+  }
+
+  const rawRoleId = readText(formData, "finalResponsibleRoleId");
+  const finalResponsibleRoleId = rawRoleId ? rawRoleId : null;
+  if (finalResponsibleRoleId && !UUID_PATTERN.test(finalResponsibleRoleId)) {
+    redirectWithError(targetBasePath, "Invalid final responsible role selected.");
+  }
+
+  let saveError: string | null = null;
+  try {
+    await setDraftFinalResponsibleRole({
+      organizationId,
+      versionId,
+      finalResponsibleRoleId,
+      actorId: userId,
+    });
+    revalidateWorkflowViews(workflowId);
+  } catch (err) {
+    if (isRedirectError(err)) throw err;
+    saveError = formatWorkflowActionError(
+      err,
+      "Could not save final responsible role settings.",
+    );
+  }
+
+  if (saveError) {
+    redirectWithError(targetBasePath, saveError);
+  }
+
+  redirectWithSuccess(targetBasePath, "final-responsible-role-updated");
 }
 
 /**

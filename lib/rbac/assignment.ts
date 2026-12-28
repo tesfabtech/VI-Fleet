@@ -702,6 +702,65 @@ export async function getUserAssignmentDetails(
  * Enforces role scope constraints, organization tenant isolation,
  * duplicate prevention, and atomic transactional execution.
  */
+/**
+ * Shared post-transaction recovery dispatcher for both new ACTIVE role
+ * assignments (`assignRolesToUser`) and reactivated assignments
+ * (`activateAssignment`). Uses lazy import to avoid circular module coupling
+ * and runs AFTER the assignment transaction commits so notification errors
+ * never roll back a committed role assignment.
+ */
+async function dispatchFinalResponsibilityRecovery(
+  targets: Array<{
+    organizationId: string;
+    roleId: string;
+    userId: string;
+    departmentId: string | null;
+  }>,
+): Promise<void> {
+  if (targets.length === 0) return;
+  try {
+    const { notifyFinalResponsibilityRecoveryForRole } = await import(
+      "@/lib/workflow/notifications"
+    );
+    for (const target of targets) {
+      try {
+        let cursorId: string | null = null;
+        let hasMore = true;
+        while (hasMore) {
+          const res = await notifyFinalResponsibilityRecoveryForRole({
+            organizationId: target.organizationId,
+            roleId: target.roleId,
+            userId: target.userId,
+            departmentId: target.departmentId,
+            cursorId,
+          });
+          if (res.failedCount > 0) {
+            console.error(
+              "Final responsibility recovery had failed instances:",
+              {
+                organizationId: target.organizationId,
+                roleId: target.roleId,
+                userId: target.userId,
+                failedCount: res.failedCount,
+                failedInstanceIds: res.failedInstanceIds,
+              },
+            );
+          }
+          hasMore = res.hasMore && res.nextCursorId !== null;
+          cursorId = res.nextCursorId;
+        }
+      } catch (err) {
+        console.error(
+          "Failed to dispatch final responsibility recovery notifications:",
+          err,
+        );
+      }
+    }
+  } catch (err) {
+    console.error("Failed to load workflow recovery notification module:", err);
+  }
+}
+
 export async function assignRolesToUser(
   organizationId: string,
   assignedById: string,
@@ -726,7 +785,14 @@ export async function assignRolesToUser(
     seenTargets.add(key);
   }
 
-  return prisma.$transaction(async (tx) => {
+  const recoveryTargets: Array<{
+    organizationId: string;
+    roleId: string;
+    userId: string;
+    departmentId: string | null;
+  }> = [];
+
+  const result = await prisma.$transaction(async (tx) => {
     // Serialize concurrent role assignment submissions for this organization
     await acquireOrganizationRbacLock(tx, organizationId);
 
@@ -938,11 +1004,23 @@ export async function assignRolesToUser(
         },
       });
 
+      if (targetAssignmentStatus === "ACTIVE") {
+        recoveryTargets.push({
+          organizationId,
+          roleId: role.id,
+          userId: targetUser.id,
+          departmentId: resolvedDeptId,
+        });
+      }
+
       assignedCount++;
     }
 
     return { count: assignedCount };
   });
+
+  await dispatchFinalResponsibilityRecovery(recoveryTargets);
+  return result;
 }
 
 // ============================================================
@@ -958,7 +1036,7 @@ export async function activateAssignment(
   adminUserId: string,
   assignmentId: string,
 ): Promise<UserRoleAssignmentItem> {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const assignment = await tx.userRoleAssignment.findFirst({
       where: {
         id: assignmentId,
@@ -1140,6 +1218,17 @@ export async function activateAssignment(
 
     return formatAssignmentItem(updated);
   });
+
+  await dispatchFinalResponsibilityRecovery([
+    {
+      organizationId,
+      roleId: result.roleId,
+      userId: result.userId,
+      departmentId: result.departmentId,
+    },
+  ]);
+
+  return result;
 }
 
 /**

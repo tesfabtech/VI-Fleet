@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   ensureSystemDefaultWorkflow,
+  isFinalResponsibilityEligibleCategory,
   TRANSPORTATION_REQUEST_CATEGORIES,
   TRANSPORTATION_REQUEST_CATEGORY_VALUES,
   validateWorkflowDraft,
@@ -17,6 +18,7 @@ import {
   DuplicateWorkflowModal,
   EditStageModal,
   EditWorkflowMetadataModal,
+  FinalResponsibleRoleEditor,
   InitiatingRolesEditor,
   OwnershipBadge,
   PublishWorkflowModal,
@@ -43,6 +45,7 @@ const successMessages: Record<string, string> = {
   duplicated: "Workflow duplicated into an independent category draft.",
   "metadata-updated": "Workflow description updated.",
   "initiating-roles-updated": "Initiating role settings saved.",
+  "final-responsible-role-updated": "Final responsible role updated.",
   "stage-added": "Approval stage added to draft.",
   "stage-updated": "Approval stage updated.",
   "stage-trashed": "Stage moved to Workflow Trash and remaining stages re-sequenced.",
@@ -315,7 +318,11 @@ export default async function WorkflowDetailPage({
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Link
-            href="/organization/workflows"
+            href={
+              isFinalResponsibilityEligibleCategory(workflow.category)
+                ? "/organization/workflows?group=fuel-maintenance"
+                : "/organization/workflows?group=transportation"
+            }
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
           >
             ← Back to Approval Workflows
@@ -507,7 +514,9 @@ export default async function WorkflowDetailPage({
                   Approval Stages — Version {activeVersion.versionNumber}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Ordered sequential approval gates. Each stage assigns 1–3 roles (ANY_ONE or ALL). After the final stage approves, requests always transfer to the Transport Manager.
+                  {isFinalResponsibilityEligibleCategory(workflow.category)
+                    ? "Ordered sequential intermediate approval gates. Each stage assigns 1–3 roles (ANY_ONE or ALL). If a final responsible role is configured below, the request proceeds to that role after all stages approve."
+                    : "Ordered sequential approval gates. Each stage assigns 1–3 roles (ANY_ONE or ALL). After the final stage approves, requests always transfer to the Transport Manager."}
                 </p>
               </div>
               {isEditableDraft && (
@@ -596,13 +605,28 @@ export default async function WorkflowDetailPage({
                   </div>
                 ))}
 
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-emerald-950">
-                  <strong>Fixed Operational Handover:</strong> Upon final stage approval, the request becomes <strong>APPROVED</strong> and is routed to the organization&apos;s{" "}
-                  <strong>Transport Manager</strong> for vehicle &amp; driver dispatch.
-                </div>
+                {!isFinalResponsibilityEligibleCategory(workflow.category) && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-emerald-950">
+                    <strong>Fixed Operational Handover:</strong> Upon final stage approval, the request becomes <strong>APPROVED</strong> and is routed to the organization&apos;s{" "}
+                    <strong>Transport Manager</strong> for vehicle &amp; driver dispatch.
+                  </div>
+                )}
               </div>
             )}
           </section>
+
+          {/* Final Responsible Role — ONLY for FUEL_REQUEST and MAINTENANCE_REQUEST (never Transportation or System Default) */}
+          {!isSystemDefault &&
+            isFinalResponsibilityEligibleCategory(workflow.category) && (
+              <FinalResponsibleRoleEditor
+                workflowId={workflow.id}
+                versionId={activeVersion.id}
+                category={workflow.category}
+                initialRoleId={activeVersion.finalResponsibleRoleId ?? null}
+                availableRoles={availableRoles}
+                readOnly={!isEditableDraft}
+              />
+            )}
         </div>
       )}
 

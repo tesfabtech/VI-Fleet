@@ -18,6 +18,7 @@ import {
   moveStageAction,
   publishWorkflowAction,
   removeStageAction,
+  setFinalResponsibleRoleAction,
   setInitiatingRolesAction,
   softDeleteWorkflowAction,
   updateStageAction,
@@ -1216,6 +1217,179 @@ export function InitiatingRolesEditor({
             className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-45"
           >
             Save Initiating Roles
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+export function FinalResponsibleRoleEditor({
+  workflowId,
+  versionId,
+  category,
+  initialRoleId,
+  availableRoles,
+  readOnly,
+}: {
+  workflowId: string;
+  versionId: string;
+  category: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  initialRoleId: string | null;
+  availableRoles: AvailableRole[];
+  readOnly: boolean;
+}) {
+  const [selectedRoleId, setSelectedRoleId] = useState(initialRoleId ?? "");
+  const selectedRole =
+    availableRoles.find((r) => r.id === selectedRoleId) ??
+    availableRoles.find((r) => r.id === initialRoleId) ??
+    null;
+  const isFuel = category === "FUEL_REQUEST";
+  const fulfillmentText = isFuel
+    ? "Fuel purchase, evidence submission, verification, and fulfillment remain separate operational steps after final approval."
+    : "Maintenance scheduling, execution, completion reporting, cost reporting, and verification remain separate operational steps after final approval.";
+
+  const hasMissingEligibleUsers = Boolean(
+    selectedRole &&
+      typeof selectedRole.activeUserCount === "number" &&
+      selectedRole.activeUserCount === 0,
+  );
+
+  if (readOnly) {
+    return (
+      <section className="rounded-2xl border border-indigo-200 bg-indigo-50/40 p-5 shadow-xs space-y-2 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Final Responsible Role (Version Snapshot)
+            </h3>
+            <span className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+              Post-Stage Final Decision
+            </span>
+          </div>
+          {!initialRoleId ? (
+            <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+              Not Configured
+            </span>
+          ) : hasMissingEligibleUsers ? (
+            <span className="rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 font-semibold text-rose-800">
+              No Active Eligible Users
+            </span>
+          ) : (
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-800">
+              Configured
+            </span>
+          )}
+        </div>
+        <p className="text-slate-700">
+          {selectedRole ? (
+            <>
+              Selected role: <strong>{selectedRole.name}</strong>
+              {typeof selectedRole.activeUserCount === "number"
+                ? ` (${selectedRole.activeUserCount} active ${selectedRole.activeUserCount === 1 ? "user" : "users"})`
+                : ""}
+            </>
+          ) : initialRoleId ? (
+            <>Configured role ID: <code className="font-mono">{initialRoleId}</code> (role is inactive or unavailable).</>
+          ) : (
+            "No final responsible role is configured on this version."
+          )}
+        </p>
+        {hasMissingEligibleUsers && (
+          <div
+            role="alert"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900"
+          >
+            <strong>Operational Warning:</strong> This role currently has no active eligible users. Requests entering final responsibility will remain pending until a valid user assignment is restored.
+          </div>
+        )}
+        <p className="text-[11px] text-slate-600">
+          Acts after all configured intermediate approval stages approve (Approve or Reject only). {fulfillmentText}
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="rounded-2xl border border-indigo-200 bg-indigo-50/30 p-5 shadow-xs space-y-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Final Responsible Role
+            </h3>
+            <span className="rounded-full border border-indigo-200 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+              Separate from Intermediate Stages
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-600">
+            Select the organization role responsible for the final <strong>Approve</strong> or <strong>Reject</strong> decision after all intermediate approval stages complete. {fulfillmentText}
+          </p>
+        </div>
+        {!initialRoleId ? (
+          <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+            Not Configured
+          </span>
+        ) : hasMissingEligibleUsers ? (
+          <span className="shrink-0 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-semibold text-rose-800">
+            No Active Eligible Users
+          </span>
+        ) : (
+          <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+            Configured
+          </span>
+        )}
+      </div>
+
+      <form action={setFinalResponsibleRoleAction} className="space-y-3">
+        <input type="hidden" name="workflowId" value={workflowId} />
+        <input type="hidden" name="versionId" value={versionId} />
+
+        <div>
+          <label
+            htmlFor="final-responsible-role-select"
+            className="block text-xs font-semibold text-slate-800 mb-1"
+          >
+            Final Responsible Organization Role
+          </label>
+          <select
+            id="final-responsible-role-select"
+            name="finalResponsibleRoleId"
+            value={selectedRoleId}
+            onChange={(e) => setSelectedRoleId(e.target.value)}
+            className="w-full max-w-md rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+          >
+            <option value="">— Select a final responsible role (required to publish) —</option>
+            {availableRoles.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} ({r.roleType} • {r.scopeAllowed}
+                {typeof r.activeUserCount === "number"
+                  ? ` • ${r.activeUserCount} active`
+                  : ""}
+                )
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {hasMissingEligibleUsers && (
+          <div
+            role="alert"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900"
+          >
+            <strong>Operational Warning:</strong> Role <strong>{selectedRole?.name}</strong> currently has 0 active users assigned. Any request reaching final responsibility will stay pending and notify administrators until an active user is assigned.
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <span className="text-[11px] text-slate-500">
+            Changes apply only to this draft version. Published versions and in-flight requests remain unchanged.
+          </span>
+          <button
+            type="submit"
+            className="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-800"
+          >
+            Save Final Responsible Role
           </button>
         </div>
       </form>

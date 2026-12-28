@@ -9,9 +9,11 @@ import {
 } from "./audit";
 import {
   getCanonicalWorkflowNameForCategory,
+  isFinalResponsibilityEligibleCategory,
   parseTransportationRequestCategory,
 } from "./categories";
 import {
+  validateFinalResponsibleRoleForConfig,
   validateInitiatingRoleUsersForPublish,
   validateStageRoleUsersForPublish,
 } from "./eligibility";
@@ -31,6 +33,7 @@ import type {
   DuplicateWorkflowInput,
   PublishVersionInput,
   ReorderStagesInput,
+  SetFinalResponsibleRoleInput,
   SetInitiatingRolesInput,
   StageApproverInput,
   StageTrashInput,
@@ -200,6 +203,7 @@ export async function createWorkflowDraft(input: CreateWorkflowDraftInput) {
     createdById,
     restrictToInitiatingRoles = true,
     initiatingRoleIds = [],
+    finalResponsibleRoleId = null,
   } = input;
 
   const trimmedType = workflowType.trim() || "TRANSPORTATION_REQUEST";
@@ -281,6 +285,23 @@ export async function createWorkflowDraft(input: CreateWorkflowDraftInput) {
       initiatingRoleIds,
     );
 
+    const trimmedFinalRoleId = finalResponsibleRoleId?.trim() || null;
+    if (trimmedFinalRoleId) {
+      if (!isFinalResponsibilityEligibleCategory(resolvedCategory)) {
+        throw new WorkflowValidationError(
+          "Configurable final responsibility is only supported for FUEL_REQUEST and MAINTENANCE_REQUEST workflows. Transportation retains its fixed Transport Manager handover.",
+        );
+      }
+      const roleCheck = await validateFinalResponsibleRoleForConfig({
+        organizationId,
+        roleId: trimmedFinalRoleId,
+        tx,
+      });
+      if (!roleCheck.valid) {
+        throw new WorkflowValidationError(roleCheck.error ?? "Invalid final responsible role.");
+      }
+    }
+
     const workflow = await tx.approvalWorkflow.create({
       data: {
         organizationId,
@@ -304,6 +325,9 @@ export async function createWorkflowDraft(input: CreateWorkflowDraftInput) {
         restrictToInitiatingRoles: isTransportWorkflow
           ? restrictToInitiatingRoles
           : false,
+        finalResponsibleRoleId: isFinalResponsibilityEligibleCategory(resolvedCategory)
+          ? trimmedFinalRoleId
+          : null,
       },
     });
 
@@ -473,6 +497,25 @@ export async function duplicateWorkflowToCategory(input: DuplicateWorkflowInput)
       },
     });
 
+    let copiedFinalResponsibleRoleId: string | null = null;
+    if (
+      isFinalResponsibilityEligibleCategory(parsedCategory) &&
+      isFinalResponsibilityEligibleCategory(source.category) &&
+      sourceVersion.finalResponsibleRoleId
+    ) {
+      const roleCheck = await validateFinalResponsibleRoleForConfig({
+        organizationId,
+        roleId: sourceVersion.finalResponsibleRoleId,
+        tx,
+      });
+      if (!roleCheck.valid) {
+        throw new WorkflowValidationError(
+          `Cannot copy final responsible role from source workflow: ${roleCheck.error ?? "Role is inactive or unavailable."}`,
+        );
+      }
+      copiedFinalResponsibleRoleId = sourceVersion.finalResponsibleRoleId;
+    }
+
     const newVersion = await tx.approvalWorkflowVersion.create({
       data: {
         organizationId,
@@ -480,6 +523,7 @@ export async function duplicateWorkflowToCategory(input: DuplicateWorkflowInput)
         versionNumber: 1,
         status: "DRAFT",
         restrictToInitiatingRoles: true,
+        finalResponsibleRoleId: copiedFinalResponsibleRoleId,
       },
     });
 
@@ -556,6 +600,96 @@ export async function duplicateWorkflowToCategory(input: DuplicateWorkflowInput)
 
     return { workflow: newWorkflow, version: hydratedVersion };
   }, { timeout: 15000, maxWait: 10000 });
+}
+
+/**
+ * Updates the configured final responsible role on a DRAFT Fuel or Maintenance workflow version.
+ * Rejects Transportation categories, System Default workflows, published/archived versions,
+ * and invalid/inactive/cross-organization roles.
+ */
+export async function setDraftFinalResponsibleRole(
+  input: SetFinalResponsibleRoleInput,
+) {
+  const { organizationId, versionId, finalResponsibleRoleId, actorId } = input;
+
+  return prisma.$transaction(async (tx) => {
+    const version = await tx.approvalWorkflowVersion.findFirst({
+      where: { id: versionId, organizationId },
+      include: { workflow: true },
+    });
+
+    if (!version) {
+      throw new WorkflowNotFoundError("Workflow version not found.");
+    }
+
+    assertOrganizationOwnedWorkflow(version.workflow);
+
+    if (version.status !== "DRAFT") {
+      throw new WorkflowImmutableError(
+        `Cannot modify final responsible role on a ${version.status.toLowerCase()} workflow version.`,
+      );
+    }
+
+    if (!isFinalResponsibilityEligibleCategory(version.workflow.category)) {
+      throw new WorkflowValidationError(
+        "Configurable final responsibility is only available for FUEL_REQUEST and MAINTENANCE_REQUEST workflows. Transportation retains its fixed Transport Manager handover.",
+      );
+    }
+
+    const trimmedRoleId = finalResponsibleRoleId?.trim() || null;
+    let roleName: string | null = null;
+    if (trimmedRoleId) {
+      const roleCheck = await validateFinalResponsibleRoleForConfig({
+        organizationId,
+        roleId: trimmedRoleId,
+        tx,
+      });
+      if (!roleCheck.valid) {
+        throw new WorkflowValidationError(
+          roleCheck.error ?? "Invalid final responsible role.",
+        );
+      }
+      roleName = roleCheck.role?.name ?? null;
+    }
+
+    const previousRoleId = version.finalResponsibleRoleId ?? null;
+
+    const updated = await tx.approvalWorkflowVersion.update({
+      where: { id: version.id },
+      data: {
+        finalResponsibleRoleId: trimmedRoleId,
+      },
+      include: {
+        finalResponsibleRole: {
+          select: { id: true, name: true, slug: true, status: true },
+        },
+      },
+    });
+
+    const actorLabel = await resolveWorkflowActorLabel(
+      tx,
+      organizationId,
+      actorId,
+    );
+    await recordWorkflowConfigAuditEvent(tx, {
+      organizationId,
+      workflowId: version.workflowId,
+      versionId: version.id,
+      action: "FINAL_RESPONSIBLE_ROLE_UPDATED",
+      actorId: actorId ?? null,
+      actorLabel,
+      entityLabel: `${version.workflow.name} (v${version.versionNumber})`,
+      metadata: {
+        category: version.workflow.category,
+        versionNumber: version.versionNumber,
+        previousFinalResponsibleRoleId: previousRoleId,
+        finalResponsibleRoleId: trimmedRoleId,
+        finalResponsibleRoleName: roleName,
+      },
+    });
+
+    return updated;
+  });
 }
 
 /**
@@ -1097,6 +1231,28 @@ export async function validateWorkflowVersionInternal(params: {
     errors.push("Workflow must contain at least one active approval stage.");
   }
 
+  // Final responsibility validation (Phase 1: mandatory for Fuel & Maintenance; forbidden for Transportation)
+  if (isFinalResponsibilityEligibleCategory(wf.category)) {
+    if (!version.finalResponsibleRoleId) {
+      errors.push(
+        `A valid final responsible role must be configured before publishing or activating a ${wf.category} workflow.`,
+      );
+    } else {
+      const roleCheck = await validateFinalResponsibleRoleForConfig({
+        organizationId,
+        roleId: version.finalResponsibleRoleId,
+        tx,
+      });
+      if (!roleCheck.valid) {
+        errors.push(roleCheck.error ?? "Invalid final responsible role.");
+      }
+    }
+  } else if (version.finalResponsibleRoleId) {
+    errors.push(
+      "Configurable final responsibility is only allowed for FUEL_REQUEST and MAINTENANCE_REQUEST workflows. Transportation retains its fixed Transport Manager handover.",
+    );
+  }
+
   // Consecutive stage ordering 1..N
   const orders = version.stages.map((s) => s.stageOrder);
   for (let i = 0; i < orders.length; i++) {
@@ -1390,6 +1546,9 @@ export async function createDraftFromVersion(input: CreateDraftFromVersionInput)
         versionNumber: nextVersionNumber,
         status: "DRAFT",
         restrictToInitiatingRoles: sourceVersion.restrictToInitiatingRoles,
+        finalResponsibleRoleId: isFinalResponsibilityEligibleCategory(workflow.category)
+          ? sourceVersion.finalResponsibleRoleId
+          : null,
       },
     });
 

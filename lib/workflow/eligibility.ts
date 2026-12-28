@@ -10,6 +10,7 @@ import {
 import type {
   ApproverEligibilityResult,
   EvaluateEligibilityParams,
+  FinalResponsibleEligibilityResult,
   InitiatorEligibilityResult,
 } from "./types";
 
@@ -825,4 +826,271 @@ export async function validateInitiatingRoleUsersForPublish(params: {
   }
 
   return errors;
+}
+
+/**
+ * Validates that a role ID is eligible to be configured as the final responsible
+ * role for a Fuel or Maintenance workflow version (same org, exists, active, not deleted).
+ */
+export async function validateFinalResponsibleRoleForConfig(params: {
+  organizationId: string;
+  roleId: string;
+  tx?: Prisma.TransactionClient;
+}): Promise<{ valid: boolean; error?: string; role?: { id: string; name: string; status: string } }> {
+  const { organizationId, roleId, tx = prisma } = params;
+
+  const trimmed = roleId.trim();
+  if (!trimmed) {
+    return { valid: false, error: "Final responsible role ID is required." };
+  }
+
+  const role = await tx.organizationRole.findFirst({
+    where: {
+      id: trimmed,
+      organizationId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+    },
+  });
+
+  if (!role) {
+    return {
+      valid: false,
+      error: `Final responsible role "${trimmed}" was not found in this organization.`,
+    };
+  }
+
+  if (role.status !== "ACTIVE") {
+    return {
+      valid: false,
+      error: `Final responsible role "${role.name}" is inactive and cannot be selected.`,
+    };
+  }
+
+  return { valid: true, role };
+}
+
+/**
+ * Server-side eligibility check for a user attempting to make the final
+ * responsibility decision on a Fuel or Maintenance workflow instance.
+ *
+ * Enforces:
+ * 1. Self-approval prohibition (requester cannot decide their own request).
+ * 2. Organization tenant boundary and active organization.
+ * 3. Active non-deleted user account; System Administrators excluded.
+ * 4. Configured role exists in the same organization, is ACTIVE, and not deleted.
+ * 5. User currently holds an ACTIVE role assignment for that exact roleId within scope.
+ *    Unrelated permissions never grant final responsibility authority.
+ */
+export async function evaluateFinalResponsibleEligibility(params: {
+  organizationId: string;
+  roleId: string;
+  userId: string;
+  requesterId?: string;
+  departmentId?: string | null;
+  tx?: Prisma.TransactionClient;
+}): Promise<FinalResponsibleEligibilityResult> {
+  const {
+    organizationId,
+    roleId,
+    userId,
+    requesterId,
+    departmentId,
+    tx = prisma,
+  } = params;
+
+  if (requesterId && userId === requesterId) {
+    return {
+      eligible: false,
+      reason: "Self-approval is prohibited. Requesters cannot make the final responsibility decision on their own requests.",
+    };
+  }
+
+  const user = await tx.user.findFirst({
+    where: {
+      id: userId,
+      organizationId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      role: true,
+      status: true,
+      organization: {
+        select: {
+          status: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
+
+  if (
+    !user ||
+    !user.organization ||
+    user.organization.deletedAt !== null ||
+    user.organization.status !== "ACTIVE"
+  ) {
+    return {
+      eligible: false,
+      reason: "User not found or does not belong to an active organization.",
+    };
+  }
+
+  if (user.status !== "ACTIVE") {
+    return {
+      eligible: false,
+      reason: "User account is not active.",
+    };
+  }
+
+  if (user.role === "SYSTEM_ADMINISTRATOR") {
+    return {
+      eligible: false,
+      reason: "System administrators cannot make organization final responsibility decisions.",
+    };
+  }
+
+  const role = await tx.organizationRole.findFirst({
+    where: {
+      id: roleId,
+      organizationId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      name: true,
+      status: true,
+    },
+  });
+
+  if (!role || role.status !== "ACTIVE") {
+    return {
+      eligible: false,
+      reason: "Configured final responsible role is inactive, deleted, or missing from this organization.",
+    };
+  }
+
+  const assignments = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      userId,
+      roleId,
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+    },
+    include: {
+      department: {
+        select: {
+          id: true,
+          status: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
+
+  const hasValidAssignment = assignments.some((assignment) => {
+    if (assignment.departmentId === null) {
+      return true;
+    }
+    return Boolean(
+      departmentId &&
+        assignment.departmentId === departmentId &&
+        assignment.department &&
+        assignment.department.status === "ACTIVE" &&
+        assignment.department.deletedAt === null,
+    );
+  });
+
+  if (!hasValidAssignment) {
+    return {
+      eligible: false,
+      reason: `User does not hold an active "${role.name}" role assignment required for final responsibility.`,
+    };
+  }
+
+  return {
+    eligible: true,
+    roleId: role.id,
+    roleName: role.name,
+  };
+}
+
+/**
+ * Resolves all distinct eligible active user IDs holding the configured final
+ * responsible role in the organization (excluding requester and System Admins).
+ */
+export async function getEligibleFinalResponsibleUserIds(params: {
+  organizationId: string;
+  roleId: string;
+  requesterId?: string;
+  departmentId?: string | null;
+  tx?: Prisma.TransactionClient;
+}): Promise<string[]> {
+  const { organizationId, roleId, requesterId, departmentId, tx = prisma } = params;
+
+  const role = await tx.organizationRole.findFirst({
+    where: {
+      id: roleId,
+      organizationId,
+      status: "ACTIVE",
+      deletedAt: null,
+    },
+    select: { id: true },
+  });
+
+  if (!role) return [];
+
+  const assignments = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      roleId,
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: {
+      userId: true,
+      departmentId: true,
+      department: {
+        select: {
+          status: true,
+          deletedAt: true,
+        },
+      },
+    },
+  });
+
+  const eligibleIds = new Set<string>();
+  for (const assignment of assignments) {
+    if (requesterId && assignment.userId === requesterId) continue;
+    if (assignment.departmentId === null) {
+      eligibleIds.add(assignment.userId);
+    } else if (
+      departmentId &&
+      assignment.departmentId === departmentId &&
+      assignment.department &&
+      assignment.department.status === "ACTIVE" &&
+      assignment.department.deletedAt === null
+    ) {
+      eligibleIds.add(assignment.userId);
+    }
+  }
+
+  return Array.from(eligibleIds);
 }

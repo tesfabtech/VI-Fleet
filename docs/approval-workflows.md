@@ -53,3 +53,46 @@ Every organization receives an isolated tenant-scoped Protected System Default (
 ### 6. Targeted Notifications & Workflow Trash
 - `lib/workflow/notifications.ts` writes recipient-targeted, idempotent `Alert` rows (`recipientUserId`, `entityType`, `entityId`, `actionUrl`, `idempotencyKey`) surfaced via `/api/v1/notifications` in `ManagementDashboardShell`.
 - Workflows and draft stages use dedicated Workflow Trash (`/organization/workflows/trash`) with `WorkflowConfigAuditEvent` logging and dependency-checked permanent deletion.
+
+## Configurable Final Responsibility & Category Toggle (Issue #83 — Phase 1)
+
+### 1. Definition
+**Final Responsibility** is a separately configured organization role (`ApprovalWorkflowVersion.finalResponsibleRoleId`) that makes the final **Approve** or **Reject** decision for `FUEL_REQUEST` and `MAINTENANCE_REQUEST` workflows *after* all configured intermediate approval stages complete.
+- It is **not** an intermediate approval stage.
+- It is **not** an individual user assignment.
+- It does **not** grant unrelated RBAC permissions or operational fulfillment permissions.
+- All workflows must still contain at least one active intermediate approval stage (zero-stage direct handover is **not** part of Phase 1).
+
+### 2. Category Groups & Administration Toggle
+On `/organization/workflows`, a presentation-only two-group toggle (`?group=transportation` | `?group=fuel-maintenance`) organizes the seven predefined categories:
+- **Transportation (5):** `NORMAL`, `EMERGENCY`, `EXECUTIVE`, `FIELD_OPERATION`, `LOGISTICS` (retains fixed Transport Manager handover; no configurable final responsibility).
+- **Fuel & Maintenance (2):** `FUEL_REQUEST`, `MAINTENANCE_REQUEST` (supports independent configurable final responsible role).
+
+### 3. Configuration & Version Immutability
+- Administrators **must** configure `finalResponsibleRoleId` per category on `DRAFT` workflow versions via `/organization/workflows/[id]` (visually separate from intermediate approval stages) before publishing or activating a `FUEL_REQUEST` or `MAINTENANCE_REQUEST` workflow.
+- Roles are validated server-side to exist, belong to the same organization, be `ACTIVE`, and not be soft-deleted. Cross-organization, inactive, and invalid roles are rejected.
+- Attempts to configure `finalResponsibleRoleId` on Transportation categories or the Protected System Default workflow are rejected.
+- Published versions remain immutable. Existing workflow instances remain pinned to the `workflowVersionId` they started on, so newer versions do not silently alter pending or historical requests.
+- Draft cloning and Fuel/Maintenance workflow duplication preserve `finalResponsibleRoleId` only when the destination category is eligible for final responsibility (never copied into Transportation).
+
+### 4. Runtime Lifecycle & Separation from Fulfillment
+- When the last applicable intermediate stage completes on a `FUEL_REQUEST` or `MAINTENANCE_REQUEST`, the pinned `workflowVersion.finalResponsibleRoleId` is loaded and the instance transitions to `FINAL_RESPONSIBILITY_PENDING` (not `APPROVED`).
+- If a Fuel or Maintenance workflow version reaches runtime without a configured `finalResponsibleRoleId`, the engine **fails closed** with `WorkflowValidationError` and never silently approves the request.
+- Eligible active users holding the configured role in the same organization (excluding the requester and System Administrators) are resolved dynamically at runtime and notified idempotently.
+- At decision time, eligibility is revalidated inside a `FOR UPDATE` row-locked transaction with conditional atomic update (`status = FINAL_RESPONSIBILITY_PENDING AND final_decision_at IS NULL`) to prevent duplicate, concurrent, or stale-role decisions.
+- Legacy intermediate decision service methods (`approveFuelRequest`, `rejectFuelRequest`, `decideMaintenanceRequest`) explicitly reject `FINAL_RESPONSIBILITY_PENDING` requests with `ConflictError` so final responsibility cannot be bypassed.
+- **Fuel lifecycle:** Final approval transitions the `FuelRequest` to `APPROVED` only. Fuel purchase, receipt evidence submission, verification, and fulfillment remain separate operations.
+- **Maintenance lifecycle:** Final approval transitions the `MaintenanceRequest` to `APPROVED` only. Scheduling, execution, completion reporting, cost reporting, and verification remain separate operations.
+- **Rejection:** Final responsibility rejection transitions the instance and business request to `REJECTED` with a required reason and notifies the requester and prior participating approvers.
+
+### 5. Missing Eligible Users & Recovery
+If no eligible active user holds the configured final responsible role when a request enters `FINAL_RESPONSIBILITY_PENDING`:
+- The request stays `FINAL_RESPONSIBILITY_PENDING` (never auto-approved, auto-rejected, or reassigned to an unrelated role or System Administrator).
+- `finalResponsibilityBlockedReason` is recorded on the instance. Detailed operational warnings and recovery instructions are displayed only to administrators holding `ORG_ROLES_MANAGE`; other viewers see a neutral `"Pending final review"` status.
+- An append-only `FINAL_RESPONSIBILITY_NO_ELIGIBLE_USERS` workflow event is recorded.
+- Authorized organization administrators are notified idempotently (`WORKFLOW_FINAL_RESPONSIBILITY_MISSING_USERS`).
+- When an active assignment for that exact role is later created via `assignRolesToUser()`, `notifyFinalResponsibilityRecoveryForRole()` revalidates eligibility on bounded pending instances (`take: 50`), clears `finalResponsibilityBlockedReason`, and sends idempotent recovery alerts without auto-approving or advancing the workflow.
+
+### 6. Audit Events
+- Configuration changes record `FINAL_RESPONSIBLE_ROLE_UPDATED` in `WorkflowConfigAuditEvent`.
+- Runtime transitions record `FINAL_RESPONSIBILITY_ENTERED`, `FINAL_RESPONSIBILITY_NO_ELIGIBLE_USERS`, `FINAL_RESPONSIBILITY_DECISION_RECORDED`, and `FINAL_RESPONSIBILITY_APPROVED` / `FINAL_RESPONSIBILITY_REJECTED` in `ApprovalWorkflowEvent`.

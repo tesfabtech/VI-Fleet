@@ -16,6 +16,8 @@ import {
 } from "@/lib/rbac";
 import {
   createIdempotentAlert,
+  notifyFinalResponsibilityEntered,
+  notifyFinalResponsibilityMissingUsers,
   notifyOperationalWorkflowApproved,
   notifyStageEntered,
   notifyWorkflowRejected,
@@ -201,6 +203,40 @@ export async function startCorrectiveMaintenanceWorkflowInTx(params: {
       entityType: "MAINTENANCE_REQUEST",
       isResubmission: false,
     });
+    return { workflowInstance: started.instance, autoApproved: false };
+  }
+
+  if (
+    started.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+    started.finalResponsibleRoleId
+  ) {
+    if (started.missingEligibleUsers) {
+      await notifyFinalResponsibilityMissingUsers({
+        tx,
+        organizationId,
+        instanceId: started.instance.id,
+        workflowId: started.instance.workflowId,
+        cycleNumber: started.cycle.cycleNumber,
+        finalResponsibleRoleId: started.finalResponsibleRoleId,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: requestId,
+        requestTitle: title,
+      });
+    } else {
+      await notifyFinalResponsibilityEntered({
+        tx,
+        organizationId,
+        instanceId: started.instance.id,
+        cycleNumber: started.cycle.cycleNumber,
+        finalResponsibleRoleId: started.finalResponsibleRoleId,
+        requesterId,
+        departmentId: null,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: requestId,
+        requestTitle: title,
+        eligibleUserIds: started.eligibleFinalUserIds,
+      });
+    }
     return { workflowInstance: started.instance, autoApproved: false };
   }
 
@@ -435,6 +471,60 @@ export async function resubmitCorrectiveMaintenanceRequestInTx(params: {
       isResubmission: true,
     });
 
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: false,
+    };
+  }
+
+  if (
+    resubmitted.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+    resubmitted.finalResponsibleRoleId
+  ) {
+    const updated = await tx.maintenanceRequest.update({
+      where: { id: existing.id },
+      data: {
+        title: nextTitle,
+        description: nextDescription,
+        issueCategory: nextIssueCategory,
+        urgency: nextUrgency,
+        estimatedCost: nextEstimatedCost,
+        odometer: nextOdometer,
+        preferredServiceDate: nextPreferredServiceDate,
+        status: "PENDING",
+        rejectionReason: null,
+      },
+    });
+
+    if (resubmitted.missingEligibleUsers) {
+      await notifyFinalResponsibilityMissingUsers({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        workflowId: wfInstance.workflowId,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        finalResponsibleRoleId: resubmitted.finalResponsibleRoleId,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: nextTitle,
+      });
+    } else {
+      await notifyFinalResponsibilityEntered({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        finalResponsibleRoleId: resubmitted.finalResponsibleRoleId,
+        requesterId,
+        departmentId: wfInstance.departmentId,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: nextTitle,
+        eligibleUserIds: resubmitted.eligibleFinalUserIds,
+      });
+    }
     return {
       request: updated,
       workflowInstance: resubmitted.instance,
@@ -865,6 +955,12 @@ export async function decideMaintenanceRequest(
         );
       }
 
+      if (wfInstance.status === "FINAL_RESPONSIBILITY_PENDING") {
+        throw new ConflictError(
+          `This corrective maintenance request has completed all intermediate approval stages and is pending a final responsibility decision. Use the final responsibility ${input.action.toLowerCase()} action instead.`,
+        );
+      }
+
       const trimmedReason = input.reason?.trim() ?? null;
       const decisionResult = await recordApprovalDecision({
         organizationId,
@@ -899,6 +995,40 @@ export async function decideMaintenanceRequest(
             requestEntityId: existing.id,
             entityType: "MAINTENANCE_REQUEST",
             isResubmission: false,
+          });
+        }
+        return existing;
+      }
+
+      if (
+        decisionResult.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+        decisionResult.finalResponsibleRoleId
+      ) {
+        if (decisionResult.missingEligibleUsers) {
+          await notifyFinalResponsibilityMissingUsers({
+            tx,
+            organizationId,
+            instanceId: wfInstance.id,
+            workflowId: wfInstance.workflowId,
+            cycleNumber: decisionResult.stageInstance.cycleNumber,
+            finalResponsibleRoleId: decisionResult.finalResponsibleRoleId,
+            entityType: "MAINTENANCE_REQUEST",
+            requestEntityId: existing.id,
+            requestTitle: existing.title,
+          });
+        } else {
+          await notifyFinalResponsibilityEntered({
+            tx,
+            organizationId,
+            instanceId: wfInstance.id,
+            cycleNumber: decisionResult.stageInstance.cycleNumber,
+            finalResponsibleRoleId: decisionResult.finalResponsibleRoleId,
+            requesterId: existing.requestedById,
+            departmentId: wfInstance.departmentId,
+            entityType: "MAINTENANCE_REQUEST",
+            requestEntityId: existing.id,
+            requestTitle: existing.title,
+            eligibleUserIds: decisionResult.eligibleFinalUserIds,
           });
         }
         return existing;

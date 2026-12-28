@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import {
   ADDITIONAL_CATEGORIES,
   getCategoryDefinition,
+  isFinalResponsibilityEligibleCategory,
   parseTransportationRequestCategory,
   TRANSPORTATION_REQUEST_CATEGORY_VALUES,
 } from "./categories";
@@ -130,6 +131,14 @@ function validatePublishedWorkflowReady(wf: ApprovalWorkflowWithVersion) {
   if (wf.currentVersion.stages.length === 0) {
     throw new WorkflowValidationError(
       `Approval workflow "${wf.name}" published version (v${wf.currentVersion.versionNumber}) has no active stages.`,
+    );
+  }
+  if (
+    isFinalResponsibilityEligibleCategory(wf.category) &&
+    !wf.currentVersion.finalResponsibleRoleId
+  ) {
+    throw new WorkflowValidationError(
+      `Approval workflow "${wf.name}" published version (v${wf.currentVersion.versionNumber}) is missing a required final responsible role.`,
     );
   }
 }
