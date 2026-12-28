@@ -667,11 +667,12 @@ model Organization {
 // ============================================================
 
 model OrganizationApplication {
-  id               String  @id @default(uuid()) @db.Uuid
-  organizationName String  @map("organization_name") @db.VarChar(150)
-  contactEmail     String  @map("contact_email") @db.VarChar(255)
-  phone            String? @db.VarChar(30)
-  description      String?
+  id                String  @id @default(uuid()) @db.Uuid
+  applicationNumber String  @unique @map("application_number") @db.VarChar(32)
+  organizationName  String  @map("organization_name") @db.VarChar(150)
+  contactEmail      String  @map("contact_email") @db.VarChar(255)
+  phone             String? @db.VarChar(30)
+  description       String?
 
   organizationType OrganizationType?
   website          String?           @db.VarChar(255)
@@ -692,7 +693,8 @@ model OrganizationApplication {
   status        OrganizationApplicationStatus @default(PENDING)
   paymentStatus OrganizationPaymentStatus     @default(NOT_REQUIRED) @map("payment_status")
 
-  reviewNotes String? @map("review_notes")
+  rejectionReason String? @map("rejection_reason")
+  reviewNotes     String? @map("review_notes")
 
   reviewedById String?   @map("reviewed_by_id") @db.Uuid
   reviewedAt   DateTime? @map("reviewed_at") @db.Timestamptz(6)
