@@ -154,7 +154,7 @@ export default async function OrganizationRolesPage({
                 <circle cx="8.5" cy="7" r="4" />
                 <polyline points="17 11 19 13 23 9" />
               </svg>
-              Role Assignments
+              User Access Management
             </Link>
           )}
           <Link

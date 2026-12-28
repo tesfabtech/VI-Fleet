@@ -423,7 +423,7 @@ export default async function CustomWorkspaceDashboardPage() {
                     className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs transition hover:border-blue-300"
                   >
                     <p className="text-sm font-semibold text-slate-900">
-                      Role Assignments
+                      User Access Management
                     </p>
                     <p className="mt-1 text-2xl font-bold text-emerald-600">
                       {data.adminSummary.activeRoleAssignmentsCount}

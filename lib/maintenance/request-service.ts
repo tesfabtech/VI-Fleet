@@ -9,6 +9,7 @@ import {
   ValidationError,
 } from "@/lib/driver-trip/types";
 import { isPreventiveMaintenanceEligible } from "./business-logic";
+import { lockDriverRows, lockVehicleRows } from "@/lib/trips/scheduling-service";
 import {
   PERMISSIONS,
   requireAuthorizationContext,
@@ -552,6 +553,12 @@ export async function createMaintenanceRequest(
       }
     }
 
+    // Acquire shared row locks in global order (vehicles → drivers) before reading/validating
+    await lockVehicleRows(tx, organizationId, [input.vehicleId]);
+    if (input.driverId) {
+      await lockDriverRows(tx, organizationId, [input.driverId]);
+    }
+
     // Validate vehicle exists and belongs to organization
     const vehicle = await tx.vehicle.findFirst({
       where: {
@@ -960,43 +967,9 @@ export async function decideMaintenanceRequest(
       return existing;
     }
 
-    const now = new Date();
-    const updated = await tx.maintenanceRequest.update({
-      where: { id: existing.id },
-      data: {
-        status: input.action === "APPROVE" ? "APPROVED" : "REJECTED",
-        approvedById: actor.userId,
-        approvedAt: now,
-        rejectionReason:
-          input.action === "REJECT" ? input.reason?.trim() ?? null : null,
-      },
-    });
-
-    // Notify the requester of the approval/rejection decision
-    await createIdempotentAlert({
-      tx,
-      organizationId,
-      recipientUserId: existing.requestedById,
-      alertType:
-        input.action === "APPROVE"
-          ? "MAINTENANCE_REQUEST_APPROVED"
-          : "MAINTENANCE_REQUEST_REJECTED",
-      severity: input.action === "APPROVE" ? "INFO" : "WARNING",
-      title:
-        input.action === "APPROVE"
-          ? `Maintenance Request Approved: ${existing.title}`
-          : `Maintenance Request Rejected: ${existing.title}`,
-      message:
-        input.action === "APPROVE"
-          ? `Your maintenance request "${existing.title}" has been approved.`
-          : `Your maintenance request "${existing.title}" was rejected. Reason: ${input.reason?.trim() ?? "No reason provided."}`,
-      entityType: "MAINTENANCE_REQUEST",
-      entityId: existing.id,
-      actionUrl: `/transport/maintenance/requests/${existing.id}`,
-      idempotencyKey: `mr:${existing.id}:decided:${actor.userId}`,
-    });
-
-    return updated;
+    throw new ConflictError(
+      "This maintenance request has no associated approval workflow instance and cannot be decided directly.",
+    );
   }, { timeout: 15000, maxWait: 10000 });
 }
 
@@ -1011,7 +984,7 @@ export async function completeMaintenanceRequest(
   linkedRecordId?: string | null,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+  context.requirePermission(PERMISSIONS.MAINTENANCE_UPDATE, {
     organizationId,
   });
 
@@ -1282,7 +1255,7 @@ export async function scheduleMaintenanceRequest(
   schedulingNotes?: string | null,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+  context.requirePermission(PERMISSIONS.MAINTENANCE_UPDATE, {
     organizationId,
   });
 
@@ -1354,9 +1327,22 @@ export async function cancelMaintenanceRequest(
   requestId: string,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_CREATE, {
+  const canManageOrApprove =
+    context.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+      organizationId,
+    }) ||
+    context.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_REJECT, {
+      organizationId,
+    });
+  const canCreate = context.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_CREATE, {
     organizationId,
   });
+
+  if (!canManageOrApprove && !canCreate) {
+    throw new ForbiddenError(
+      "You do not have permission to cancel this maintenance request.",
+    );
+  }
 
   return prisma.$transaction(async (tx) => {
     await lockMaintenanceRequestRow(tx, organizationId, requestId);
@@ -1372,6 +1358,13 @@ export async function cancelMaintenanceRequest(
     if (!existing) {
       throw new NotFoundError(
         "Maintenance request not found or does not belong to your organization.",
+      );
+    }
+
+    // Requesters may cancel only their own requests unless they hold managerial/approval authority
+    if (!canManageOrApprove && existing.requestedById !== actor.userId) {
+      throw new ForbiddenError(
+        "You can only cancel maintenance requests that you submitted.",
       );
     }
 
@@ -1417,7 +1410,7 @@ export async function startMaintenanceWork(
   requestId: string,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+  context.requirePermission(PERMISSIONS.MAINTENANCE_UPDATE, {
     organizationId,
   });
 

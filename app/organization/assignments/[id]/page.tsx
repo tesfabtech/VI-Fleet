@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import {
+  filterAssignableRolesForUser,
   getAuthorizationContext,
   getUserAssignmentDetails,
   PERMISSIONS,
@@ -36,7 +37,7 @@ const errorMessages: Record<string, string> = {
   "user-suspended": "Cannot assign roles to a suspended user account.",
   "role-required": "Select at least one role to assign.",
   "duplicate-assignment":
-    "The user already has an active assignment for this role and scope.",
+    "This user already has an active, pending, or inactive assignment for this role. Manage the existing assignment instead of creating a duplicate.",
   "driver-profile-missing":
     "An active Driver role requires an active driver profile linked to this user.",
   "department-required":
@@ -56,6 +57,10 @@ const errorMessages: Record<string, string> = {
     "Could not activate role assignment. Ensure the user, role, and department are active.",
   "deactivation-failed": "Could not deactivate role assignment. Please try again.",
   "revocation-failed": "Could not revoke role assignment. Please try again.",
+  "last-admin-protected":
+    "Cannot complete this change because the organization must retain at least one active administrator who can manage roles and users.",
+  "last-dispatcher-protected":
+    "Cannot complete this change because the organization must retain at least one active dispatch authority.",
   "assignment-failed":
     "Failed to assign roles. Please check the inputs and try again.",
   "organization-inactive":
@@ -132,6 +137,11 @@ export default async function UserAssignmentDetailsPage({
     : null;
 
   const { user, assignments, availableRoles, availableDepartments } = details;
+  const assignableRoles = filterAssignableRolesForUser(
+    availableRoles,
+    assignments,
+    availableDepartments.map((d) => d.id),
+  );
 
   const activeAssignments = assignments.filter((a) => a.status === "ACTIVE");
   const pendingAssignments = assignments.filter(
@@ -164,7 +174,7 @@ export default async function UserAssignmentDetailsPage({
         </Link>
         <span>/</span>
         <Link href="/organization/assignments" className="hover:text-slate-800">
-          Role Assignments
+          User Access Management
         </Link>
         <span>/</span>
         <span className="text-slate-800 font-semibold">{user.name}</span>
@@ -212,13 +222,6 @@ export default async function UserAssignmentDetailsPage({
               className="rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50"
             />
           )}
-
-          <AssignRoleModal
-            fixedUser={{ id: user.id, name: user.name }}
-            roles={availableRoles}
-            departments={availableDepartments}
-            returnTo={`/organization/assignments/${user.id}`}
-          />
 
           {canManageUsers && (
             <SoftDeleteModalButton
@@ -301,10 +304,19 @@ export default async function UserAssignmentDetailsPage({
           Member Profile
         </h2>
 
-        <dl className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4 text-sm">
+        <dl className="grid gap-6 sm:grid-cols-2 lg:grid-cols-5 text-sm">
           <div>
             <dt className="text-xs font-medium text-slate-500">Account Status</dt>
             <dd className="mt-1 font-medium text-slate-800">{user.status}</dd>
+          </div>
+
+          <div>
+            <dt className="text-xs font-medium text-slate-500">Phone</dt>
+            <dd className="mt-1 font-medium text-slate-800">
+              {user.phone || (
+                <span className="text-slate-400 italic">Not provided</span>
+              )}
+            </dd>
           </div>
 
           <div>
@@ -317,9 +329,9 @@ export default async function UserAssignmentDetailsPage({
           </div>
 
           <div>
-            <dt className="text-xs font-medium text-slate-500">Active Roles</dt>
+            <dt className="text-xs font-medium text-slate-500">Active / Total Roles</dt>
             <dd className="mt-1 font-semibold text-emerald-700">
-              {activeAssignments.length} active assignment{activeAssignments.length === 1 ? "" : "s"}
+              {activeAssignments.length} active / {assignments.length} total
             </dd>
           </div>
 
@@ -342,12 +354,19 @@ export default async function UserAssignmentDetailsPage({
             </p>
           </div>
 
-          <AssignRoleModal
-            fixedUser={{ id: user.id, name: user.name }}
-            roles={availableRoles}
-            departments={availableDepartments}
-            returnTo={`/organization/assignments/${user.id}`}
-          />
+          {assignableRoles.length === 0 ? (
+            <span className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-600">
+              This user already has all available roles.
+            </span>
+          ) : (
+            <AssignRoleModal
+              fixedUser={{ id: user.id, name: user.name }}
+              roles={assignableRoles}
+              departments={availableDepartments}
+              returnTo={`/organization/assignments/${user.id}`}
+              triggerLabel="Add Another Role"
+            />
+          )}
         </div>
 
         {assignments.length === 0 ? (
@@ -374,20 +393,26 @@ export default async function UserAssignmentDetailsPage({
               This user does not currently hold any assigned roles. Assign a built-in or custom role to grant permissions.
             </p>
             <div className="mt-6">
-              <AssignRoleModal
-                fixedUser={{ id: user.id, name: user.name }}
-                roles={availableRoles}
-                departments={availableDepartments}
-                returnTo={`/organization/assignments/${user.id}`}
-                triggerButton={
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-800"
-                  >
-                    + Assign First Role
-                  </button>
-                }
-              />
+              {assignableRoles.length === 0 ? (
+                <p className="text-sm font-medium text-slate-600">
+                  This user already has all available roles.
+                </p>
+              ) : (
+                <AssignRoleModal
+                  fixedUser={{ id: user.id, name: user.name }}
+                  roles={assignableRoles}
+                  departments={availableDepartments}
+                  returnTo={`/organization/assignments/${user.id}`}
+                  triggerButton={
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-2 rounded-lg bg-blue-700 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-blue-800"
+                    >
+                      Add Another Role
+                    </button>
+                  }
+                />
+              )}
             </div>
           </div>
         ) : (

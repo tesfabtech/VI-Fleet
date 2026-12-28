@@ -12,6 +12,11 @@ import {
 import { prisma } from "@/lib/prisma";
 import type { BuiltInRoleSlug } from "./types";
 import { ForbiddenError } from "./types";
+import {
+  acquireOrganizationRbacLock,
+  assertCanManageViceOrgAdminRole,
+  assertOrganizationContinuityAfterMutation,
+} from "./security-guards";
 
 export interface PendingRoleAssignmentParams {
   organizationId: string;
@@ -722,6 +727,9 @@ export async function assignRolesToUser(
   }
 
   return prisma.$transaction(async (tx) => {
+    // Serialize concurrent role assignment submissions for this organization
+    await acquireOrganizationRbacLock(tx, organizationId);
+
     // 1. Verify target user
     const targetUser = await tx.user.findFirst({
       where: {
@@ -771,6 +779,7 @@ export async function assignRolesToUser(
           id: true,
           name: true,
           slug: true,
+          roleType: true,
           status: true,
           scopeAllowed: true,
         },
@@ -787,6 +796,14 @@ export async function assignRolesToUser(
           `Role "${role.name}" is currently inactive and cannot be assigned.`,
         );
       }
+
+      // Phase 1B: Only an active Organization Administrator may assign Vice Organization Admin
+      await assertCanManageViceOrgAdminRole(tx, {
+        organizationId,
+        actorUserId: assignedById,
+        targetRoleSlug: role.slug,
+        targetRoleType: role.roleType,
+      });
 
       // 3. Validate Scope
       let resolvedDeptId: string | null = null;
@@ -871,13 +888,17 @@ export async function assignRolesToUser(
         }
       }
 
-      // 6. Check for existing assignments for this (user, role, department)
+      // 6. Enforce duplicate prevention server-side per (user, role, resolvedDeptId)
+      // for ACTIVE, PENDING_VERIFICATION, and INACTIVE statuses.
+      // Same role in a DIFFERENT department is allowed for department-scoped roles.
+      // REVOKED rows are terminal historical records and allow creating a new assignment.
       const existing = await tx.userRoleAssignment.findFirst({
         where: {
           organizationId,
           userId: targetUser.id,
           roleId: role.id,
           departmentId: resolvedDeptId,
+          status: { in: ["ACTIVE", "PENDING_VERIFICATION", "INACTIVE"] },
         },
         select: {
           id: true,
@@ -893,47 +914,16 @@ export async function assignRolesToUser(
         }
 
         if (existing.status === "PENDING_VERIFICATION") {
-          if (targetAssignmentStatus === "ACTIVE") {
-            // Activate the pending assignment
-            await tx.userRoleAssignment.update({
-              where: { id: existing.id },
-              data: {
-                status: "ACTIVE",
-                assignedById,
-                assignedAt: new Date(),
-                revokedById: null,
-                revokedAt: null,
-                revocationReason: null,
-              },
-            });
-            assignedCount++;
-            continue;
-          } else {
-            throw new Error(
-              `The user already has a pending verification assignment for role "${role.name}".`,
-            );
-          }
+          throw new Error(
+            `The user already has a pending verification assignment for role "${role.name}".`,
+          );
         }
 
         if (existing.status === "INACTIVE") {
-          // Reactivate the inactive assignment
-          await tx.userRoleAssignment.update({
-            where: { id: existing.id },
-            data: {
-              status: targetAssignmentStatus,
-              assignedById,
-              assignedAt: new Date(),
-              revokedById: null,
-              revokedAt: null,
-              revocationReason: null,
-            },
-          });
-          assignedCount++;
-          continue;
+          throw new Error(
+            `The user already has an inactive assignment for role "${role.name}". Reactivate it from Manage Access instead of creating a duplicate.`,
+          );
         }
-
-        // If existing is REVOKED, terminal state protection prevents updating it.
-        // We fall through and create a brand new assignment record.
       }
 
       // 7. Create new assignment
@@ -1010,6 +1000,14 @@ export async function activateAssignment(
         "Assignment not found or does not belong to your organization.",
       );
     }
+
+    // Phase 1B: Only an active Organization Administrator may activate Vice Organization Admin
+    await assertCanManageViceOrgAdminRole(tx, {
+      organizationId,
+      actorUserId: adminUserId,
+      targetRoleSlug: assignment.role.slug,
+      targetRoleType: assignment.role.roleType,
+    });
 
     // Terminal state protection: REVOKED is permanent
     if (assignment.status === "REVOKED") {
@@ -1150,10 +1148,13 @@ export async function activateAssignment(
  */
 export async function deactivateAssignment(
   organizationId: string,
-  _adminUserId: string,
+  adminUserId: string,
   assignmentId: string,
 ): Promise<UserRoleAssignmentItem> {
   return prisma.$transaction(async (tx) => {
+    // Phase 1C: Serialize concurrent RBAC authority removals per organization
+    await acquireOrganizationRbacLock(tx, organizationId);
+
     const assignment = await tx.userRoleAssignment.findFirst({
       where: {
         id: assignmentId,
@@ -1202,6 +1203,14 @@ export async function deactivateAssignment(
       );
     }
 
+    // Phase 1B: Only an active Organization Administrator may deactivate Vice Organization Admin
+    await assertCanManageViceOrgAdminRole(tx, {
+      organizationId,
+      actorUserId: adminUserId,
+      targetRoleSlug: assignment.role.slug,
+      targetRoleType: assignment.role.roleType,
+    });
+
     if (assignment.status === "REVOKED") {
       throw new Error(
         "Cannot reactivate or modify the status of a permanently revoked role assignment.",
@@ -1211,6 +1220,8 @@ export async function deactivateAssignment(
     if (assignment.status === "INACTIVE") {
       return formatAssignmentItem(assignment);
     }
+
+    const wasActive = assignment.status === "ACTIVE";
 
     // Setting INACTIVE: revocation fields must be null according to DB check constraint
     const updated = await tx.userRoleAssignment.update({
@@ -1258,6 +1269,11 @@ export async function deactivateAssignment(
       },
     });
 
+    // Phase 1C: Verify organization still retains an eligible admin and dispatcher
+    if (wasActive) {
+      await assertOrganizationContinuityAfterMutation(tx, organizationId);
+    }
+
     return formatAssignmentItem(updated);
   });
 }
@@ -1287,6 +1303,9 @@ export async function revokeAssignment(
   }
 
   return prisma.$transaction(async (tx) => {
+    // Phase 1C: Serialize concurrent RBAC authority removals per organization
+    await acquireOrganizationRbacLock(tx, organizationId);
+
     const assignment = await tx.userRoleAssignment.findFirst({
       where: {
         id: assignmentId,
@@ -1335,9 +1354,19 @@ export async function revokeAssignment(
       );
     }
 
+    // Phase 1B: Only an active Organization Administrator may revoke Vice Organization Admin
+    await assertCanManageViceOrgAdminRole(tx, {
+      organizationId,
+      actorUserId: adminUserId,
+      targetRoleSlug: assignment.role.slug,
+      targetRoleType: assignment.role.roleType,
+    });
+
     if (assignment.status === "REVOKED") {
       throw new Error("This role assignment has already been permanently revoked.");
     }
+
+    const wasActive = assignment.status === "ACTIVE";
 
     const updated = await tx.userRoleAssignment.update({
       where: { id: assignmentId },
@@ -1383,6 +1412,11 @@ export async function revokeAssignment(
         },
       },
     });
+
+    // Phase 1C: Verify organization still retains an eligible admin and dispatcher
+    if (wasActive) {
+      await assertOrganizationContinuityAfterMutation(tx, organizationId);
+    }
 
     return formatAssignmentItem(updated);
   });

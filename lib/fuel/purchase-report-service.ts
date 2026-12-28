@@ -239,9 +239,8 @@ export async function createFuelPurchaseReport(
       },
     });
 
-    // Transition the fuel request to FULFILLED (completed) once purchase
-    // information has been submitted. Preserve the original purchaseActionAt
-    // if the driver already confirmed the purchase via the Purchase button.
+    // Keep the fuel request in PURCHASED status while the purchase report awaits verification.
+    // Transition to FULFILLED occurs only after successful expenditure verification.
     await tx.fuelRequest.update({
       where: {
         organizationId_id: {
@@ -250,7 +249,7 @@ export async function createFuelPurchaseReport(
         },
       },
       data: {
-        status: "FULFILLED",
+        status: fuelRequest.status === "FULFILLED" ? "FULFILLED" : "PURCHASED",
         purchaseActionAt: fuelRequest.purchaseActionAt ?? new Date(),
         purchaseActionById: fuelRequest.driverId ?? null,
       },
@@ -280,8 +279,8 @@ export async function createFuelPurchaseReport(
 
 /**
  * Submit verification decision on a fuel purchase report.
- * Requester cannot verify their own report.
- * VerificationStatus only has PENDING, VERIFIED, RETURNED - REJECTED maps to REJECTED status.
+ * Submitter cannot verify their own report.
+ * On VERIFY, transitions the linked FuelRequest to FULFILLED atomically.
  */
 export async function verifyFuelPurchaseReport(
   organizationId: string,
@@ -337,9 +336,8 @@ export async function verifyFuelPurchaseReport(
       newStatus = "SUBMITTED";
       newVerificationStatus = "RETURNED";
     } else {
-      // REJECT - VerificationStatus doesn't have REJECTED, use RETURNED as closest
       newStatus = "REJECTED";
-      newVerificationStatus = "RETURNED";
+      newVerificationStatus = "REJECTED";
     }
 
     const updated = await tx.fuelPurchaseReport.update({
@@ -352,6 +350,21 @@ export async function verifyFuelPurchaseReport(
         verificationNotes: input.notes ?? null,
       },
     });
+
+    // Successful verification completes the fuel request lifecycle
+    if (input.action === "VERIFY") {
+      await tx.fuelRequest.update({
+        where: {
+          organizationId_id: {
+            organizationId,
+            id: existing.fuelRequestId,
+          },
+        },
+        data: {
+          status: "FULFILLED",
+        },
+      });
+    }
 
     return updated;
   }, { timeout: 15000, maxWait: 10000 });

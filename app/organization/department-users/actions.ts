@@ -10,7 +10,14 @@ import {
   sendEmailVerificationEmail,
 } from "@/lib/gmail-email";
 import { prisma } from "@/lib/prisma";
-import { createPendingRoleAssignment, getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import {
+  acquireOrganizationRbacLock,
+  assertOrganizationContinuityAfterMutation,
+  createPendingRoleAssignment,
+  getAuthorizationContext,
+  LockoutProtectionError,
+  PERMISSIONS,
+} from "@/lib/rbac";
 
 const BASE_PATH = "/organization/department-users";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -305,10 +312,34 @@ export async function updateDepartmentUserStatus(fd: FormData) {
     done(path, "error", "invalid-department");
   }
 
-  await prisma.user.updateMany({
-    where: { id: user.id, organizationId, role: "DEPARTMENT_USER", deletedAt: null },
-    data: { status },
-  });
+  if (status === UserStatus.INACTIVE || status === UserStatus.SUSPENDED) {
+    try {
+      await prisma.$transaction(async (tx) => {
+        await acquireOrganizationRbacLock(tx, organizationId);
+        await tx.user.updateMany({
+          where: { id: user.id, organizationId, role: "DEPARTMENT_USER", deletedAt: null },
+          data: { status },
+        });
+        await assertOrganizationContinuityAfterMutation(tx, organizationId);
+      });
+    } catch (err) {
+      if (err instanceof LockoutProtectionError) {
+        done(
+          path,
+          "error",
+          err.guard === "ADMIN_LOCKOUT"
+            ? "last-admin-protected"
+            : "last-dispatcher-protected",
+        );
+      }
+      throw err;
+    }
+  } else {
+    await prisma.user.updateMany({
+      where: { id: user.id, organizationId, role: "DEPARTMENT_USER", deletedAt: null },
+      data: { status },
+    });
+  }
 
   done(path, "message", "status-updated");
 }

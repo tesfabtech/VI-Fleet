@@ -1,6 +1,10 @@
 import type { Prisma, RoleAssignmentStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { BUILT_IN_ROLES } from "@/lib/rbac";
+import {
+  acquireOrganizationRbacLock,
+  assertOrganizationContinuityAfterMutation,
+  BUILT_IN_ROLES,
+} from "@/lib/rbac";
 import { recordArchiveAuditEvent } from "../audit";
 import type {
   ArchiveActor,
@@ -443,6 +447,9 @@ export const userArchiveHandler: ArchiveEntityHandler = {
       .map((a) => a.id);
 
     if (activeAssignmentIds.length > 0 || pendingAssignmentIds.length > 0) {
+      if (activeAssignmentIds.length > 0) {
+        await acquireOrganizationRbacLock(tx, actor.organizationId);
+      }
       await tx.userRoleAssignment.updateMany({
         where: {
           organizationId: actor.organizationId,
@@ -454,6 +461,12 @@ export const userArchiveHandler: ArchiveEntityHandler = {
           status: "INACTIVE",
         },
       });
+      if (activeAssignmentIds.length > 0) {
+        await assertOrganizationContinuityAfterMutation(
+          tx,
+          actor.organizationId,
+        );
+      }
     }
 
     const entityLabel = formatPersonName(user);

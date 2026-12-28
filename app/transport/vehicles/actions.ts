@@ -12,6 +12,10 @@ import {
   updateVehicleWithGps,
   type CreatedGpsDeviceTokenInfo,
 } from "@/lib/vehicles/vehicle-service";
+import {
+  archiveVehicle,
+  VehicleArchivalBlockedError,
+} from "@/lib/vehicles/archival-service";
 import { validateVehicleForm } from "@/lib/vehicles/validation";
 import {
   getAuthorizationContext,
@@ -203,4 +207,29 @@ export async function updateVehicle(
   const returnFrom = readText(formData, "returnFrom");
   const suffix = returnFrom === "list" ? "&from=list" : "";
   redirect(`/transport/vehicles/${id}?success=updated${suffix}`);
+}
+
+export async function archiveVehicleAction(formData: FormData): Promise<void> {
+  const id = readText(formData, "vehicleId");
+  if (!UUID_RE.test(id)) {
+    redirect("/transport/vehicles?error=vehicle-not-found");
+  }
+
+  try {
+    await archiveVehicle(id);
+  } catch (err) {
+    if (err instanceof VehicleArchivalBlockedError) {
+      redirect(
+        `/transport/vehicles/${id}?error=archive-blocked&detail=${encodeURIComponent(err.message)}`,
+      );
+    }
+    const message =
+      err instanceof Error ? err.message : "Could not archive vehicle.";
+    redirect(
+      `/transport/vehicles/${id}?error=archive-failed&detail=${encodeURIComponent(message)}`,
+    );
+  }
+
+  revalidateVehicleSurfaces(id);
+  redirect("/transport/vehicles?success=archived");
 }

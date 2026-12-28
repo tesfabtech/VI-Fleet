@@ -9,7 +9,6 @@ import {
   PERMISSIONS,
 } from "@/lib/rbac";
 import {
-  AssignRoleModal,
   AssignmentScopeBadge,
   AssignmentStatusBadge,
   InviteRoleUserModal,
@@ -34,7 +33,7 @@ const errorMessages: Record<string, string> = {
   "user-suspended": "Cannot assign roles to a suspended user account.",
   "role-required": "Select at least one role to assign.",
   "duplicate-assignment":
-    "The user already has an active assignment for this role and scope.",
+    "This user already has an active, pending, or inactive assignment for this role. Manage the existing assignment instead of creating a duplicate.",
   "driver-profile-missing":
     "An active Driver role requires an active driver profile linked to this user.",
   "department-required":
@@ -53,6 +52,10 @@ const errorMessages: Record<string, string> = {
   "resend-failed":
     "Could not resend the invitation email. Check your mail configuration and try again.",
   "archive-blocked": "This user account could not be moved to the Archive.",
+  "last-admin-protected":
+    "Cannot complete this change because the organization must retain at least one active administrator who can manage roles and users.",
+  "last-dispatcher-protected":
+    "Cannot complete this change because the organization must retain at least one active dispatch authority.",
 };
 
 const successMessages: Record<string, string> = {
@@ -137,13 +140,6 @@ export default async function AssignmentsDirectoryPage({
       }),
     ]);
 
-  const userOptions = users.map((u) => ({
-    id: u.id,
-    name: u.name,
-    email: u.email,
-    legacyRole: u.legacyRole,
-  }));
-
   const errorMessage =
     params.error === "archive-blocked" && params.detail
       ? params.detail
@@ -183,14 +179,14 @@ export default async function AssignmentsDirectoryPage({
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Role Assignments
+              User Access Management
             </h1>
             <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-xs font-semibold text-blue-800">
               {stats.totalUsers} Members
             </span>
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Manage user role assignments, configure organization-wide or department-level scope, and manage assignment lifecycles.
+            Manage organizational user access, role assignments, department scope, and access lifecycles.
           </p>
         </div>
 
@@ -223,13 +219,6 @@ export default async function AssignmentsDirectoryPage({
               departments={availableDepartments}
             />
           )}
-
-          <AssignRoleModal
-            users={userOptions}
-            roles={availableRoles}
-            departments={availableDepartments}
-            returnTo={currentReturnTo}
-          />
         </div>
       </div>
 
@@ -702,23 +691,8 @@ export default async function AssignmentsDirectoryPage({
                             href={`/organization/assignments/${u.id}`}
                             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-600"
                           >
-                            Manage Roles
+                            Manage Access
                           </Link>
-
-                          <AssignRoleModal
-                            fixedUser={{ id: u.id, name: u.name }}
-                            roles={availableRoles}
-                            departments={availableDepartments}
-                            returnTo={currentReturnTo}
-                            triggerButton={
-                              <button
-                                type="button"
-                                className="rounded-lg bg-blue-50 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-100"
-                              >
-                                + Assign
-                              </button>
-                            }
-                          />
                         </div>
                       </td>
                     </tr>

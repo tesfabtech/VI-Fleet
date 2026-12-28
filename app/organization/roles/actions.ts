@@ -7,8 +7,12 @@ import { ArchiveError, softDeleteArchiveEntity } from "@/lib/archive";
 import {
   createCustomRole,
   ForbiddenError,
+  grantBuiltInRolePermission,
+  LockoutProtectionError,
   PERMISSIONS,
   requirePermission,
+  restoreBuiltInRoleDefaults,
+  revokeBuiltInRolePermission,
   setCustomRoleStatus,
   UnauthorizedError,
   updateCustomRole,
@@ -390,4 +394,178 @@ export async function archiveRoleAction(formData: FormData) {
   revalidateRoleViews(roleId);
   revalidatePath("/organization/archive");
   redirectWithSuccess(ROLES_PATH, "role-archived");
+}
+
+function handleCustomizationError(
+  err: unknown,
+  rolePath: string,
+): never {
+  if (err instanceof UnauthorizedError) {
+    redirect("/login");
+  }
+  if (err instanceof LockoutProtectionError) {
+    redirectWithError(
+      rolePath,
+      err.guard === "ADMIN_LOCKOUT"
+        ? "last-admin-protected"
+        : "last-dispatcher-protected",
+    );
+  }
+  if (err instanceof ForbiddenError) {
+    redirect(
+      `${rolePath}?error=permission-restricted&detail=${encodeURIComponent(
+        err.message || "This permission cannot be modified for this built-in role.",
+      )}`,
+    );
+  }
+  const message = err instanceof Error ? err.message : "";
+  if (message.includes("not found")) {
+    redirectWithError(ROLES_PATH, "role-not-found");
+  }
+  redirectWithError(rolePath, "customization-failed");
+}
+
+/**
+ * Grants an eligible customizable permission to a built-in role.
+ */
+export async function grantBuiltInPermissionAction(formData: FormData) {
+  let authContext;
+  try {
+    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
+    if (!authContext.organizationId) {
+      redirectWithError(ROLES_PATH, "organization-inactive");
+    }
+    if (
+      !authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+        organizationId: authContext.organizationId,
+      })
+    ) {
+      redirectWithError(ROLES_PATH, "unauthorized");
+    }
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    redirectWithError(ROLES_PATH, "unauthorized");
+  }
+
+  const roleId = readText(formData, "roleId");
+  const permissionCode = readText(formData, "permissionCode");
+  if (!roleId || !UUID_PATTERN.test(roleId)) {
+    redirectWithError(ROLES_PATH, "role-not-found");
+  }
+  const rolePath = `${ROLES_PATH}/${roleId}`;
+  if (!permissionCode) {
+    redirectWithError(rolePath, "invalid-permissions");
+  }
+
+  try {
+    await grantBuiltInRolePermission(
+      authContext.organizationId!,
+      roleId,
+      permissionCode,
+      authContext,
+    );
+    revalidateRoleViews(roleId);
+  } catch (err) {
+    handleCustomizationError(err, rolePath);
+  }
+
+  redirectWithSuccess(rolePath, "permission-granted");
+}
+
+/**
+ * Revokes an eligible customizable permission from a built-in role.
+ */
+export async function revokeBuiltInPermissionAction(formData: FormData) {
+  let authContext;
+  try {
+    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
+    if (!authContext.organizationId) {
+      redirectWithError(ROLES_PATH, "organization-inactive");
+    }
+    if (
+      !authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+        organizationId: authContext.organizationId,
+      })
+    ) {
+      redirectWithError(ROLES_PATH, "unauthorized");
+    }
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    redirectWithError(ROLES_PATH, "unauthorized");
+  }
+
+  const roleId = readText(formData, "roleId");
+  const permissionCode = readText(formData, "permissionCode");
+  if (!roleId || !UUID_PATTERN.test(roleId)) {
+    redirectWithError(ROLES_PATH, "role-not-found");
+  }
+  const rolePath = `${ROLES_PATH}/${roleId}`;
+  if (!permissionCode) {
+    redirectWithError(rolePath, "invalid-permissions");
+  }
+
+  try {
+    await revokeBuiltInRolePermission(
+      authContext.organizationId!,
+      roleId,
+      permissionCode,
+      authContext,
+    );
+    revalidateRoleViews(roleId);
+  } catch (err) {
+    handleCustomizationError(err, rolePath);
+  }
+
+  redirectWithSuccess(rolePath, "permission-revoked");
+}
+
+/**
+ * Restores an individual built-in role to its canonical VI-Fleet default permissions.
+ */
+export async function restoreBuiltInRoleDefaultsAction(formData: FormData) {
+  let authContext;
+  try {
+    authContext = await requirePermission(PERMISSIONS.ORG_ROLES_MANAGE);
+    if (!authContext.organizationId) {
+      redirectWithError(ROLES_PATH, "organization-inactive");
+    }
+    if (
+      !authContext.isSystemAdministrator &&
+      !authContext.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, {
+        organizationId: authContext.organizationId,
+      })
+    ) {
+      redirectWithError(ROLES_PATH, "unauthorized");
+    }
+  } catch (err) {
+    if (err instanceof UnauthorizedError) {
+      redirect("/login");
+    }
+    redirectWithError(ROLES_PATH, "unauthorized");
+  }
+
+  const roleId = readText(formData, "roleId");
+  if (!roleId || !UUID_PATTERN.test(roleId)) {
+    redirectWithError(ROLES_PATH, "role-not-found");
+  }
+  const rolePath = `${ROLES_PATH}/${roleId}`;
+
+  try {
+    await restoreBuiltInRoleDefaults(
+      authContext.organizationId!,
+      roleId,
+      authContext,
+    );
+    revalidateRoleViews(roleId);
+  } catch (err) {
+    handleCustomizationError(err, rolePath);
+  }
+
+  redirectWithSuccess(rolePath, "defaults-restored");
 }
