@@ -4,6 +4,7 @@ import {
   isValidApplicationNumberFormat,
   normalizeApplicationNumber,
 } from "./reference-number";
+import { signResubmitToken } from "./resubmit-cookie";
 
 export const GENERIC_APPLICATION_LOOKUP_ERROR =
   "We could not find an application matching that reference number and email.";
@@ -164,5 +165,90 @@ export async function trackOrganizationApplicationCore(
       rejectionReason:
         record.status === "REJECTED" ? record.rejectionReason : null,
     },
+  };
+}
+
+export interface StartResubmissionDependencies {
+  findResubmissionCandidate: (
+    applicationNumber: string,
+    contactEmail: string,
+  ) => Promise<{ id: string; status: OrganizationApplicationStatus } | null>;
+  nowMs?: () => number;
+  secret?: string;
+}
+
+export type PrepareRejectedResubmissionResult =
+  | { ok: true; token: string; applicationId: string }
+  | { ok: false; error: string };
+
+export async function createDefaultStartResubmissionDependencies(): Promise<StartResubmissionDependencies> {
+  const { prisma } = await import("@/lib/prisma");
+
+  return {
+    findResubmissionCandidate: (applicationNumber: string, contactEmail: string) =>
+      prisma.organizationApplication.findFirst({
+        where: {
+          applicationNumber,
+          contactEmail: {
+            equals: contactEmail,
+            mode: "insensitive",
+          },
+        },
+        select: {
+          id: true,
+          status: true,
+        },
+      }),
+    nowMs: () => Date.now(),
+  };
+}
+
+/**
+ * Re-verifies reference number + contact email AND enforces `status === "REJECTED"`
+ * in the database before issuing a short-lived HMAC-signed cookie token.
+ */
+export async function prepareRejectedResubmissionCore(
+  params: {
+    rawApplicationNumber: string;
+    rawContactEmail: string;
+  },
+  deps: StartResubmissionDependencies,
+): Promise<PrepareRejectedResubmissionResult> {
+  const normalizedRef = normalizeApplicationNumber(params.rawApplicationNumber);
+  const normalizedEmail = params.rawContactEmail.trim().toLowerCase();
+
+  if (
+    !normalizedRef ||
+    !isValidApplicationNumberFormat(normalizedRef) ||
+    !normalizedEmail ||
+    !EMAIL_PATTERN.test(normalizedEmail)
+  ) {
+    return {
+      ok: false,
+      error: GENERIC_APPLICATION_LOOKUP_ERROR,
+    };
+  }
+
+  const candidate = await deps.findResubmissionCandidate(
+    normalizedRef,
+    normalizedEmail,
+  );
+
+  if (!candidate || candidate.status !== "REJECTED") {
+    return {
+      ok: false,
+      error: "Only rejected applications can be reopened for resubmission.",
+    };
+  }
+
+  const token = signResubmitToken(candidate.id, {
+    nowMs: deps.nowMs?.(),
+    secret: deps.secret,
+  });
+
+  return {
+    ok: true,
+    token,
+    applicationId: candidate.id,
   };
 }

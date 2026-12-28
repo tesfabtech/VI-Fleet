@@ -1,6 +1,8 @@
 "use server";
 
 import { OrganizationType } from "@prisma/client";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import {
   getAppUrl,
   sendOrganizationApplicationSubmittedEmail,
@@ -10,6 +12,10 @@ import {
   createDefaultSubmissionDependencies,
   submitOrganizationApplicationCore,
 } from "@/lib/organization-application/registration-service";
+import {
+  getResubmitCookieOptions,
+  RESUBMIT_COOKIE_NAME,
+} from "@/lib/organization-application/resubmit-cookie";
 
 export type RegistrationState = {
   success: boolean;
@@ -263,6 +269,14 @@ export async function submitOrganizationApplication(
       };
     }
 
+    // Clear any resubmission prefill cookie once a brand-new application commits.
+    try {
+      const cookieStore = await cookies();
+      cookieStore.set(RESUBMIT_COOKIE_NAME, "", getResubmitCookieOptions(0));
+    } catch {
+      // Non-fatal outside request cookie store context (e.g., direct unit test calls).
+    }
+
     // Fail-safe confirmation email AFTER DB commit: email failure must never roll back submission.
     try {
       const trackingUrl = getAppUrl("/track-application");
@@ -294,4 +308,13 @@ export async function submitOrganizationApplication(
         "We couldn't submit your application right now. Please try again later.",
     };
   }
+}
+
+/**
+ * Clears the signed resubmission cookie so an applicant can start a blank application.
+ */
+export async function clearApplicationResubmissionCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.set(RESUBMIT_COOKIE_NAME, "", getResubmitCookieOptions(0));
+  redirect("/register");
 }

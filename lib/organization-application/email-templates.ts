@@ -169,46 +169,57 @@ export function buildApplicationApprovedEmailContent(input: {
 export function buildApplicationRejectedEmailContent(input: {
   organizationName: string;
   applicationNumber: string;
-  rejectionReason: string;
+  rejectionReason?: string | null;
   trackingUrl: string;
 }): EmailContent {
-  const safeOrgName = escapeEmailHtml(input.organizationName);
-  const safeRef = escapeEmailHtml(input.applicationNumber);
-  const safeReason = escapeEmailHtml(input.rejectionReason);
+  const trimmedReason =
+    typeof input.rejectionReason === "string"
+      ? input.rejectionReason.trim()
+      : "";
+  const effectiveReason =
+    trimmedReason.length > 0 ? trimmedReason : "No specific reason provided.";
+
+  const safeReason = escapeEmailHtml(effectiveReason);
   const safeTrackingUrl = escapeEmailHtml(input.trackingUrl);
 
-  return {
-    subject: `VI-Fleet application update (${input.applicationNumber})`,
-    text: [
-      `Your VI-Fleet organization onboarding application for ${input.organizationName} was not approved.`,
-      "",
-      `Reference number: ${input.applicationNumber}`,
-      "",
-      "Reason:",
-      input.rejectionReason,
-      "",
-      "View your application record:",
-      input.trackingUrl,
-    ].join("\n"),
-    html: `
+  const text = [
+    "Dear Applicant,",
+    "",
+    "We regret to inform you that your application has been reviewed and unfortunately cannot be approved at this time.",
+    "",
+    "The application was rejected for the following reason:",
+    "",
+    `Reason: ${effectiveReason}`,
+    "",
+    "We encourage you to review the stated reason and address the identified issues before submitting a new application, if resubmission is permitted.",
+    "",
+    "Thank you for your interest and understanding.",
+    "",
+    "Best regards,",
+    "Application Review Team",
+  ].join("\n");
+
+  const html = `
       <div style="font-family:Arial,sans-serif;line-height:1.6;max-width:600px;margin:auto;color:#142B45">
-        <h2>Application Decision Update</h2>
-        <p>Your VI-Fleet organization onboarding application for <strong>${safeOrgName}</strong> was not approved.</p>
-        <p>
-          <strong>Reference Number:</strong>
-          <code style="background:#f1f5f9;padding:4px 8px;border-radius:4px;font-weight:bold">${safeRef}</code>
-        </p>
-        <div style="margin:16px 0;padding:12px 16px;border-left:4px solid #dc2626;background:#fef2f2;color:#7f1d1d">
-          <div style="font-size:12px;font-weight:bold;text-transform:uppercase;margin-bottom:4px">Decision Reason</div>
-          <div style="white-space:pre-wrap">${safeReason}</div>
-        </div>
-        <p>
-          <a href="${safeTrackingUrl}" style="display:inline-block;padding:10px 18px;background:#142B45;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold">
-            View Application Status
-          </a>
+        <p>Dear Applicant,</p>
+        <p>We regret to inform you that your application has been reviewed and unfortunately cannot be approved at this time.</p>
+        <p>The application was rejected for the following reason:</p>
+        <p style="margin:16px 0;padding:12px 16px;border-left:4px solid #dc2626;background:#fef2f2;color:#7f1d1d;white-space:pre-wrap"><strong>Reason:</strong> ${safeReason}</p>
+        <p>We encourage you to review the stated reason and address the identified issues before submitting a new application, if resubmission is permitted.</p>
+        <p>Thank you for your interest and understanding.</p>
+        <p>Best regards,<br />Application Review Team</p>
+        <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0" />
+        <p style="font-size:12px;color:#64748b">
+          Reference: <code>${escapeEmailHtml(input.applicationNumber)}</code> (${escapeEmailHtml(input.organizationName)}) &bull;
+          <a href="${safeTrackingUrl}" style="color:#1d4ed8">View application status</a>
         </p>
       </div>
-    `,
+    `;
+
+  return {
+    subject: `Application Update: Rejected (${input.applicationNumber}) — ${input.organizationName}`,
+    text,
+    html,
   };
 }
 

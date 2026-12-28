@@ -5,6 +5,24 @@ import {
   uploadOfficialDocument,
 } from "./document-service";
 import { generateApplicationNumber } from "./reference-number";
+import { verifyResubmitToken } from "./resubmit-cookie";
+
+export interface RejectedApplicationPrefillDTO {
+  previousApplicationNumber: string;
+  rejectionReason: string | null;
+  organizationName: string;
+  organizationType: OrganizationType | null;
+  website: string | null;
+  description: string | null;
+  contactEmail: string;
+  phone: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  streetAddress: string | null;
+  estimatedFleetSize: string | null;
+  departmentCount: number | null;
+}
 
 export const MAX_APPLICATION_NUMBER_RETRIES = 5;
 
@@ -270,4 +288,99 @@ export async function submitOrganizationApplicationCore(
         "We couldn't submit your application right now. Please try again later.",
     };
   }
+}
+
+export interface ResubmitPrefillDependencies {
+  findRejectedById: (
+    applicationId: string,
+  ) => Promise<{
+    applicationNumber: string;
+    rejectionReason: string | null;
+    organizationName: string;
+    organizationType: OrganizationType | null;
+    website: string | null;
+    description: string | null;
+    contactEmail: string;
+    phone: string | null;
+    country: string | null;
+    region: string | null;
+    city: string | null;
+    streetAddress: string | null;
+    estimatedFleetSize: string | null;
+    departmentCount: number | null;
+  } | null>;
+  nowMs?: () => number;
+  secret?: string;
+}
+
+export async function createDefaultResubmitPrefillDependencies(): Promise<ResubmitPrefillDependencies> {
+  const { prisma } = await import("@/lib/prisma");
+
+  return {
+    findRejectedById: (applicationId: string) =>
+      prisma.organizationApplication.findFirst({
+        where: {
+          id: applicationId,
+          status: "REJECTED",
+        },
+        select: {
+          applicationNumber: true,
+          rejectionReason: true,
+          organizationName: true,
+          organizationType: true,
+          website: true,
+          description: true,
+          contactEmail: true,
+          phone: true,
+          country: true,
+          region: true,
+          city: true,
+          streetAddress: true,
+          estimatedFleetSize: true,
+          departmentCount: true,
+        },
+      }),
+    nowMs: () => Date.now(),
+  };
+}
+
+/**
+ * Verifies the signed resubmission token and loads ONLY safe applicant-facing
+ * fields for a `REJECTED` application. Never returns `reviewNotes`,
+ * `reviewedById`, or previously uploaded document metadata.
+ */
+export async function loadRejectedApplicationPrefill(
+  rawCookieToken: string | undefined | null,
+  deps: ResubmitPrefillDependencies,
+): Promise<RejectedApplicationPrefillDTO | null> {
+  const verified = verifyResubmitToken(rawCookieToken, {
+    nowMs: deps.nowMs?.(),
+    secret: deps.secret,
+  });
+
+  if (!verified) {
+    return null;
+  }
+
+  const row = await deps.findRejectedById(verified.applicationId);
+  if (!row) {
+    return null;
+  }
+
+  return {
+    previousApplicationNumber: row.applicationNumber,
+    rejectionReason: row.rejectionReason,
+    organizationName: row.organizationName,
+    organizationType: row.organizationType,
+    website: row.website,
+    description: row.description,
+    contactEmail: row.contactEmail,
+    phone: row.phone,
+    country: row.country,
+    region: row.region,
+    city: row.city,
+    streetAddress: row.streetAddress,
+    estimatedFleetSize: row.estimatedFleetSize,
+    departmentCount: row.departmentCount,
+  };
 }

@@ -1,0 +1,329 @@
+import "dotenv/config";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/prisma";
+import { buildApplicationRejectedEmailContent } from "./email-templates";
+import { generateApplicationNumber } from "./reference-number";
+import {
+  createDefaultResubmitPrefillDependencies,
+  createDefaultSubmissionDependencies,
+  loadRejectedApplicationPrefill,
+  submitOrganizationApplicationCore,
+} from "./registration-service";
+import {
+  signResubmitToken,
+  verifyResubmitToken,
+} from "./resubmit-cookie";
+import {
+  createDefaultStartResubmissionDependencies,
+  prepareRejectedResubmissionCore,
+} from "./tracking-service";
+
+const TEST_SECRET = "test-issue-85-hmac-signing-secret-0123456789";
+
+test("Rejection email wraps reason in exact required plain text and HTML format without reviewNotes", () => {
+  const rawReason = `Trade license <script>alert(1)</script> & "expired" 'seal'.`;
+  const built = buildApplicationRejectedEmailContent({
+    organizationName: `Beta <Org> & Co`,
+    applicationNumber: "VF-ORG-2026-ABCD2345",
+    rejectionReason: `  ${rawReason}  `,
+    trackingUrl: "https://vifleet.example/track-application",
+  });
+
+  const expectedExactText = [
+    "Dear Applicant,",
+    "",
+    "We regret to inform you that your application has been reviewed and unfortunately cannot be approved at this time.",
+    "",
+    "The application was rejected for the following reason:",
+    "",
+    `Reason: ${rawReason}`,
+    "",
+    "We encourage you to review the stated reason and address the identified issues before submitting a new application, if resubmission is permitted.",
+    "",
+    "Thank you for your interest and understanding.",
+    "",
+    "Best regards,",
+    "Application Review Team",
+  ].join("\n");
+
+  assert.equal(built.text, expectedExactText);
+  assert.match(built.subject, /Application Update: Rejected \(VF-ORG-2026-ABCD2345\)/);
+  assert.equal(built.html.includes("<script>"), false);
+  assert.ok(built.html.includes("Dear Applicant,"));
+  assert.ok(built.html.includes("Application Review Team"));
+  assert.ok(built.html.includes("Reason:"));
+  assert.ok(built.html.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(built.html.includes("/track-application"));
+
+  // Null/blank fallback never prints "null" or "undefined"
+  const fallback = buildApplicationRejectedEmailContent({
+    organizationName: "Org",
+    applicationNumber: "VF-ORG-2026-ABCD2345",
+    rejectionReason: null,
+    trackingUrl: "https://vifleet.example/track-application",
+  });
+  assert.equal(fallback.text.includes("null"), false);
+  assert.equal(fallback.text.includes("undefined"), false);
+  assert.ok(fallback.text.includes("Reason: No specific reason provided."));
+});
+
+test("Resubmission cookie verification rejects tampered, expired, malformed, and wrong-secret tokens", () => {
+  const appId = randomUUID();
+  const nowMs = Date.now();
+  const validToken = signResubmitToken(appId, {
+    nowMs,
+    ttlSeconds: 1800,
+    secret: TEST_SECRET,
+  });
+
+  // Valid
+  const ok = verifyResubmitToken(validToken, { nowMs: nowMs + 1000, secret: TEST_SECRET });
+  assert.equal(ok?.applicationId, appId);
+
+  // Tampered signature or payload
+  const [payloadPart, sigPart] = validToken.split(".");
+  assert.equal(
+    verifyResubmitToken(`${payloadPart}.${sigPart.slice(0, -1)}X`, { nowMs, secret: TEST_SECRET }),
+    null,
+  );
+  const forgedPayload = Buffer.from(
+    JSON.stringify({ applicationId: randomUUID(), exp: nowMs + 60_000 }),
+    "utf8",
+  ).toString("base64url");
+  assert.equal(
+    verifyResubmitToken(`${forgedPayload}.${sigPart}`, { nowMs, secret: TEST_SECRET }),
+    null,
+  );
+
+  // Expired
+  assert.equal(
+    verifyResubmitToken(validToken, { nowMs: nowMs + 1800 * 1000 + 1, secret: TEST_SECRET }),
+    null,
+  );
+
+  // Wrong secret or malformed
+  assert.equal(verifyResubmitToken(validToken, { nowMs, secret: "different-secret-0123456789" }), null);
+  assert.equal(verifyResubmitToken("garbage", { nowMs, secret: TEST_SECRET }), null);
+  assert.equal(verifyResubmitToken(null, { nowMs, secret: TEST_SECRET }), null);
+});
+
+test("prepareRejectedResubmissionCore rejects PENDING, UNDER_REVIEW, APPROVED, and mismatched credentials", async () => {
+  const pendingId = randomUUID();
+  const reviewId = randomUUID();
+  const approvedId = randomUUID();
+  const rejectedId = randomUUID();
+  const refPending = generateApplicationNumber(2026);
+  const refReview = generateApplicationNumber(2026);
+  const refApproved = generateApplicationNumber(2026);
+  const refRejected = generateApplicationNumber(2026);
+  const sfx = Date.now();
+
+  try {
+    await prisma.organizationApplication.createMany({
+      data: [
+        {
+          id: pendingId,
+          applicationNumber: refPending,
+          organizationName: "Pending Org",
+          contactEmail: `p-${sfx}@example.com`,
+          status: "PENDING",
+        },
+        {
+          id: reviewId,
+          applicationNumber: refReview,
+          organizationName: "Review Org",
+          contactEmail: `u-${sfx}@example.com`,
+          status: "UNDER_REVIEW",
+        },
+        {
+          id: approvedId,
+          applicationNumber: refApproved,
+          organizationName: "Approved Org",
+          contactEmail: `a-${sfx}@example.com`,
+          status: "APPROVED",
+        },
+        {
+          id: rejectedId,
+          applicationNumber: refRejected,
+          organizationName: "Rejected Org",
+          contactEmail: `r-${sfx}@example.com`,
+          status: "REJECTED",
+          rejectionReason: "Address missing",
+        },
+      ],
+    });
+
+    const baseDeps = await createDefaultStartResubmissionDependencies();
+    const deps = { ...baseDeps, secret: TEST_SECRET };
+
+    for (const [ref, email] of [
+      [refPending, `p-${sfx}@example.com`],
+      [refReview, `u-${sfx}@example.com`],
+      [refApproved, `a-${sfx}@example.com`],
+      [refRejected, `wrong-${sfx}@example.com`],
+    ]) {
+      const blocked = await prepareRejectedResubmissionCore(
+        { rawApplicationNumber: ref, rawContactEmail: email },
+        deps,
+      );
+      assert.equal(blocked.ok, false);
+    }
+
+    const allowed = await prepareRejectedResubmissionCore(
+      { rawApplicationNumber: ` ${refRejected.toLowerCase()} `, rawContactEmail: `R-${sfx}@EXAMPLE.COM` },
+      deps,
+    );
+    assert.equal(allowed.ok, true);
+    if (allowed.ok) {
+      assert.equal(allowed.applicationId, rejectedId);
+      const parsed = verifyResubmitToken(allowed.token, { secret: TEST_SECRET });
+      assert.equal(parsed?.applicationId, rejectedId);
+    }
+  } finally {
+    await prisma.organizationApplication.deleteMany({
+      where: { id: { in: [pendingId, reviewId, approvedId, rejectedId] } },
+    });
+  }
+});
+
+test("Valid resubmission loads safe prefill without reviewNotes/docs and creates a NEW PENDING row preserving REJECTED original", async () => {
+  const rejectedId = randomUUID();
+  const newAppId = randomUUID();
+  const rejectedRef = generateApplicationNumber(2026);
+  const email = `resubmit-flow-${Date.now()}@example.com`;
+
+  try {
+    await prisma.organizationApplication.create({
+      data: {
+        id: rejectedId,
+        applicationNumber: rejectedRef,
+        organizationName: "Ethio Cargo Lines",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: email,
+        phone: "+251911888999",
+        website: "https://ethiocargo.example.com",
+        country: "Ethiopia",
+        region: "Oromia",
+        city: "Adama",
+        streetAddress: "Industrial Park Rd",
+        estimatedFleetSize: "51-100",
+        departmentCount: 6,
+        description: "Freight carrier",
+        rejectionReason: "Trade license scan was cropped.",
+        reviewNotes: "INTERNAL_ADMIN_MEMO: Watch closely on resubmission.",
+        officialDocumentKey: "organization-applications/old/secret-doc.pdf",
+        officialDocumentFileName: "cropped-old-license.pdf",
+        officialDocumentMimeType: "application/pdf",
+        officialDocumentSize: 1234,
+        status: "REJECTED",
+        reviewedAt: new Date("2026-12-28T10:00:00.000Z"),
+      },
+    });
+
+    const startDeps = { ...(await createDefaultStartResubmissionDependencies()), secret: TEST_SECRET };
+    const prefillDeps = { ...(await createDefaultResubmitPrefillDependencies()), secret: TEST_SECRET };
+
+    const tokenRes = await prepareRejectedResubmissionCore(
+      { rawApplicationNumber: rejectedRef, rawContactEmail: email },
+      startDeps,
+    );
+    assert.equal(tokenRes.ok, true);
+    if (!tokenRes.ok) throw new Error("Expected token issuance to succeed");
+
+    // Verify tampered token yields null safely
+    assert.equal(await loadRejectedApplicationPrefill(`${tokenRes.token}tamper`, prefillDeps), null);
+
+    const prefill = await loadRejectedApplicationPrefill(tokenRes.token, prefillDeps);
+    assert.ok(prefill);
+    assert.equal(prefill.previousApplicationNumber, rejectedRef);
+    assert.equal(prefill.rejectionReason, "Trade license scan was cropped.");
+    assert.equal(prefill.organizationName, "Ethio Cargo Lines");
+    assert.equal(prefill.contactEmail, email);
+
+    const serializedPrefill = JSON.stringify(prefill);
+    assert.equal(serializedPrefill.includes("INTERNAL_ADMIN_MEMO"), false);
+    assert.equal(serializedPrefill.includes("cropped-old-license.pdf"), false);
+    assert.equal(serializedPrefill.includes("reviewNotes"), false);
+    assert.equal(serializedPrefill.includes("reviewedById"), false);
+
+    // Submit resubmitted application -> creates NEW PENDING row with NEW applicationNumber
+    const subDeps = await createDefaultSubmissionDependencies();
+    const resubmitted = await submitOrganizationApplicationCore(
+      {
+        organizationName: prefill.organizationName,
+        organizationType: prefill.organizationType ?? "PRIVATE_COMPANY",
+        contactEmail: prefill.contactEmail,
+        phone: prefill.phone ?? "+251911888999",
+        website: prefill.website,
+        country: prefill.country ?? "Ethiopia",
+        region: prefill.region ?? "Oromia",
+        city: prefill.city ?? "Adama",
+        streetAddress: prefill.streetAddress,
+        estimatedFleetSize: prefill.estimatedFleetSize ?? "51-100",
+        departmentCount: prefill.departmentCount,
+        description: prefill.description,
+        documentFileName: "fresh-full-license.pdf",
+        documentBuffer: Buffer.from("%PDF-1.4 fresh doc"),
+        documentMimeType: "application/pdf",
+      },
+      {
+        ...subDeps,
+        uploadDocument: async ({ applicationId }) => ({
+          storageKey: `organization-applications/${applicationId}/official-document/fresh.pdf`,
+          originalFileName: "fresh-full-license.pdf",
+          mimeType: "application/pdf",
+          fileSize: 18,
+        }),
+        deleteDocument: async () => undefined,
+        allocateApplicationId: () => newAppId,
+      },
+    );
+
+    assert.equal(resubmitted.ok, true);
+    if (resubmitted.ok) {
+      assert.notEqual(resubmitted.applicationId, rejectedId);
+      assert.notEqual(resubmitted.applicationNumber, rejectedRef);
+    }
+
+    // Confirm old REJECTED record is untouched
+    const originalRow = await prisma.organizationApplication.findUniqueOrThrow({
+      where: { id: rejectedId },
+    });
+    assert.equal(originalRow.status, "REJECTED");
+    assert.equal(originalRow.applicationNumber, rejectedRef);
+    assert.equal(originalRow.officialDocumentFileName, "cropped-old-license.pdf");
+
+    // Confirm new PENDING record exists separately
+    const createdRow = await prisma.organizationApplication.findUniqueOrThrow({
+      where: { id: newAppId },
+    });
+    assert.equal(createdRow.status, "PENDING");
+    assert.equal(createdRow.officialDocumentFileName, "fresh-full-license.pdf");
+  } finally {
+    await prisma.organizationApplication.deleteMany({
+      where: { id: { in: [rejectedId, newAppId] } },
+    });
+  }
+});
+
+test("Register Server Component & Action clear cookie on submit and never expose PII in query params", async () => {
+  const root = process.cwd();
+  const [pageSrc, actionsSrc, trackActionsSrc] = await Promise.all([
+    fs.readFile(path.join(root, "app/register/page.tsx"), "utf8"),
+    fs.readFile(path.join(root, "app/register/actions.ts"), "utf8"),
+    fs.readFile(path.join(root, "app/track-application/actions.ts"), "utf8"),
+  ]);
+
+  assert.ok(pageSrc.includes("RESUBMIT_COOKIE_NAME"));
+  assert.ok(pageSrc.includes("loadRejectedApplicationPrefill"));
+  assert.equal(pageSrc.includes("searchParams"), false);
+  assert.ok(actionsSrc.includes("RESUBMIT_COOKIE_NAME"));
+  assert.ok(actionsSrc.includes("getResubmitCookieOptions(0)"));
+  assert.ok(actionsSrc.includes("clearApplicationResubmissionCookie"));
+  assert.ok(trackActionsSrc.includes("getResubmitCookieOptions"));
+  assert.ok(trackActionsSrc.includes("/register?resubmit=1"));
+});

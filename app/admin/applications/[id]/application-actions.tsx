@@ -240,7 +240,7 @@ export default function ApplicationActions({
       <section className="rounded-xl border border-red-200 p-5">
         <h2 className="font-semibold text-gray-900">Reject application</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Provide an applicant-facing rejection reason (sent by email and shown on the public tracking page). Internal review notes stay private.
+          Enter only the concise rejection reason; the system automatically wraps it in the formal rejection email and displays it on the tracking page. Internal review notes remain private.
         </p>
 
         <form action={rejectAction} className="mt-4 space-y-4">

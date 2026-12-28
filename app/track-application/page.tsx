@@ -5,11 +5,17 @@ import Link from "next/link";
 import { useActionState, useState, type FormEvent } from "react";
 import type { OrganizationApplicationStatus } from "@prisma/client";
 import type { TrackApplicationState } from "@/lib/organization-application/tracking-service";
-import { trackOrganizationApplication } from "./actions";
+import {
+  startRejectedApplicationResubmission,
+  trackOrganizationApplication,
+  type StartResubmissionState,
+} from "./actions";
 
 const initialState: TrackApplicationState = {
   status: "idle",
 };
+
+const initialResubmitState: StartResubmissionState = {};
 
 const REFERENCE_PATTERN = /^VF-ORG-\d{4}-[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -221,8 +227,13 @@ export default function TrackApplicationPage() {
     trackOrganizationApplication,
     initialState,
   );
+  const [resubmitState, resubmitAction, resubmitPending] = useActionState(
+    startRejectedApplicationResubmission,
+    initialResubmitState,
+  );
   const [referenceValue, setReferenceValue] = useState("");
   const [emailValue, setEmailValue] = useState("");
+  const [verifiedEmail, setVerifiedEmail] = useState("");
   const [clientErrors, setClientErrors] = useState<{
     applicationNumber?: string;
     contactEmail?: string;
@@ -253,6 +264,7 @@ export default function TrackApplicationPage() {
     }
 
     setClientErrors({});
+    setVerifiedEmail(email);
   }
 
   const refError =
@@ -496,6 +508,50 @@ export default function TrackApplicationPage() {
                   <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-rose-950 dark:text-rose-100">
                     {tracked.rejectionReason}
                   </p>
+                </div>
+              ) : null}
+
+              {tracked.status === "REJECTED" ? (
+                <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 p-4">
+                    <div>
+                      <p className="text-xs font-bold text-[#142B45] dark:text-white">
+                        Ready to address the issues and apply again?
+                      </p>
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                        Submitting creates a brand-new pending application with a new reference number. You will be asked to upload a fresh official document.
+                      </p>
+                    </div>
+                    <form action={resubmitAction} className="shrink-0">
+                      <input
+                        type="hidden"
+                        name="applicationNumber"
+                        value={tracked.applicationNumber}
+                      />
+                      <input
+                        type="hidden"
+                        name="contactEmail"
+                        value={verifiedEmail || emailValue.trim().toLowerCase()}
+                      />
+                      <button
+                        type="submit"
+                        disabled={resubmitPending}
+                        className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-[#E6A23C] hover:bg-[#d9942d] px-4 py-2.5 text-xs font-bold text-[#142B45] shadow-xs transition-all cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+                      >
+                        {resubmitPending
+                          ? "Preparing form..."
+                          : "Update & Resubmit Application"}
+                      </button>
+                    </form>
+                  </div>
+                  {resubmitState.error ? (
+                    <p
+                      role="alert"
+                      className="mt-2 text-xs font-medium text-red-600 dark:text-red-400"
+                    >
+                      {resubmitState.error}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
             </section>
