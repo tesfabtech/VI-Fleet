@@ -1,0 +1,273 @@
+import type { OrganizationType } from "@prisma/client";
+import { randomUUID } from "node:crypto";
+import {
+  deleteOfficialDocument,
+  uploadOfficialDocument,
+} from "./document-service";
+import { generateApplicationNumber } from "./reference-number";
+
+export const MAX_APPLICATION_NUMBER_RETRIES = 5;
+
+export interface ValidatedApplicationSubmissionInput {
+  organizationName: string;
+  organizationType: OrganizationType;
+  contactEmail: string;
+  phone: string;
+  website: string | null;
+  country: string;
+  region: string;
+  city: string;
+  streetAddress: string | null;
+  estimatedFleetSize: string;
+  departmentCount: number | null;
+  description: string | null;
+  documentFileName: string;
+  documentBuffer: Buffer;
+  documentMimeType?: string;
+}
+
+export interface UploadedDocumentMetadata {
+  storageKey: string;
+  originalFileName: string;
+  mimeType: string;
+  fileSize: number;
+}
+
+export interface ApplicationSubmissionDependencies {
+  findExistingActiveByEmail: (contactEmail: string) => Promise<{ id: string } | null>;
+  uploadDocument: (params: {
+    applicationId: string;
+    fileName: string;
+    fileBuffer: Buffer;
+    clientMimeType?: string;
+  }) => Promise<UploadedDocumentMetadata>;
+  deleteDocument: (storageKey: string) => Promise<void>;
+  createApplicationRecord: (data: {
+    id: string;
+    applicationNumber: string;
+    organizationName: string;
+    organizationType: OrganizationType;
+    contactEmail: string;
+    phone: string;
+    website: string | null;
+    country: string;
+    region: string;
+    city: string;
+    streetAddress: string | null;
+    estimatedFleetSize: string;
+    departmentCount: number | null;
+    description: string | null;
+    officialDocumentKey: string;
+    officialDocumentFileName: string;
+    officialDocumentMimeType: string;
+    officialDocumentSize: number;
+  }) => Promise<{ id: string; applicationNumber: string; organizationName: string; contactEmail: string }>;
+  generateReferenceNumber: () => string;
+  allocateApplicationId: () => string;
+}
+
+export type ApplicationSubmissionResult =
+  | {
+      ok: true;
+      applicationId: string;
+      applicationNumber: string;
+      organizationName: string;
+      contactEmail: string;
+    }
+  | {
+      ok: false;
+      reason: "DUPLICATE_PENDING" | "UPLOAD_FAILED" | "DB_FAILED";
+      message: string;
+    };
+
+export function isApplicationNumberUniqueCollision(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as {
+    code?: unknown;
+    message?: unknown;
+    meta?: {
+      target?: unknown;
+      driverAdapterError?: {
+        cause?: {
+          constraint?: {
+            fields?: unknown;
+          };
+        };
+      };
+    };
+  };
+
+  if (err.code !== "P2002") return false;
+
+  const matchesField = (value: unknown): boolean => {
+    const s = String(value);
+    return s.includes("application_number") || s.includes("applicationNumber");
+  };
+
+  const target = err.meta?.target;
+  if (Array.isArray(target) && target.some(matchesField)) {
+    return true;
+  }
+  if (typeof target === "string" && matchesField(target)) {
+    return true;
+  }
+
+  const adapterFields = err.meta?.driverAdapterError?.cause?.constraint?.fields;
+  if (Array.isArray(adapterFields) && adapterFields.some(matchesField)) {
+    return true;
+  }
+
+  if (typeof err.message === "string" && matchesField(err.message)) {
+    return true;
+  }
+
+  return false;
+}
+
+export async function createDefaultSubmissionDependencies(): Promise<ApplicationSubmissionDependencies> {
+  const { prisma } = await import("@/lib/prisma");
+
+  return {
+    findExistingActiveByEmail: (contactEmail: string) =>
+      prisma.organizationApplication.findFirst({
+        where: {
+          contactEmail,
+          status: { in: ["PENDING", "UNDER_REVIEW"] },
+        },
+        select: { id: true },
+      }),
+    uploadDocument: uploadOfficialDocument,
+    deleteDocument: deleteOfficialDocument,
+    createApplicationRecord: (data) =>
+      prisma.organizationApplication.create({
+        data: {
+          id: data.id,
+          applicationNumber: data.applicationNumber,
+          organizationName: data.organizationName,
+          organizationType: data.organizationType,
+          contactEmail: data.contactEmail,
+          phone: data.phone,
+          website: data.website,
+          country: data.country,
+          region: data.region,
+          city: data.city,
+          streetAddress: data.streetAddress,
+          estimatedFleetSize: data.estimatedFleetSize,
+          departmentCount: data.departmentCount,
+          description: data.description,
+          officialDocumentKey: data.officialDocumentKey,
+          officialDocumentFileName: data.officialDocumentFileName,
+          officialDocumentMimeType: data.officialDocumentMimeType,
+          officialDocumentSize: data.officialDocumentSize,
+          status: "PENDING",
+          paymentStatus: "NOT_REQUIRED",
+        },
+        select: {
+          id: true,
+          applicationNumber: true,
+          organizationName: true,
+          contactEmail: true,
+        },
+      }),
+    generateReferenceNumber: () => generateApplicationNumber(),
+    allocateApplicationId: () => randomUUID(),
+  };
+}
+
+export async function submitOrganizationApplicationCore(
+  input: ValidatedApplicationSubmissionInput,
+  deps: ApplicationSubmissionDependencies,
+): Promise<ApplicationSubmissionResult> {
+  const normalizedEmail = input.contactEmail.trim().toLowerCase();
+
+  const existingApplication = await deps.findExistingActiveByEmail(normalizedEmail);
+  if (existingApplication) {
+    return {
+      ok: false,
+      reason: "DUPLICATE_PENDING",
+      message:
+        "An application using this email is already pending review. Please wait for the review process or contact the system administrator.",
+    };
+  }
+
+  const applicationId = deps.allocateApplicationId();
+
+  let uploadResult: UploadedDocumentMetadata;
+  try {
+    uploadResult = await deps.uploadDocument({
+      applicationId,
+      fileName: input.documentFileName,
+      fileBuffer: input.documentBuffer,
+      clientMimeType: input.documentMimeType,
+    });
+  } catch (uploadError) {
+    console.error("Official document upload error:", uploadError);
+    return {
+      ok: false,
+      reason: "UPLOAD_FAILED",
+      message:
+        "We could not store your uploaded document right now due to a temporary storage error. Please try again.",
+    };
+  }
+
+  try {
+    let lastCollisionError: unknown = null;
+
+    for (let attempt = 0; attempt < MAX_APPLICATION_NUMBER_RETRIES; attempt++) {
+      const generatedReferenceNumber = deps.generateReferenceNumber();
+      try {
+        const created = await deps.createApplicationRecord({
+          id: applicationId,
+          applicationNumber: generatedReferenceNumber,
+          organizationName: input.organizationName,
+          organizationType: input.organizationType,
+          contactEmail: normalizedEmail,
+          phone: input.phone,
+          website: input.website,
+          country: input.country,
+          region: input.region,
+          city: input.city,
+          streetAddress: input.streetAddress,
+          estimatedFleetSize: input.estimatedFleetSize,
+          departmentCount: input.departmentCount,
+          description: input.description,
+          officialDocumentKey: uploadResult.storageKey,
+          officialDocumentFileName: uploadResult.originalFileName,
+          officialDocumentMimeType: uploadResult.mimeType,
+          officialDocumentSize: uploadResult.fileSize,
+        });
+
+        return {
+          ok: true,
+          applicationId: created.id,
+          applicationNumber: created.applicationNumber,
+          organizationName: created.organizationName,
+          contactEmail: created.contactEmail,
+        };
+      } catch (dbError) {
+        if (isApplicationNumberUniqueCollision(dbError)) {
+          lastCollisionError = dbError;
+          continue;
+        }
+        throw dbError;
+      }
+    }
+
+    throw (
+      lastCollisionError ??
+      new Error("EXHAUSTED_APPLICATION_NUMBER_RETRIES")
+    );
+  } catch (dbError) {
+    console.error(
+      "Database insertion failed after document upload; cleaning up storage object:",
+      dbError,
+    );
+    await deps.deleteDocument(uploadResult.storageKey);
+    return {
+      ok: false,
+      reason: "DB_FAILED",
+      message:
+        "We couldn't submit your application right now. Please try again later.",
+    };
+  }
+}

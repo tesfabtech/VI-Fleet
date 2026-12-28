@@ -43,7 +43,18 @@ export default function RegisterPage() {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [copiedReference, setCopiedReference] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleCopyReference = async (applicationNumber: string) => {
+    try {
+      await navigator.clipboard.writeText(applicationNumber);
+      setCopiedReference(true);
+      setTimeout(() => setCopiedReference(false), 2500);
+    } catch {
+      setCopiedReference(false);
+    }
+  };
 
   const handleFile = (file: File | null) => {
     setFileError(null);
@@ -117,7 +128,8 @@ export default function RegisterPage() {
   // ─────────────────────────────────────────────────────────────
   // SUCCESS SCREEN
   // ─────────────────────────────────────────────────────────────
-  if (state.success) {
+  if (state.success && state.applicationNumber) {
+    const confirmedApplicationNumber = state.applicationNumber;
     return (
       <div className="vi-public min-h-screen flex flex-col justify-between bg-[#F4F6F8] dark:bg-[#0b1120] text-[#142B45] dark:text-slate-100 transition-colors">
         {/* Branded Navigation Header */}
@@ -161,12 +173,37 @@ export default function RegisterPage() {
             </div>
 
             <h1 className="mt-6 text-2xl sm:text-3xl lg:text-4xl font-black tracking-tight text-[#142B45] dark:text-white">
-              Application Submitted
+              Application submitted
             </h1>
 
             <p className="mt-4 text-sm sm:text-base leading-relaxed text-slate-600 dark:text-slate-300">
               {state.message}
             </p>
+
+            {/* Reference Number Confirmation Card */}
+            <div className="mt-6 rounded-2xl border-2 border-[#245B85]/25 bg-[#F4F6F8] dark:border-blue-500/30 dark:bg-[#1e293b]/80 p-5 sm:p-6">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-slate-500 dark:text-slate-400">
+                Application Reference Number
+              </p>
+              <div className="mt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <span
+                  data-testid="confirmed-application-number"
+                  className="select-all rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#0f172a] px-4 py-2 font-mono text-lg sm:text-xl font-black tracking-wider text-[#142B45] dark:text-white"
+                >
+                  {confirmedApplicationNumber}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyReference(confirmedApplicationNumber)}
+                  className="inline-flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3.5 py-2 text-xs font-bold text-[#142B45] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                  {copiedReference ? "Copied!" : "Copy reference number"}
+                </button>
+              </div>
+              <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                Please keep this reference number safe. You will need both this code and your registered contact email to check your application status.
+              </p>
+            </div>
 
             {/* Next Steps Information Card */}
             <div className="mt-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-[#F4F6F8] dark:bg-[#1e293b]/60 p-6 text-left">
@@ -204,13 +241,19 @@ export default function RegisterPage() {
               </ul>
             </div>
 
-            <div className="mt-8">
+            <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
+              <Link
+                href="/track-application"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#E6A23C] hover:bg-[#d9942d] px-7 py-3.5 text-sm font-bold text-[#142B45] shadow-md transition-all active:scale-[0.98]"
+              >
+                <span>Track Application Status</span>
+                <span aria-hidden="true">→</span>
+              </Link>
               <Link
                 href="/"
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#142B45] hover:bg-[#245B85] dark:bg-[#245B85] dark:hover:bg-[#1d4ed8] px-8 py-3.5 text-sm font-bold text-white shadow-md transition-all active:scale-[0.98]"
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[#142B45] hover:bg-[#245B85] dark:bg-[#245B85] dark:hover:bg-[#1d4ed8] px-7 py-3.5 text-sm font-bold text-white shadow-md transition-all active:scale-[0.98]"
               >
                 <span>Return to home</span>
-                <span aria-hidden="true">→</span>
               </Link>
             </div>
           </section>

@@ -1,17 +1,16 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
 import { OrganizationType } from "@prisma/client";
-import { randomUUID } from "node:crypto";
+import { validateOfficialDocumentBuffer } from "@/lib/organization-application/document-service";
 import {
-  validateOfficialDocumentBuffer,
-  uploadOfficialDocument,
-  deleteOfficialDocument,
-} from "@/lib/organization-application/document-service";
+  createDefaultSubmissionDependencies,
+  submitOrganizationApplicationCore,
+} from "@/lib/organization-application/registration-service";
 
 export type RegistrationState = {
   success: boolean;
   message: string;
+  applicationNumber?: string;
   errors?: {
     organizationName?: string;
     organizationType?: string;
@@ -231,91 +230,41 @@ export async function submitOrganizationApplication(
   }
 
   try {
-    // Check for existing pending or under-review application with the same email
-    const existingApplication = await prisma.organizationApplication.findFirst({
-      where: {
+    const deps = await createDefaultSubmissionDependencies();
+    const submission = await submitOrganizationApplicationCore(
+      {
+        organizationName,
+        organizationType: organizationType as OrganizationType,
         contactEmail,
-        status: {
-          in: ["PENDING", "UNDER_REVIEW"],
-        },
+        phone,
+        website: website || null,
+        country,
+        region,
+        city,
+        streetAddress: streetAddress || null,
+        estimatedFleetSize,
+        departmentCount: departmentCountNum,
+        description: description || null,
+        documentFileName: (officialDocumentFile as File).name,
+        documentBuffer: documentBuffer!,
+        documentMimeType: (officialDocumentFile as File).type,
       },
-      select: { id: true },
-    });
+      deps,
+    );
 
-    if (existingApplication) {
+    if (!submission.ok) {
       return {
         success: false,
-        message:
-          "An application using this email is already pending review. Please wait for the review process or contact the system administrator.",
+        message: submission.message,
       };
     }
 
-    const applicationId = randomUUID();
-
-    // Upload document to secure Supabase storage
-    let uploadResult: {
-      storageKey: string;
-      originalFileName: string;
-      mimeType: string;
-      fileSize: number;
+    return {
+      success: true,
+      applicationNumber: submission.applicationNumber,
+      message:
+        "Your application has been submitted successfully. Keep your reference number safe to check your review progress.",
     };
-
-    try {
-      uploadResult = await uploadOfficialDocument({
-        applicationId,
-        fileName: (officialDocumentFile as File).name,
-        fileBuffer: documentBuffer!,
-        clientMimeType: (officialDocumentFile as File).type,
-      });
-    } catch (uploadError) {
-      console.error("Official document upload error:", uploadError);
-      return {
-        success: false,
-        message:
-          "Failed to upload the official document. Please verify the file and try again.",
-      };
-    }
-
-    // Insert into database with storage metadata
-    try {
-      await prisma.organizationApplication.create({
-        data: {
-          id: applicationId,
-          organizationName,
-          organizationType: organizationType as OrganizationType,
-          contactEmail,
-          phone,
-          website: website || null,
-          country,
-          region,
-          city,
-          streetAddress: streetAddress || null,
-          estimatedFleetSize,
-          departmentCount: departmentCountNum,
-          description: description || null,
-          officialDocumentKey: uploadResult.storageKey,
-          officialDocumentFileName: uploadResult.originalFileName,
-          officialDocumentMimeType: uploadResult.mimeType,
-          officialDocumentSize: uploadResult.fileSize,
-          status: "PENDING",
-          paymentStatus: "NOT_REQUIRED",
-        },
-      });
-
-      return {
-        success: true,
-        message:
-          "Your application has been submitted successfully. The VI-Fleet team will review it before your organization is activated.",
-      };
-    } catch (dbError) {
-      console.error(
-        "Database insertion failed after document upload; cleaning up storage object:",
-        dbError,
-      );
-      // Attempt cleanup of the uploaded document from storage
-      await deleteOfficialDocument(uploadResult.storageKey);
-      throw dbError;
-    }
   } catch (error) {
     console.error("Organization application submission failed:", error);
 
