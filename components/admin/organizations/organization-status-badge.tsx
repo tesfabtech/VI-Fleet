@@ -4,11 +4,13 @@ import { formatOrganizationStatus } from "@/lib/admin/organization-helpers";
 const STATUS_STYLES: Record<OrganizationStatus, string> = {
   ACTIVE: "bg-emerald-50 text-emerald-800 border-emerald-200",
   INACTIVE: "bg-slate-100 text-slate-700 border-slate-200",
+  SUSPENDED: "bg-rose-50 text-rose-800 border-rose-200",
 };
 
 const STATUS_DOT_STYLES: Record<OrganizationStatus, string> = {
   ACTIVE: "bg-emerald-500",
   INACTIVE: "bg-slate-400",
+  SUSPENDED: "bg-rose-500",
 };
 
 export default function OrganizationStatusBadge({

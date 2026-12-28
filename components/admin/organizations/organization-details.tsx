@@ -6,14 +6,19 @@ import {
   getSafeWebsiteUrl,
 } from "@/lib/admin/organization-helpers";
 import { formatAddisDateTime } from "@/lib/date-format";
+import type { OrganizationStatusHistoryItem } from "@/lib/platform-organizations/organization-status-types";
 import OrganizationStatusBadge from "./organization-status-badge";
+import OrganizationStatusDialog from "./organization-status-dialog";
+import OrganizationStatusHistory from "./organization-status-history";
 
 type OrganizationDetailsProps = {
   organization: PlatformOrganizationDetails;
+  statusHistory: OrganizationStatusHistoryItem[];
 };
 
 export default function OrganizationDetails({
   organization,
+  statusHistory,
 }: OrganizationDetailsProps) {
   const formattedAddress = formatOrganizationAddress(organization);
   const safeWebsiteUrl = getSafeWebsiteUrl(organization.website);
@@ -56,7 +61,7 @@ export default function OrganizationDetails({
         <div className="mt-4 flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-              Platform organization profile • Read-only
+              Platform organization profile
             </p>
             <h1 className="mt-1 break-words text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">
               {organization.name}
@@ -72,7 +77,14 @@ export default function OrganizationDetails({
             </div>
           </div>
 
-          <OrganizationStatusBadge status={organization.status} size="md" />
+          <div className="flex flex-col items-start gap-3 sm:items-end">
+            <OrganizationStatusBadge status={organization.status} size="md" />
+            <OrganizationStatusDialog
+              organizationId={organization.id}
+              organizationName={organization.name}
+              currentStatus={organization.status}
+            />
+          </div>
         </div>
       </div>
 
@@ -288,6 +300,8 @@ export default function OrganizationDetails({
               </div>
             </dl>
           </section>
+
+          <OrganizationStatusHistory history={statusHistory} />
         </div>
 
         {/* Status and metadata sidebar */}
@@ -338,12 +352,13 @@ export default function OrganizationDetails({
 
           <section className="rounded-xl border border-blue-100 bg-blue-50/70 p-5">
             <h2 className="text-sm font-semibold text-slate-900">
-              Read-only view
+              Data isolation
             </h2>
             <p className="mt-1 text-xs leading-5 text-slate-600">
               Individual user accounts and operational records remain isolated
-              within this organization&apos;s workspace. Counts exclude
-              soft-deleted records.
+              within this organization&apos;s workspace. Changing status
+              restricts or restores access without deleting any data. Counts
+              exclude soft-deleted records.
             </p>
           </section>
         </aside>

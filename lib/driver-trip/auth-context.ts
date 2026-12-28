@@ -60,7 +60,16 @@ export async function resolveAuthContextForUserId(
     user.organization.deletedAt !== null ||
     user.organization.status !== "ACTIVE"
   ) {
-    throw new ForbiddenError("Your organization is inactive or not found.");
+    if (user.organization?.status === "SUSPENDED") {
+      throw new ForbiddenError(
+        "Your organization has been suspended. Please contact your platform administrator.",
+        "ORGANIZATION_SUSPENDED",
+      );
+    }
+    throw new ForbiddenError(
+      "Your organization is inactive or not found.",
+      "ORGANIZATION_INACTIVE",
+    );
   }
 
   if (

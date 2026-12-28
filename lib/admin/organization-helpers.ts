@@ -10,6 +10,7 @@ export const ORGANIZATION_SEARCH_MAX_LENGTH = 100;
 export const ORGANIZATION_STATUS_VALUES = [
   "ACTIVE",
   "INACTIVE",
+  "SUSPENDED",
 ] as const satisfies readonly OrganizationStatus[];
 
 export const ORGANIZATION_TYPE_VALUES = [
@@ -170,6 +171,8 @@ export function formatOrganizationStatus(status: OrganizationStatus): string {
       return "Active";
     case "INACTIVE":
       return "Inactive";
+    case "SUSPENDED":
+      return "Suspended";
     default:
       return status;
   }

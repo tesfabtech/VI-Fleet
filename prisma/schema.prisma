@@ -21,6 +21,7 @@ datasource db {
 enum OrganizationStatus {
   ACTIVE
   INACTIVE
+  SUSPENDED
 }
 
 enum DepartmentStatus {
@@ -656,10 +657,32 @@ model Organization {
   archiveAuditEvents              ArchiveAuditEvent[]
   mobileAuthSessions              MobileAuthSession[]
   mobileRefreshTokens             MobileRefreshToken[]
+  statusHistory                   OrganizationStatusHistory[]
 
   application OrganizationApplication?
 
   @@map("organizations")
+}
+
+// ============================================================
+// ORGANIZATION_STATUS_HISTORY (Append-Only Audit Log)
+// ============================================================
+
+model OrganizationStatusHistory {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  previousStatus OrganizationStatus @map("previous_status")
+  newStatus      OrganizationStatus @map("new_status")
+  changedById    String             @map("changed_by_id") @db.Uuid
+  reason         String?            @db.Text
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  changedBy    User         @relation("OrganizationStatusChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([changedById, createdAt])
+  @@map("organization_status_history")
 }
 
 // ============================================================
@@ -941,6 +964,7 @@ model User {
   updatedEnergyUsage            EnergyUsageRecord[]         @relation("EnergyUsageUpdatedBy")
   energyAuditEvents             EnergyAuditEvent[]          @relation("EnergyAuditActor")
   fuelSettingsUpdates           Organization[]              @relation("FuelSettingsUpdatedBy")
+  changedOrganizationStatuses   OrganizationStatusHistory[] @relation("OrganizationStatusChangedBy")
   mobileAuthSessions            MobileAuthSession[]
 
   @@unique([organizationId, id])

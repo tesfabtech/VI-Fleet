@@ -349,7 +349,7 @@ test("Helpers: validates UUIDs, query params, href preservation, and safe URLs",
   assert.equal(parsed.invalidFilterNotice, null);
 
   const invalid = parseOrganizationDirectoryQuery({
-    status: "SUSPENDED",
+    status: "ARCHIVED",
     type: "UNKNOWN_TYPE",
     page: "-2",
   });
@@ -360,6 +360,13 @@ test("Helpers: validates UUIDs, query params, href preservation, and safe URLs",
   assert.ok(invalid.invalidFilterNotice?.includes("status"));
   assert.ok(invalid.invalidFilterNotice?.includes("organization type"));
   assert.ok(invalid.invalidFilterNotice?.includes("page number"));
+
+  const suspendedQuery = parseOrganizationDirectoryQuery({
+    status: "suspended",
+  });
+  assert.equal(suspendedQuery.status, "SUSPENDED");
+  assert.equal(suspendedQuery.hasActiveFilters, true);
+  assert.equal(suspendedQuery.invalidFilterNotice, null);
 
   const where = buildOrganizationDirectoryWhere({
     search: "VIF-00110",
@@ -389,6 +396,7 @@ test("Helpers: validates UUIDs, query params, href preservation, and safe URLs",
 
   assert.equal(formatOrganizationStatus("ACTIVE"), "Active");
   assert.equal(formatOrganizationStatus("INACTIVE"), "Inactive");
+  assert.equal(formatOrganizationStatus("SUSPENDED"), "Suspended");
   assert.equal(formatOrganizationType("PRIVATE_COMPANY"), "Private Company");
   assert.equal(formatOrganizationType("GOVERNMENT"), "Government");
   assert.equal(formatOrganizationType("NGO"), "NGO");
