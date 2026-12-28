@@ -12,6 +12,11 @@ export const GENERIC_APPLICATION_LOOKUP_ERROR =
 export const TRACKING_RATE_LIMIT_ERROR =
   "Too many application tracking attempts. Please wait a few minutes before trying again.";
 
+export interface PublicLinkedResubmissionDTO {
+  applicationNumber: string;
+  status: OrganizationApplicationStatus;
+}
+
 export interface PublicTrackedApplicationDTO {
   applicationNumber: string;
   organizationName: string;
@@ -19,6 +24,7 @@ export interface PublicTrackedApplicationDTO {
   submittedAt: string;
   reviewedAt: string | null;
   rejectionReason: string | null;
+  resubmittedAs: PublicLinkedResubmissionDTO | null;
 }
 
 export interface TrackApplicationState {
@@ -38,6 +44,7 @@ export interface TrackApplicationQueryRow {
   submittedAt: Date;
   reviewedAt: Date | null;
   rejectionReason: string | null;
+  resubmittedAs?: PublicLinkedResubmissionDTO | null;
 }
 
 export interface TrackApplicationDependencies {
@@ -70,6 +77,12 @@ export async function createDefaultTrackingDependencies(): Promise<TrackApplicat
           submittedAt: true,
           reviewedAt: true,
           rejectionReason: true,
+          resubmittedAs: {
+            select: {
+              applicationNumber: true,
+              status: true,
+            },
+          },
         },
       }),
     nowMs: () => Date.now(),
@@ -164,6 +177,13 @@ export async function trackOrganizationApplicationCore(
       reviewedAt: record.reviewedAt ? record.reviewedAt.toISOString() : null,
       rejectionReason:
         record.status === "REJECTED" ? record.rejectionReason : null,
+      resubmittedAs:
+        record.status === "REJECTED" && record.resubmittedAs
+          ? {
+              applicationNumber: record.resubmittedAs.applicationNumber,
+              status: record.resubmittedAs.status,
+            }
+          : null,
     },
   };
 }
@@ -172,7 +192,11 @@ export interface StartResubmissionDependencies {
   findResubmissionCandidate: (
     applicationNumber: string,
     contactEmail: string,
-  ) => Promise<{ id: string; status: OrganizationApplicationStatus } | null>;
+  ) => Promise<{
+    id: string;
+    status: OrganizationApplicationStatus;
+    resubmittedAs?: { id: string } | null;
+  } | null>;
   nowMs?: () => number;
   secret?: string;
 }
@@ -197,6 +221,9 @@ export async function createDefaultStartResubmissionDependencies(): Promise<Star
         select: {
           id: true,
           status: true,
+          resubmittedAs: {
+            select: { id: true },
+          },
         },
       }),
     nowMs: () => Date.now(),
@@ -238,6 +265,13 @@ export async function prepareRejectedResubmissionCore(
     return {
       ok: false,
       error: "Only rejected applications can be reopened for resubmission.",
+    };
+  }
+
+  if (candidate.resubmittedAs) {
+    return {
+      ok: false,
+      error: "This application has already been resubmitted.",
     };
   }
 

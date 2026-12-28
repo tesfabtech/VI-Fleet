@@ -19,7 +19,9 @@ import {
 } from "./resubmit-cookie";
 import {
   createDefaultStartResubmissionDependencies,
+  createDefaultTrackingDependencies,
   prepareRejectedResubmissionCore,
+  trackOrganizationApplicationCore,
 } from "./tracking-service";
 
 const TEST_SECRET = "test-issue-85-hmac-signing-secret-0123456789";
@@ -269,6 +271,7 @@ test("Valid resubmission loads safe prefill without reviewNotes/docs and creates
         documentFileName: "fresh-full-license.pdf",
         documentBuffer: Buffer.from("%PDF-1.4 fresh doc"),
         documentMimeType: "application/pdf",
+        previousApplicationId: rejectedId,
       },
       {
         ...subDeps,
@@ -297,12 +300,123 @@ test("Valid resubmission loads safe prefill without reviewNotes/docs and creates
     assert.equal(originalRow.applicationNumber, rejectedRef);
     assert.equal(originalRow.officialDocumentFileName, "cropped-old-license.pdf");
 
-    // Confirm new PENDING record exists separately
+    // Confirm new PENDING record exists separately and links previousApplicationId
     const createdRow = await prisma.organizationApplication.findUniqueOrThrow({
       where: { id: newAppId },
     });
     assert.equal(createdRow.status, "PENDING");
+    assert.equal(createdRow.previousApplicationId, rejectedId);
     assert.equal(createdRow.officialDocumentFileName, "fresh-full-license.pdf");
+
+    // Confirm prefill is now blocked because rejectedId already has resubmittedAs
+    assert.equal(await loadRejectedApplicationPrefill(tokenRes.token, prefillDeps), null);
+
+    // Confirm tracking lookup surfaces resubmittedAs and second resubmission is blocked
+    const trackDeps = await createDefaultTrackingDependencies();
+    const trackedAfter = await trackOrganizationApplicationCore(
+      { rawApplicationNumber: rejectedRef, rawContactEmail: email, clientIp: "198.51.100.77" },
+      trackDeps,
+    );
+    assert.equal(trackedAfter.status, "found");
+    assert.equal(trackedAfter.application?.status, "REJECTED");
+    assert.equal(trackedAfter.application?.resubmittedAs?.applicationNumber, createdRow.applicationNumber);
+    assert.equal(trackedAfter.application?.resubmittedAs?.status, "PENDING");
+
+    const secondPrepare = await prepareRejectedResubmissionCore(
+      { rawApplicationNumber: rejectedRef, rawContactEmail: email },
+      startDeps,
+    );
+    assert.equal(secondPrepare.ok, false);
+
+    // Direct duplicate submit attempt bypassing pre-check triggers DB @unique on previousApplicationId & cleans up file
+    const deletedOrphans: string[] = [];
+    const dupResubmitId = randomUUID();
+    const dupAttempt = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Dup Attempt Org",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: `dup-${email}`,
+        phone: "+251911888999",
+        website: null,
+        country: "Ethiopia",
+        region: "Oromia",
+        city: "Adama",
+        streetAddress: null,
+        estimatedFleetSize: "51-100",
+        departmentCount: 6,
+        description: null,
+        documentFileName: "dup.pdf",
+        documentBuffer: Buffer.from("%PDF-1.4 dup doc"),
+        documentMimeType: "application/pdf",
+        previousApplicationId: rejectedId,
+      },
+      {
+        ...subDeps,
+        findResubmissionSource: undefined, // Force insert to test DB P2002 previousApplicationId guard
+        uploadDocument: async ({ applicationId }) => ({
+          storageKey: `organization-applications/${applicationId}/official-document/dup.pdf`,
+          originalFileName: "dup.pdf",
+          mimeType: "application/pdf",
+          fileSize: 16,
+        }),
+        deleteDocument: async (key) => {
+          deletedOrphans.push(key);
+        },
+        allocateApplicationId: () => dupResubmitId,
+      },
+    );
+    assert.equal(dupAttempt.ok, false);
+    if (!dupAttempt.ok) {
+      assert.equal(dupAttempt.reason, "ALREADY_RESUBMITTED");
+    }
+    assert.equal(deletedOrphans.length, 1);
+
+    // Chained resubmission (App 1 -> App 2 -> App 3) when App 2 is later rejected
+    await prisma.organizationApplication.update({
+      where: { id: newAppId },
+      data: { status: "REJECTED", rejectionReason: "Second issue" },
+    });
+    const app3Id = randomUUID();
+    try {
+      const app3Res = await submitOrganizationApplicationCore(
+        {
+          organizationName: "Ethio Cargo Lines Updated",
+          organizationType: "PRIVATE_COMPANY",
+          contactEmail: email,
+          phone: "+251911888999",
+          website: "https://ethiocargo.example.com",
+          country: "Ethiopia",
+          region: "Oromia",
+          city: "Adama",
+          streetAddress: "Industrial Park Rd",
+          estimatedFleetSize: "51-100",
+          departmentCount: 6,
+          description: "Freight carrier",
+          documentFileName: "third-license.pdf",
+          documentBuffer: Buffer.from("%PDF-1.4 third"),
+          documentMimeType: "application/pdf",
+          previousApplicationId: newAppId,
+        },
+        {
+          ...subDeps,
+          uploadDocument: async ({ applicationId }) => ({
+            storageKey: `organization-applications/${applicationId}/official-document/third.pdf`,
+            originalFileName: "third-license.pdf",
+            mimeType: "application/pdf",
+            fileSize: 14,
+          }),
+          deleteDocument: async () => undefined,
+          allocateApplicationId: () => app3Id,
+        },
+      );
+      assert.equal(app3Res.ok, true);
+      const app3Row = await prisma.organizationApplication.findUniqueOrThrow({
+        where: { id: app3Id },
+      });
+      assert.equal(app3Row.previousApplicationId, newAppId);
+    } finally {
+      await prisma.organizationApplication.deleteMany({ where: { id: app3Id } });
+    }
   } finally {
     await prisma.organizationApplication.deleteMany({
       where: { id: { in: [rejectedId, newAppId] } },
@@ -310,13 +424,16 @@ test("Valid resubmission loads safe prefill without reviewNotes/docs and creates
   }
 });
 
-test("Register Server Component & Action clear cookie on submit and never expose PII in query params", async () => {
+test("Register, Track, and Admin detail pages wire resubmission links cleanly without PII in URLs", async () => {
   const root = process.cwd();
-  const [pageSrc, actionsSrc, trackActionsSrc] = await Promise.all([
-    fs.readFile(path.join(root, "app/register/page.tsx"), "utf8"),
-    fs.readFile(path.join(root, "app/register/actions.ts"), "utf8"),
-    fs.readFile(path.join(root, "app/track-application/actions.ts"), "utf8"),
-  ]);
+  const [pageSrc, actionsSrc, trackActionsSrc, trackPageSrc, adminDetailSrc] =
+    await Promise.all([
+      fs.readFile(path.join(root, "app/register/page.tsx"), "utf8"),
+      fs.readFile(path.join(root, "app/register/actions.ts"), "utf8"),
+      fs.readFile(path.join(root, "app/track-application/actions.ts"), "utf8"),
+      fs.readFile(path.join(root, "app/track-application/page.tsx"), "utf8"),
+      fs.readFile(path.join(root, "app/admin/applications/[id]/page.tsx"), "utf8"),
+    ]);
 
   assert.ok(pageSrc.includes("RESUBMIT_COOKIE_NAME"));
   assert.ok(pageSrc.includes("loadRejectedApplicationPrefill"));
@@ -326,4 +443,7 @@ test("Register Server Component & Action clear cookie on submit and never expose
   assert.ok(actionsSrc.includes("clearApplicationResubmissionCookie"));
   assert.ok(trackActionsSrc.includes("getResubmitCookieOptions"));
   assert.ok(trackActionsSrc.includes("/register?resubmit=1"));
+  assert.ok(trackPageSrc.includes("This application has already been resubmitted as"));
+  assert.ok(adminDetailSrc.includes("Resubmitted from"));
+  assert.ok(adminDetailSrc.includes("Resubmitted as"));
 });

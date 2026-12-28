@@ -15,6 +15,7 @@ import {
 import {
   getResubmitCookieOptions,
   RESUBMIT_COOKIE_NAME,
+  verifyResubmitToken,
 } from "@/lib/organization-application/resubmit-cookie";
 
 export type RegistrationState = {
@@ -240,6 +241,15 @@ export async function submitOrganizationApplication(
   }
 
   try {
+    let previousApplicationId: string | null = null;
+    try {
+      const cookieStore = await cookies();
+      const rawToken = cookieStore.get(RESUBMIT_COOKIE_NAME)?.value;
+      previousApplicationId = verifyResubmitToken(rawToken)?.applicationId ?? null;
+    } catch {
+      previousApplicationId = null;
+    }
+
     const deps = await createDefaultSubmissionDependencies();
     const submission = await submitOrganizationApplicationCore(
       {
@@ -258,11 +268,20 @@ export async function submitOrganizationApplication(
         documentFileName: (officialDocumentFile as File).name,
         documentBuffer: documentBuffer!,
         documentMimeType: (officialDocumentFile as File).type,
+        previousApplicationId,
       },
       deps,
     );
 
     if (!submission.ok) {
+      if (submission.reason === "ALREADY_RESUBMITTED") {
+        try {
+          const cookieStore = await cookies();
+          cookieStore.set(RESUBMIT_COOKIE_NAME, "", getResubmitCookieOptions(0));
+        } catch {
+          // Ignore cookie errors outside request lifecycle
+        }
+      }
       return {
         success: false,
         message: submission.message,

@@ -52,10 +52,12 @@ test("trackOrganizationApplicationCore returns only safe public fields and hides
       "applicationNumber",
       "organizationName",
       "rejectionReason",
+      "resubmittedAs",
       "reviewedAt",
       "status",
       "submittedAt",
     ]);
+    assert.equal(found.application.resubmittedAs, null);
     assert.equal(found.application.applicationNumber, ref);
     assert.equal(found.application.organizationName, "Abyssinia Transport Co");
     assert.equal(found.application.status, "REJECTED");

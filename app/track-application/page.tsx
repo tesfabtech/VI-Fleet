@@ -511,7 +511,24 @@ export default function TrackApplicationPage() {
                 </div>
               ) : null}
 
-              {tracked.status === "REJECTED" ? (
+              {tracked.status === "REJECTED" && tracked.resubmittedAs ? (
+                <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
+                  <div
+                    role="status"
+                    className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/70 dark:bg-blue-950/30 p-4 text-xs sm:text-sm text-blue-950 dark:text-blue-100"
+                  >
+                    This application has already been resubmitted as{" "}
+                    <span className="font-mono font-bold">
+                      {tracked.resubmittedAs.applicationNumber}
+                    </span>{" "}
+                    (Current status:{" "}
+                    <span className="font-semibold">
+                      {STATUS_BADGE[tracked.resubmittedAs.status].label}
+                    </span>
+                    ).
+                  </div>
+                </div>
+              ) : tracked.status === "REJECTED" ? (
                 <div className="border-t border-slate-100 dark:border-slate-800 pt-5">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/70 dark:bg-amber-950/20 p-4">
                     <div>

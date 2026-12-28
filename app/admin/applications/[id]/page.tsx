@@ -76,6 +76,20 @@ export default async function ApplicationDetailsPage({
       submittedAt: true,
       reviewedAt: true,
       organizationId: true,
+      previousApplication: {
+        select: {
+          id: true,
+          applicationNumber: true,
+          status: true,
+        },
+      },
+      resubmittedAs: {
+        select: {
+          id: true,
+          applicationNumber: true,
+          status: true,
+        },
+      },
       organization: {
         select: {
           id: true,
@@ -171,6 +185,33 @@ export default async function ApplicationDetailsPage({
             <p className="mt-1 font-mono text-xs font-semibold text-blue-700">
               Reference: {application.applicationNumber}
             </p>
+
+            {(application.previousApplication || application.resubmittedAs) && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                {application.previousApplication ? (
+                  <Link
+                    href={`/admin/applications/${application.previousApplication.id}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-medium text-blue-800 hover:bg-blue-100"
+                  >
+                    Resubmitted from{" "}
+                    <span className="font-mono font-bold">
+                      {application.previousApplication.applicationNumber}
+                    </span>
+                  </Link>
+                ) : null}
+                {application.resubmittedAs ? (
+                  <Link
+                    href={`/admin/applications/${application.resubmittedAs.id}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-medium text-amber-900 hover:bg-amber-100"
+                  >
+                    Resubmitted as{" "}
+                    <span className="font-mono font-bold">
+                      {application.resubmittedAs.applicationNumber}
+                    </span>
+                  </Link>
+                ) : null}
+              </div>
+            )}
 
             <p className="mt-2 text-sm text-gray-500">
               Review the submitted organization information and official document before approval.

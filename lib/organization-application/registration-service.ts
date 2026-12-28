@@ -1,4 +1,7 @@
-import type { OrganizationType } from "@prisma/client";
+import type {
+  OrganizationApplicationStatus,
+  OrganizationType,
+} from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import {
   deleteOfficialDocument,
@@ -42,6 +45,7 @@ export interface ValidatedApplicationSubmissionInput {
   documentFileName: string;
   documentBuffer: Buffer;
   documentMimeType?: string;
+  previousApplicationId?: string | null;
 }
 
 export interface UploadedDocumentMetadata {
@@ -53,6 +57,13 @@ export interface UploadedDocumentMetadata {
 
 export interface ApplicationSubmissionDependencies {
   findExistingActiveByEmail: (contactEmail: string) => Promise<{ id: string } | null>;
+  findResubmissionSource?: (
+    applicationId: string,
+  ) => Promise<{
+    id: string;
+    status: OrganizationApplicationStatus;
+    resubmittedAs: { id: string } | null;
+  } | null>;
   uploadDocument: (params: {
     applicationId: string;
     fileName: string;
@@ -63,6 +74,7 @@ export interface ApplicationSubmissionDependencies {
   createApplicationRecord: (data: {
     id: string;
     applicationNumber: string;
+    previousApplicationId?: string | null;
     organizationName: string;
     organizationType: OrganizationType;
     contactEmail: string;
@@ -94,11 +106,18 @@ export type ApplicationSubmissionResult =
     }
   | {
       ok: false;
-      reason: "DUPLICATE_PENDING" | "UPLOAD_FAILED" | "DB_FAILED";
+      reason:
+        | "DUPLICATE_PENDING"
+        | "ALREADY_RESUBMITTED"
+        | "UPLOAD_FAILED"
+        | "DB_FAILED";
       message: string;
     };
 
-export function isApplicationNumberUniqueCollision(error: unknown): boolean {
+function matchesPrismaConstraintField(
+  error: unknown,
+  candidates: string[],
+): boolean {
   if (!error || typeof error !== "object") return false;
   const err = error as {
     code?: unknown;
@@ -119,7 +138,7 @@ export function isApplicationNumberUniqueCollision(error: unknown): boolean {
 
   const matchesField = (value: unknown): boolean => {
     const s = String(value);
-    return s.includes("application_number") || s.includes("applicationNumber");
+    return candidates.some((c) => s.includes(c));
   };
 
   const target = err.meta?.target;
@@ -142,6 +161,20 @@ export function isApplicationNumberUniqueCollision(error: unknown): boolean {
   return false;
 }
 
+export function isApplicationNumberUniqueCollision(error: unknown): boolean {
+  return matchesPrismaConstraintField(error, [
+    "application_number",
+    "applicationNumber",
+  ]);
+}
+
+export function isPreviousApplicationUniqueCollision(error: unknown): boolean {
+  return matchesPrismaConstraintField(error, [
+    "previous_application_id",
+    "previousApplicationId",
+  ]);
+}
+
 export async function createDefaultSubmissionDependencies(): Promise<ApplicationSubmissionDependencies> {
   const { prisma } = await import("@/lib/prisma");
 
@@ -154,6 +187,15 @@ export async function createDefaultSubmissionDependencies(): Promise<Application
         },
         select: { id: true },
       }),
+    findResubmissionSource: (applicationId: string) =>
+      prisma.organizationApplication.findUnique({
+        where: { id: applicationId },
+        select: {
+          id: true,
+          status: true,
+          resubmittedAs: { select: { id: true } },
+        },
+      }),
     uploadDocument: uploadOfficialDocument,
     deleteDocument: deleteOfficialDocument,
     createApplicationRecord: (data) =>
@@ -161,6 +203,7 @@ export async function createDefaultSubmissionDependencies(): Promise<Application
         data: {
           id: data.id,
           applicationNumber: data.applicationNumber,
+          previousApplicationId: data.previousApplicationId ?? null,
           organizationName: data.organizationName,
           organizationType: data.organizationType,
           contactEmail: data.contactEmail,
@@ -208,6 +251,27 @@ export async function submitOrganizationApplicationCore(
     };
   }
 
+  let verifiedPreviousApplicationId: string | null = null;
+  if (input.previousApplicationId) {
+    if (deps.findResubmissionSource) {
+      const source = await deps.findResubmissionSource(
+        input.previousApplicationId,
+      );
+      if (source && source.resubmittedAs) {
+        return {
+          ok: false,
+          reason: "ALREADY_RESUBMITTED",
+          message: "This application has already been resubmitted.",
+        };
+      }
+      if (source && source.status === "REJECTED") {
+        verifiedPreviousApplicationId = source.id;
+      }
+    } else {
+      verifiedPreviousApplicationId = input.previousApplicationId;
+    }
+  }
+
   const applicationId = deps.allocateApplicationId();
 
   let uploadResult: UploadedDocumentMetadata;
@@ -237,6 +301,7 @@ export async function submitOrganizationApplicationCore(
         const created = await deps.createApplicationRecord({
           id: applicationId,
           applicationNumber: generatedReferenceNumber,
+          previousApplicationId: verifiedPreviousApplicationId,
           organizationName: input.organizationName,
           organizationType: input.organizationType,
           contactEmail: normalizedEmail,
@@ -263,6 +328,14 @@ export async function submitOrganizationApplicationCore(
           contactEmail: created.contactEmail,
         };
       } catch (dbError) {
+        if (isPreviousApplicationUniqueCollision(dbError)) {
+          await deps.deleteDocument(uploadResult.storageKey);
+          return {
+            ok: false,
+            reason: "ALREADY_RESUBMITTED",
+            message: "This application has already been resubmitted.",
+          };
+        }
         if (isApplicationNumberUniqueCollision(dbError)) {
           lastCollisionError = dbError;
           continue;
@@ -322,6 +395,7 @@ export async function createDefaultResubmitPrefillDependencies(): Promise<Resubm
         where: {
           id: applicationId,
           status: "REJECTED",
+          resubmittedAs: { is: null },
         },
         select: {
           applicationNumber: true,
