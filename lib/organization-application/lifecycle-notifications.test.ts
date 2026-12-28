@@ -1,5 +1,7 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { hash } from "bcryptjs";
 import { randomUUID } from "node:crypto";
@@ -58,13 +60,46 @@ test("Applicant lifecycle email templates escape HTML and exclude internal revie
   const rejected = buildApplicationRejectedEmailContent({
     organizationName: xssOrg,
     applicationNumber: "VF-ORG-2026-ABCD2345",
-    rejectionReason: xssReason,
+    rejectionReason: `  ${xssReason}  `,
     trackingUrl: "https://vifleet.example/track-application",
   });
+  const expectedText = [
+    "Dear Applicant,",
+    "",
+    "We regret to inform you that your application has been reviewed and unfortunately cannot be approved at this time.",
+    "",
+    "The application was rejected for the following reason:",
+    "",
+    `Reason: ${xssReason}`,
+    "",
+    "We encourage you to review the stated reason and address the identified issues before submitting a new application, if resubmission is permitted.",
+    "",
+    "Thank you for your interest and understanding.",
+    "",
+    "Best regards,",
+    "Application Review Team",
+  ].join("\n");
+  assert.equal(rejected.text, expectedText);
+  assert.ok(rejected.subject.includes("VF-ORG-2026-ABCD2345"));
+  assert.ok(rejected.subject.includes(xssOrg));
   assert.equal(rejected.html.includes("<script>"), false);
   assert.equal(rejected.html.includes("<img"), false);
+  assert.ok(rejected.html.includes("Dear Applicant,"));
+  assert.ok(rejected.html.includes("Application Review Team"));
   assert.ok(rejected.html.includes("&lt;img"));
   assert.ok(rejected.html.includes("&#39;expired&#39;"));
+});
+
+test("Rejection stores short admin reason without boilerplate and UIs never expose reviewNotes", async () => {
+  const root = process.cwd();
+  const [trackPageSrc, registerFormSrc] = await Promise.all([
+    fs.readFile(path.join(root, "app/track-application/page.tsx"), "utf8"),
+    fs.readFile(path.join(root, "app/register/register-form.tsx"), "utf8"),
+  ]);
+  assert.equal(trackPageSrc.includes("reviewNotes"), false);
+  assert.equal(registerFormSrc.includes("reviewNotes"), false);
+  assert.equal(trackPageSrc.includes("Application Review Team"), false);
+  assert.equal(registerFormSrc.includes("Application Review Team"), false);
 });
 
 test("Lifecycle transitions PENDING -> UNDER_REVIEW -> REJECTED notify once, isolate reviewNotes, and reflect on tracking", async () => {

@@ -174,7 +174,7 @@ export function buildApplicationRejectedEmailContent(input: {
 }): EmailContent {
   const trimmedReason =
     typeof input.rejectionReason === "string"
-      ? input.rejectionReason.trim()
+      ? input.rejectionReason.replace(/\r\n/g, "\n").trim()
       : "";
   const effectiveReason =
     trimmedReason.length > 0 ? trimmedReason : "No specific reason provided.";
