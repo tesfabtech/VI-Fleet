@@ -168,6 +168,40 @@ enum CostReportStatus {
   REJECTED
 }
 
+// ============================================================
+// OPERATIONAL LIFECYCLE FOUNDATION (Issue #87 Task 1)
+// ============================================================
+
+enum OperationalLifecycleStage {
+  APPROVAL_PENDING
+  AWAITING_OPERATIONAL_AUTH
+  READY_FOR_EXECUTION
+  IN_EXECUTION
+  AWAITING_EVIDENCE
+  EVIDENCE_SUBMITTED
+  EVIDENCE_RETURNED
+  EVIDENCE_VERIFIED
+  REPORTING_PENDING
+  CLOSED
+  CANCELLED
+  REJECTED
+}
+
+enum PreventiveOccurrenceStatus {
+  DUE
+  AWAITING_AUTHORIZATION
+  AUTHORIZED
+  DEFERRED
+  CANCELLED
+  IN_EXECUTION
+  COMPLETED
+}
+
+enum OperationalResponsibilityType {
+  EVIDENCE_VERIFICATION
+  PREVENTIVE_AUTHORIZATION
+}
+
 enum TripStatus {
   SCHEDULED
   IN_PROGRESS
@@ -656,6 +690,8 @@ model Organization {
   archiveAuditEvents              ArchiveAuditEvent[]
   mobileAuthSessions              MobileAuthSession[]
   mobileRefreshTokens             MobileRefreshToken[]
+  operationalResponsibilityConfigs OperationalResponsibilityConfig[]
+  maintenanceScheduleOccurrences  MaintenanceScheduleOccurrence[]
 
   application OrganizationApplication?
 
@@ -942,6 +978,8 @@ model User {
   energyAuditEvents             EnergyAuditEvent[]          @relation("EnergyAuditActor")
   fuelSettingsUpdates           Organization[]              @relation("FuelSettingsUpdatedBy")
   mobileAuthSessions            MobileAuthSession[]
+  authorizedPreventiveOccurrences MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceAuthorizedBy")
+  configuredOperationalResponsibilities OperationalResponsibilityConfig[] @relation("OperationalResponsibilityUpdatedBy")
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -1046,6 +1084,10 @@ model OrganizationRole {
   matchedApprovalDecisions   ApprovalDecision[]               @relation("ApprovalDecisionMatchedRole")
   finalResponsibleWorkflowVersions  ApprovalWorkflowVersion[] @relation("WorkflowVersionFinalResponsibleRole")
   finalResponsibleWorkflowInstances ApprovalWorkflowInstance[] @relation("WorkflowInstanceFinalResponsibleRole")
+  evidenceVerificationWorkflowVersions  ApprovalWorkflowVersion[] @relation("WorkflowVersionEvidenceVerificationRole")
+  evidenceVerificationWorkflowInstances ApprovalWorkflowInstance[] @relation("WorkflowInstanceEvidenceVerificationRole")
+  operationalResponsibilityConfigs      OperationalResponsibilityConfig[] @relation("OperationalResponsibilityRole")
+  authorizedPreventiveOccurrences       MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceAuthorizedByRole")
 
   @@unique([organizationId, id])
   @@index([organizationId, slug])
@@ -1242,6 +1284,7 @@ model Vehicle {
   fuelPurchaseReports        FuelPurchaseReport[]
   maintenanceRequests        MaintenanceRequest[]
   maintenanceCostReports     MaintenanceCostReport[]
+  preventiveOccurrences      MaintenanceScheduleOccurrence[]
   alerts                     Alert[]
 
   @@unique([organizationId, id])
@@ -1293,6 +1336,7 @@ model Driver {
   fuelPurchaseActions       FuelRequest[]                  @relation("FuelRequestPurchaseActionBy")
   maintenanceRequests       MaintenanceRequest[]           @relation("MaintenanceRequestDriver")
   maintenanceSchedules      MaintenanceSchedule[]          @relation("MaintenanceScheduleDriver")
+  preventiveOccurrences     MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceResolvedDriver")
 
   @@unique([organizationId, id])
   @@unique([organizationId, userId])
@@ -2061,6 +2105,7 @@ model MaintenanceSchedule {
   driver Driver? @relation("MaintenanceScheduleDriver", fields: [driverId], references: [id], onDelete: SetNull)
 
   maintenanceRequests MaintenanceRequest[] @relation("MaintenanceRequestLinkedSchedule")
+  occurrences         MaintenanceScheduleOccurrence[] @relation("ScheduleOccurrences")
 
   @@unique([organizationId, id])
   @@index([organizationId, vehicleId])
@@ -2537,6 +2582,7 @@ model ApprovalWorkflowVersion {
   status                    WorkflowVersionStatus @default(DRAFT)
   restrictToInitiatingRoles Boolean               @default(false) @map("restrict_to_initiating_roles")
   finalResponsibleRoleId    String?               @map("final_responsible_role_id") @db.Uuid
+  evidenceVerificationRoleId String?              @map("evidence_verification_role_id") @db.Uuid
   publishedAt               DateTime?             @map("published_at") @db.Timestamptz(6)
   publishedById             String?               @map("published_by_id") @db.Uuid
   archivedAt                DateTime?             @map("archived_at") @db.Timestamptz(6)
@@ -2547,6 +2593,7 @@ model ApprovalWorkflowVersion {
   workflow             ApprovalWorkflow                 @relation("WorkflowVersions", fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Cascade)
   publishedBy          User?                            @relation("PublishedWorkflowVersions", fields: [organizationId, publishedById], references: [organizationId, id], onDelete: Restrict)
   finalResponsibleRole OrganizationRole?                @relation("WorkflowVersionFinalResponsibleRole", fields: [organizationId, finalResponsibleRoleId], references: [organizationId, id], onDelete: Restrict)
+  evidenceVerificationRole OrganizationRole?            @relation("WorkflowVersionEvidenceVerificationRole", fields: [organizationId, evidenceVerificationRoleId], references: [organizationId, id], onDelete: Restrict)
   initiatingRoles      ApprovalWorkflowInitiatingRole[]
   stages               ApprovalWorkflowStage[]
   instances            ApprovalWorkflowInstance[]
@@ -2559,6 +2606,7 @@ model ApprovalWorkflowVersion {
   @@unique([workflowId, versionNumber])
   @@index([organizationId, status])
   @@index([organizationId, finalResponsibleRoleId], map: "wf_ver_org_final_role_idx")
+  @@index([organizationId, evidenceVerificationRoleId], map: "wf_ver_org_ev_role_idx")
   @@index([workflowId, status])
   @@map("approval_workflow_versions")
 }
@@ -2661,6 +2709,7 @@ model ApprovalWorkflowInstance {
   currentCycleNumber                Int                            @default(1) @map("current_cycle_number")
   status                            WorkflowInstanceStatus         @default(PENDING)
   finalResponsibleRoleId            String?                        @map("final_responsible_role_id") @db.Uuid
+  evidenceVerificationRoleId        String?                        @map("evidence_verification_role_id") @db.Uuid
   finalResponsibilityEnteredAt      DateTime?                      @map("final_responsibility_entered_at") @db.Timestamptz(6)
   finalDecisionById                 String?                        @map("final_decision_by_id") @db.Uuid
   finalDecisionType                 ApprovalDecisionType?          @map("final_decision_type")
@@ -2680,6 +2729,7 @@ model ApprovalWorkflowInstance {
   workflowVersion      ApprovalWorkflowVersion @relation(fields: [workflowId, workflowVersionId], references: [workflowId, id], onDelete: Restrict)
   initiatingRole       OrganizationRole?       @relation("WorkflowInstanceInitiatingRole", fields: [organizationId, initiatingRoleId], references: [organizationId, id], onDelete: Restrict)
   finalResponsibleRole OrganizationRole?       @relation("WorkflowInstanceFinalResponsibleRole", fields: [organizationId, finalResponsibleRoleId], references: [organizationId, id], onDelete: Restrict)
+  evidenceVerificationRole OrganizationRole?   @relation("WorkflowInstanceEvidenceVerificationRole", fields: [organizationId, evidenceVerificationRoleId], references: [organizationId, id], onDelete: Restrict)
   department           Department?             @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
   requester            User                    @relation("InstanceRequester", fields: [organizationId, requesterId], references: [organizationId, id], onDelete: Restrict)
   finalDecisionBy      User?                   @relation("InstanceFinalDecisionBy", fields: [organizationId, finalDecisionById], references: [organizationId, id], onDelete: Restrict)
@@ -2695,6 +2745,7 @@ model ApprovalWorkflowInstance {
   @@index([organizationId, category])
   @@index([organizationId, requesterId])
   @@index([organizationId, finalResponsibleRoleId], map: "wf_inst_org_final_role_idx")
+  @@index([organizationId, evidenceVerificationRoleId], map: "wf_inst_org_ev_role_idx")
   @@index([workflowVersionId])
   @@map("approval_workflow_instances")
 }
@@ -2935,8 +2986,9 @@ model FuelRequest {
   calculationSnapshot   Json?             @map("calculation_snapshot") @db.JsonB
   purpose               String            @db.VarChar(200)
   requestedDate         DateTime          @map("requested_date") @db.Timestamptz(6)
-  status                FuelRequestStatus @default(PENDING) @map("status")
-  approvedById          String?           @map("approved_by_id") @db.Uuid
+  status               FuelRequestStatus          @default(PENDING) @map("status")
+  lifecycleStage       OperationalLifecycleStage? @map("lifecycle_stage")
+  approvedById         String?                    @map("approved_by_id") @db.Uuid
   approvedAt            DateTime?         @map("approved_at") @db.Timestamptz(6)
   rejectionReason       String?           @map("rejection_reason") @db.VarChar(500)
   purchaseActionAt       DateTime?         @map("purchase_action_at") @db.Timestamptz(6)
@@ -3035,6 +3087,7 @@ model MaintenanceRequest {
   schedulingNotes      String?                    @map("scheduling_notes") @db.VarChar(1000)
   status               MaintenanceRequestStatus   @default(PENDING) @map("status")
   executionStatus      MaintenanceExecutionStatus @default(APPROVED) @map("execution_status")
+  lifecycleStage       OperationalLifecycleStage? @map("lifecycle_stage")
   requestedById        String                     @map("requested_by_id") @db.Uuid
   beneficiaryId        String?                    @map("beneficiary_id") @db.Uuid
   driverId             String?                    @map("driver_id") @db.Uuid
@@ -3058,6 +3111,7 @@ model MaintenanceRequest {
   linkedSchedule    MaintenanceSchedule?   @relation("MaintenanceRequestLinkedSchedule", fields: [organizationId, linkedScheduleId], references: [organizationId, id], onDelete: SetNull)
   linkedRecord      MaintenanceRecord?     @relation("MaintenanceRequestToRecord", fields: [organizationId, linkedRecordId], references: [organizationId, id], onDelete: SetNull)
   costReport        MaintenanceCostReport? @relation("MaintenanceRequestCostReport")
+  preventiveOccurrence MaintenanceScheduleOccurrence? @relation("OccurrenceMaintenanceRequest")
 
   @@unique([organizationId, id])
   @@index([organizationId, vehicleId, status])
@@ -3168,6 +3222,77 @@ model ExpenditureEvidence {
   @@index([organizationId, entityType, entityId])
   @@index([organizationId, uploadedById])
   @@map("expenditure_evidence")
+}
+
+// ============================================================
+// OPERATIONAL RESPONSIBILITY CONFIG (Issue #87 Task 1)
+// ============================================================
+
+model OperationalResponsibilityConfig {
+  id                 String                        @id @default(uuid()) @db.Uuid
+  organizationId     String                        @map("organization_id") @db.Uuid
+  responsibilityType OperationalResponsibilityType @map("responsibility_type")
+  roleId             String                        @map("role_id") @db.Uuid
+  isActive           Boolean                       @default(true) @map("is_active")
+  updatedById        String?                       @map("updated_by_id") @db.Uuid
+  notes              String?                       @db.VarChar(500)
+  createdAt          DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  role         OrganizationRole @relation("OperationalResponsibilityRole", fields: [organizationId, roleId], references: [organizationId, id], onDelete: Restrict)
+  updatedBy    User?            @relation("OperationalResponsibilityUpdatedBy", fields: [organizationId, updatedById], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, responsibilityType])
+  @@index([organizationId, roleId])
+  @@map("operational_responsibility_configs")
+}
+
+// ============================================================
+// PREVENTIVE MAINTENANCE SCHEDULE OCCURRENCE (Issue #87 Task 1)
+// ============================================================
+
+model MaintenanceScheduleOccurrence {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  organizationId       String                     @map("organization_id") @db.Uuid
+  scheduleId           String                     @map("schedule_id") @db.Uuid
+  vehicleId            String                     @map("vehicle_id") @db.Uuid
+  maintenanceType      MaintenanceType            @map("maintenance_type")
+  cycleKey             String                     @map("cycle_key") @db.VarChar(120)
+  cycleSequence        Int                        @default(1) @map("cycle_sequence")
+  status               PreventiveOccurrenceStatus @default(DUE) @map("status")
+  dueDate              DateTime?                  @map("due_date") @db.Date
+  dueOdometer          Decimal?                   @map("due_odometer") @db.Decimal(12, 2)
+  detectedAt           DateTime                   @default(now()) @map("detected_at") @db.Timestamptz(6)
+  resolvedDriverId     String?                    @map("resolved_driver_id") @db.Uuid
+  driverResolvedAt     DateTime?                  @map("driver_resolved_at") @db.Timestamptz(6)
+  authorizedByRoleId   String?                    @map("authorized_by_role_id") @db.Uuid
+  authorizedById       String?                    @map("authorized_by_id") @db.Uuid
+  authorizedAt         DateTime?                  @map("authorized_at") @db.Timestamptz(6)
+  authorizationNotes   String?                    @map("authorization_notes") @db.Text
+  deferredReason       String?                    @map("deferred_reason") @db.Text
+  maintenanceRequestId String?                    @map("maintenance_request_id") @db.Uuid
+  scheduleSnapshot     Json?                      @map("schedule_snapshot") @db.JsonB
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_fkey")
+  schedule           MaintenanceSchedule @relation("ScheduleOccurrences", fields: [organizationId, scheduleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_schedule_fkey")
+  vehicle            Vehicle             @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_vehicle_fkey")
+  resolvedDriver     Driver?             @relation("PreventiveOccurrenceResolvedDriver", fields: [organizationId, resolvedDriverId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_driver_fkey")
+  authorizedByRole   OrganizationRole?   @relation("PreventiveOccurrenceAuthorizedByRole", fields: [organizationId, authorizedByRoleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_auth_role_fkey")
+  authorizedBy       User?               @relation("PreventiveOccurrenceAuthorizedBy", fields: [organizationId, authorizedById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_auth_by_fkey")
+  maintenanceRequest MaintenanceRequest? @relation("OccurrenceMaintenanceRequest", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_request_fkey")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, scheduleId, cycleKey])
+  @@unique([organizationId, maintenanceRequestId])
+  @@index([organizationId, status])
+  @@index([organizationId, vehicleId])
+  @@index([organizationId, scheduleId])
+  @@index([organizationId, resolvedDriverId])
+  @@map("maintenance_schedule_occurrences")
 }
 
 // ============================================================
