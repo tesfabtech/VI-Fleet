@@ -305,6 +305,12 @@ export async function verifyMaintenanceCostReportInTx(
       );
     }
 
+    if (existing.currentRevisionNumber > 0) {
+      throw new ConflictError(
+        "Revision-managed maintenance cost reports must be verified through decideExpenditureRevision.",
+      );
+    }
+
     if (existing.status !== "SUBMITTED") {
       throw new ConflictError(
         `Cannot verify a cost report that is currently ${existing.status}.`,
@@ -464,7 +470,10 @@ export async function verifyMaintenanceCostReportInTx(
 
 /**
  * Submit verification decision on a maintenance cost report.
- * Submitter cannot verify their own report.
+ * Delegates strictly to the immutable revision decision service (`decideExpenditureRevision`)
+ * so no caller can bypass revision checks, configured verifier-role eligibility,
+ * independent verification permissions, non-self-verification, mandatory RETURN/REJECT reasons,
+ * lifecycle validation, or append-only `ExpenditureVerificationDecision` records.
  */
 export async function verifyMaintenanceCostReport(
   organizationId: string,
@@ -472,14 +481,45 @@ export async function verifyMaintenanceCostReport(
   input: SubmitVerificationInput,
 ) {
   const context = await requireAuthorizationContext();
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ConflictError("Organization context does not match the authenticated user.");
+  }
   context.requirePermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VERIFY, {
     organizationId,
   });
 
-  return prisma.$transaction(
-    (tx) => verifyMaintenanceCostReportInTx(tx, organizationId, actor, input),
-    { timeout: 15000, maxWait: 10000 },
+  const latestRevision = await prisma.expenditureReportRevision.findFirst({
+    where: {
+      organizationId,
+      domain: "MAINTENANCE_COST_REPORT",
+      maintenanceCostReportId: input.reportId,
+    },
+    orderBy: { revisionNumber: "desc" },
+    select: { id: true },
+  });
+
+  if (!latestRevision) {
+    throw new ConflictError(
+      "This maintenance cost report has no submitted evidence revision. Submit an evidence draft revision before verification.",
+    );
+  }
+
+  const { decideExpenditureRevision } = await import(
+    "@/lib/evidence/report-revision-service"
   );
+
+  await decideExpenditureRevision({
+    organizationId,
+    actorUserId: actor.userId,
+    actorOrganizationId: context.organizationId,
+    revisionId: latestRevision.id,
+    action: input.action,
+    reason: input.notes ?? null,
+  });
+
+  return prisma.maintenanceCostReport.findFirstOrThrow({
+    where: { id: input.reportId, organizationId, deletedAt: null },
+  });
 }
 
 /**

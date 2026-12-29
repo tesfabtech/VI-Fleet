@@ -144,7 +144,7 @@ export async function submitMaintenanceCompletionAction(
         },
       });
 
-      // 5. Create cost report (PENDING verification)
+      // 5. Create cost report as DRAFT (must be submitted with evidence via revision workflow)
       const costReport = await tx.maintenanceCostReport.create({
         data: {
           organizationId: auth.organizationId,
@@ -158,9 +158,10 @@ export async function submitMaintenanceCompletionAction(
           odometer: odometerDecimal,
           serviceProvider,
           description: completionNotes,
-          status: "SUBMITTED",
+          status: "DRAFT",
           submittedById: auth.userId,
           verificationStatus: "PENDING",
+          currentRevisionNumber: 0,
         },
       });
 
@@ -261,14 +262,13 @@ export async function editMaintenanceCompletionAction(
       });
       if (!report) throw new Error("Cost report not found or not yours to edit.");
       if (
-        report.status !== "SUBMITTED" ||
-        (report.verificationStatus !== "PENDING" &&
-          report.verificationStatus !== "RETURNED")
+        report.status !== "DRAFT" &&
+        report.verificationStatus !== "RETURNED"
       ) {
         throw new Error("This report can no longer be edited.");
       }
 
-      // Update the cost report
+      // Update the cost report as DRAFT (never directly SUBMITTED without a revision)
       await tx.maintenanceCostReport.update({
         where: { id: costReportId },
         data: {
@@ -280,8 +280,7 @@ export async function editMaintenanceCompletionAction(
           odometer: odometerDecimal,
           serviceProvider,
           description: completionNotes,
-          status: "SUBMITTED",
-          verificationStatus: "PENDING",
+          status: "DRAFT",
         },
       });
 
@@ -653,7 +652,7 @@ export async function submitCorrectiveCompletionAction(
         },
       });
 
-      // Create cost report (PENDING verification)
+      // Create cost report as DRAFT (must be submitted with evidence via revision workflow)
       const costReport = await tx.maintenanceCostReport.create({
         data: {
           organizationId: auth.organizationId,
@@ -668,9 +667,10 @@ export async function submitCorrectiveCompletionAction(
           odometer: odometerDecimal,
           serviceProvider,
           description: completionNotes,
-          status: "SUBMITTED",
+          status: "DRAFT",
           submittedById: auth.userId,
           verificationStatus: "PENDING",
+          currentRevisionNumber: 0,
         },
       });
 

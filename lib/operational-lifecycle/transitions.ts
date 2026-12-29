@@ -232,6 +232,20 @@ export function assertLifecycleStageTransitionWithApproval(
 
   assertLifecycleStageTransition(from, to);
 
+  // Validate source approval status compatibility as well as destination
+  const sourceCompatible = isLifecycleStageCompatibleWithApproval({
+    approvalStatus: fromApprovalStatus,
+    lifecycleStage: from,
+    isPreventiveOperational,
+  });
+  if (!sourceCompatible) {
+    throw new OperationalLifecycleError(
+      `Source lifecycle stage "${from}" is incompatible with approval status "${fromApprovalStatus}".`,
+      "APPROVAL_COMPATIBILITY_VIOLATION",
+      409,
+    );
+  }
+
   if (from === "APPROVAL_PENDING" && to === "READY_FOR_EXECUTION") {
     if (!finalApproved || !APPROVED_REQUEST_STATUSES.has(toApprovalStatus)) {
       throw new OperationalLifecycleError(

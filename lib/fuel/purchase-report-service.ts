@@ -279,8 +279,10 @@ export async function createFuelPurchaseReport(
 
 /**
  * Submit verification decision on a fuel purchase report.
- * Submitter cannot verify their own report.
- * On VERIFY, transitions the linked FuelRequest to FULFILLED atomically.
+ * Delegates strictly to the immutable revision decision service (`decideExpenditureRevision`)
+ * so no caller can bypass revision checks, configured verifier-role eligibility,
+ * independent verification permissions, non-self-verification, mandatory RETURN/REJECT reasons,
+ * or append-only `ExpenditureVerificationDecision` records.
  */
 export async function verifyFuelPurchaseReport(
   organizationId: string,
@@ -288,86 +290,45 @@ export async function verifyFuelPurchaseReport(
   input: SubmitVerificationInput,
 ) {
   const context = await requireAuthorizationContext();
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ConflictError("Organization context does not match the authenticated user.");
+  }
   context.requirePermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VERIFY, {
     organizationId,
   });
 
-  return prisma.$transaction(async (tx) => {
-    await lockPurchaseReportRow(tx, organizationId, input.reportId);
+  const latestRevision = await prisma.expenditureReportRevision.findFirst({
+    where: {
+      organizationId,
+      domain: "FUEL_PURCHASE_REPORT",
+      fuelPurchaseReportId: input.reportId,
+    },
+    orderBy: { revisionNumber: "desc" },
+    select: { id: true },
+  });
 
-    const existing = await tx.fuelPurchaseReport.findFirst({
-      where: {
-        id: input.reportId,
-        organizationId,
-        deletedAt: null,
-      },
-      include: {
-        submittedBy: { select: { id: true } },
-      },
-    });
+  if (!latestRevision) {
+    throw new ConflictError(
+      "This fuel purchase report has no submitted evidence revision. Submit an evidence draft revision before verification.",
+    );
+  }
 
-    if (!existing) {
-      throw new NotFoundError(
-        "Fuel purchase report not found or does not belong to your organization.",
-      );
-    }
+  const { decideExpenditureRevision } = await import(
+    "@/lib/evidence/report-revision-service"
+  );
 
-    if (existing.status !== "SUBMITTED") {
-      throw new ConflictError(
-        `Cannot verify a purchase report that is currently ${existing.status}.`,
-      );
-    }
+  await decideExpenditureRevision({
+    organizationId,
+    actorUserId: actor.userId,
+    actorOrganizationId: context.organizationId,
+    revisionId: latestRevision.id,
+    action: input.action,
+    reason: input.notes ?? null,
+  });
 
-    // Requester cannot verify their own report
-    if (existing.submittedById === actor.userId) {
-      throw new ValidationError(
-        "You cannot verify a purchase report you submitted.",
-      );
-    }
-
-    const now = new Date();
-    let newStatus: PurchaseReportStatus;
-    let newVerificationStatus: VerificationStatus;
-
-    if (input.action === "VERIFY") {
-      newStatus = "VERIFIED";
-      newVerificationStatus = "VERIFIED";
-    } else if (input.action === "RETURN") {
-      newStatus = "SUBMITTED";
-      newVerificationStatus = "RETURNED";
-    } else {
-      newStatus = "REJECTED";
-      newVerificationStatus = "REJECTED";
-    }
-
-    const updated = await tx.fuelPurchaseReport.update({
-      where: { id: existing.id },
-      data: {
-        status: newStatus,
-        verificationStatus: newVerificationStatus,
-        verifiedById: actor.userId,
-        verifiedAt: now,
-        verificationNotes: input.notes ?? null,
-      },
-    });
-
-    // Successful verification completes the fuel request lifecycle
-    if (input.action === "VERIFY") {
-      await tx.fuelRequest.update({
-        where: {
-          organizationId_id: {
-            organizationId,
-            id: existing.fuelRequestId,
-          },
-        },
-        data: {
-          status: "FULFILLED",
-        },
-      });
-    }
-
-    return updated;
-  }, { timeout: 15000, maxWait: 10000 });
+  return prisma.fuelPurchaseReport.findFirstOrThrow({
+    where: { id: input.reportId, organizationId, deletedAt: null },
+  });
 }
 
 /**

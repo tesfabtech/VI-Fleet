@@ -1646,10 +1646,10 @@ export async function reportMaintenanceCompletion(
         serviceDate,
         serviceProvider: completionData.serviceProvider ?? null,
         description: completionData.description ?? null,
-        status: "SUBMITTED",
+        status: "DRAFT",
         verificationStatus: "PENDING",
         submittedById: actor.userId,
-        submittedAt: new Date(),
+        currentRevisionNumber: 0,
       },
     });
 

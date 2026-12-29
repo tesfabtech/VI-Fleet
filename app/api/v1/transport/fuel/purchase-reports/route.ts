@@ -4,12 +4,8 @@ import { jsonError, jsonSuccess } from "@/lib/driver-trip/api-response";
 import { ValidationError } from "@/lib/driver-trip/types";
 import { requireAuthorizationContext } from "@/lib/rbac";
 import {
-  createFuelPurchaseReport,
-  verifyFuelPurchaseReport,
   getFuelPurchaseReports,
-  getFuelPurchaseReportById,
 } from "@/lib/fuel/purchase-report-service";
-import { uploadEvidence, listEvidenceForEntity } from "@/lib/evidence/service";
 
 export const dynamic = "force-dynamic";
 
@@ -113,106 +109,14 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
-  try {
-    const { organizationId, actor } = await resolveContext();
-
-    let body: Record<string, unknown>;
-    try {
-      const parsed = await req.json();
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("Expected object");
-      }
-      body = parsed as Record<string, unknown>;
-    } catch {
-      return NextResponse.json(
-        { ok: false, error: "Malformed JSON body.", code: "BAD_REQUEST" },
-        { status: 400 },
-      );
-    }
-
-    const fuelRequestId = body.fuelRequestId as string | undefined;
-    if (!fuelRequestId || !isValidUuid(fuelRequestId)) {
-      throw new ValidationError(
-        "fuelRequestId is required and must be a valid UUID.",
-      );
-    }
-
-    const vehicleId = body.vehicleId as string | undefined;
-    if (!vehicleId || !isValidUuid(vehicleId)) {
-      throw new ValidationError(
-        "vehicleId is required and must be a valid UUID.",
-      );
-    }
-
-    const fuelRecordId = body.fuelRecordId
-      ? String(body.fuelRecordId)
-      : undefined;
-    if (fuelRecordId && !isValidUuid(fuelRecordId)) {
-      throw new ValidationError("Invalid fuelRecordId.");
-    }
-
-    const actualLiters = Number(body.actualLiters);
-    if (!Number.isFinite(actualLiters) || actualLiters <= 0) {
-      throw new ValidationError("actualLiters must be a positive number.");
-    }
-
-    const actualUnitPrice = Number(body.actualUnitPrice);
-    if (!Number.isFinite(actualUnitPrice) || actualUnitPrice < 0) {
-      throw new ValidationError("actualUnitPrice must be a non-negative number.");
-    }
-
-    const actualTotalCost = Number(body.actualTotalCost);
-    if (!Number.isFinite(actualTotalCost) || actualTotalCost < 0) {
-      throw new ValidationError("actualTotalCost must be a non-negative number.");
-    }
-
-    const actualOdometer = body.actualOdometer
-      ? Number(body.actualOdometer)
-      : null;
-    if (actualOdometer !== null && (!Number.isFinite(actualOdometer) || actualOdometer < 0)) {
-      throw new ValidationError("actualOdometer must be a non-negative number.");
-    }
-
-    const transactionDate = body.transactionDate
-      ? new Date(String(body.transactionDate))
-      : new Date();
-    if (isNaN(transactionDate.getTime())) {
-      throw new ValidationError("Invalid transactionDate.");
-    }
-
-    const stationProvider = body.stationProvider
-      ? String(body.stationProvider).trim()
-      : null;
-    const receiptNumber = body.receiptNumber
-      ? String(body.receiptNumber).trim()
-      : null;
-    const paymentReference = body.paymentReference
-      ? String(body.paymentReference).trim()
-      : null;
-
-    const result = await createFuelPurchaseReport(organizationId, actor, {
-      fuelRequestId,
-      vehicleId,
-      fuelRecordId,
-      actualLiters,
-      actualUnitPrice,
-      actualTotalCost,
-      actualOdometer,
-      transactionDate,
-      stationProvider,
-      receiptNumber,
-      paymentReference,
-    });
-
-    return jsonSuccess(
-      {
-        purchaseReport: result.report,
-      },
-      "Fuel purchase report submitted.",
-      201,
-    );
-  } catch (err) {
-    return jsonError(err);
-  }
+export async function POST() {
+  return NextResponse.json(
+    {
+      ok: false,
+      error:
+        "Direct submission of fuel purchase reports is disabled. Use the draft evidence, attachment upload, and revision submission workflow.",
+      code: "LEGACY_DIRECT_SUBMIT_DISABLED",
+    },
+    { status: 409 },
+  );
 }

@@ -248,6 +248,9 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         initiatingRoleId,
         departmentId: departmentId ?? null,
         requesterId,
+        evidenceVerificationRoleId: isZeroStageEligible
+          ? version.evidenceVerificationRoleId
+          : null,
         currentStageId: null,
         currentCycleNumber: 1,
         status: "IN_PROGRESS",

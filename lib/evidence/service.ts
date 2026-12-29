@@ -1,18 +1,25 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { Prisma, type ExpenditureEvidenceCategory } from "@prisma/client";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { prisma } from "@/lib/prisma";
 import {
+  ConflictError,
   NotFoundError,
   ServiceError,
   ValidationError,
 } from "@/lib/driver-trip/types";
+import { evaluateEvidenceVerifierEligibility } from "@/lib/operational-lifecycle/responsibilities";
 import {
   ForbiddenError,
   PERMISSIONS,
   requireAuthorizationContext,
 } from "@/lib/rbac";
+import {
+  FUEL_ALLOWED_EVIDENCE_CATEGORIES,
+  MAINTENANCE_ALLOWED_EVIDENCE_CATEGORIES,
+} from "./expenditure-lifecycle";
 
 export interface EvidenceActor {
   userId: string;
@@ -22,6 +29,7 @@ export interface EvidenceActor {
 interface UploadEvidenceInput {
   entityType: string; // "fuel_purchase_report" or "maintenance_cost_report"
   entityId: string;
+  category?: ExpenditureEvidenceCategory;
   fileName: string;
   mimeType: string;
   buffer: Buffer;
@@ -31,6 +39,8 @@ interface EvidenceRecord {
   id: string;
   entityType: string;
   entityId: string;
+  category: ExpenditureEvidenceCategory;
+  revisionId: string | null;
   storageKey: string;
   fileName: string;
   mimeType: string;
@@ -97,10 +107,11 @@ export function evaluateEvidenceUploadAuthorization(params: {
   if (params.reportSubmittedById !== params.actorUserId) {
     return { allowed: false, reason: "NOT_SUBMITTER" };
   }
-  if (
-    params.reportStatus !== "SUBMITTED" ||
-    !["PENDING", "RETURNED"].includes(params.reportVerificationStatus)
-  ) {
+  const isDraft = params.reportStatus === "DRAFT";
+  const isReturnedForCorrection =
+    (params.reportStatus === "SUBMITTED" || params.reportStatus === "RETURNED") &&
+    params.reportVerificationStatus === "RETURNED";
+  if (!isDraft && !isReturnedForCorrection) {
     return { allowed: false, reason: "INVALID_STATE" };
   }
   return { allowed: true };
@@ -222,6 +233,18 @@ export async function uploadEvidence(
     );
   }
 
+  // Validate category against report domain
+  const category: ExpenditureEvidenceCategory = input.category ?? "RECEIPT";
+  const allowedCategories =
+    input.entityType === "fuel_purchase_report"
+      ? FUEL_ALLOWED_EVIDENCE_CATEGORIES
+      : MAINTENANCE_ALLOWED_EVIDENCE_CATEGORIES;
+  if (!allowedCategories.has(category)) {
+    throw new ValidationError(
+      `Evidence category "${category}" is not allowed for ${input.entityType}.`,
+    );
+  }
+
   // Upload to Supabase storage
   const sanitized = input.fileName
     .toLowerCase()
@@ -248,19 +271,27 @@ export async function uploadEvidence(
     );
   }
 
-  // Create evidence record
-  const evidence = await prisma.expenditureEvidence.create({
-    data: {
-      organizationId,
-      entityType: input.entityType,
-      entityId: input.entityId,
-      storageKey,
-      fileName: input.fileName.slice(0, 255),
-      mimeType: input.mimeType,
-      sizeBytes: input.buffer.byteLength,
-      uploadedById: actor.userId,
-    },
-  });
+  // Create evidence record; clean up orphaned storage blob if DB insert fails
+  let evidence;
+  try {
+    evidence = await prisma.expenditureEvidence.create({
+      data: {
+        organizationId,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        category,
+        revisionId: null,
+        storageKey,
+        fileName: input.fileName.slice(0, 255),
+        mimeType: input.mimeType,
+        sizeBytes: input.buffer.byteLength,
+        uploadedById: actor.userId,
+      },
+    });
+  } catch (dbErr) {
+    await supabase.storage.from(bucket).remove([storageKey]).catch(() => {});
+    throw dbErr;
+  }
 
   // Generate a signed URL for immediate access
   const url = await getEvidenceSignedUrl(organizationId, evidence.id, 900);
@@ -269,6 +300,8 @@ export async function uploadEvidence(
     id: evidence.id,
     entityType: evidence.entityType,
     entityId: evidence.entityId,
+    category: evidence.category,
+    revisionId: evidence.revisionId,
     storageKey: evidence.storageKey,
     fileName: evidence.fileName,
     mimeType: evidence.mimeType,
@@ -279,10 +312,95 @@ export async function uploadEvidence(
   };
 }
 
+async function findLatestWorkflowInstanceId(
+  organizationId: string,
+  entityType: "FUEL_REQUEST" | "MAINTENANCE_REQUEST",
+  entityId: string,
+): Promise<string | null> {
+  const wf = await prisma.approvalWorkflowInstance.findFirst({
+    where: {
+      organizationId,
+      entityType,
+      entityId,
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
+  return wf?.id ?? null;
+}
+
+async function resolveReportAuthContext(
+  organizationId: string,
+  entityType: string,
+  entityId: string,
+): Promise<{
+  domain: "FUEL" | "MAINTENANCE";
+  parentSubmitterId: string;
+  originalRequesterId: string;
+  parentStatus: string;
+  workflowInstanceId: string | null;
+} | null> {
+  if (entityType === "fuel_purchase_report") {
+    const parent = await prisma.fuelPurchaseReport.findFirst({
+      where: { id: entityId, organizationId, deletedAt: null },
+      select: {
+        submittedById: true,
+        status: true,
+        fuelRequest: {
+          select: { id: true, requestedById: true },
+        },
+      },
+    });
+    if (!parent) return null;
+    const workflowInstanceId = await findLatestWorkflowInstanceId(
+      organizationId,
+      "FUEL_REQUEST",
+      parent.fuelRequest.id,
+    );
+    return {
+      domain: "FUEL",
+      parentSubmitterId: parent.submittedById,
+      originalRequesterId: parent.fuelRequest.requestedById,
+      parentStatus: parent.status,
+      workflowInstanceId,
+    };
+  }
+
+  if (entityType === "maintenance_cost_report") {
+    const parent = await prisma.maintenanceCostReport.findFirst({
+      where: { id: entityId, organizationId, deletedAt: null },
+      select: {
+        submittedById: true,
+        status: true,
+        maintenanceRequest: {
+          select: { id: true, requestedById: true },
+        },
+      },
+    });
+    if (!parent) return null;
+    const workflowInstanceId = await findLatestWorkflowInstanceId(
+      organizationId,
+      "MAINTENANCE_REQUEST",
+      parent.maintenanceRequest.id,
+    );
+    return {
+      domain: "MAINTENANCE",
+      parentSubmitterId: parent.submittedById,
+      originalRequesterId: parent.maintenanceRequest.requestedById,
+      parentStatus: parent.status,
+      workflowInstanceId,
+    };
+  }
+
+  return null;
+}
+
 /**
  * Generate a signed URL for downloading an evidence file.
- * Enforces organization isolation and authorizes either EXPENDITURE_EVIDENCE_VIEW
- * or the parent report submitter / uploader.
+ * Enforces organization isolation and authorizes either EXPENDITURE_EVIDENCE_VIEW,
+ * the parent report submitter / uploader, or an eligible evidence verifier (only
+ * for attachments bound to a non-draft submitted revision, honoring the immutable
+ * workflow-instance verifier-role snapshot).
  */
 export async function getEvidenceSignedUrl(
   organizationId: string,
@@ -307,6 +425,7 @@ export async function getEvidenceSignedUrl(
       mimeType: true,
       entityType: true,
       entityId: true,
+      revisionId: true,
       uploadedById: true,
     },
   });
@@ -320,26 +439,43 @@ export async function getEvidenceSignedUrl(
     { organizationId },
   );
 
-  if (!canViewAll && evidence.uploadedById !== context.userId) {
-    let parentSubmitterId: string | null = null;
-    if (evidence.entityType === "fuel_purchase_report") {
-      const parent = await prisma.fuelPurchaseReport.findFirst({
-        where: { id: evidence.entityId, organizationId, deletedAt: null },
-        select: { submittedById: true },
-      });
-      parentSubmitterId = parent?.submittedById ?? null;
-    } else if (evidence.entityType === "maintenance_cost_report") {
-      const parent = await prisma.maintenanceCostReport.findFirst({
-        where: { id: evidence.entityId, organizationId, deletedAt: null },
-        select: { submittedById: true },
-      });
-      parentSubmitterId = parent?.submittedById ?? null;
-    }
+  if (evidence.uploadedById !== context.userId) {
+    const reportCtx = await resolveReportAuthContext(
+      organizationId,
+      evidence.entityType,
+      evidence.entityId,
+    );
 
-    if (parentSubmitterId !== context.userId) {
-      throw new ForbiddenError(
-        "You do not have permission to view this evidence attachment.",
-      );
+    if (!reportCtx || reportCtx.parentSubmitterId !== context.userId) {
+      // Never expose another requester's DRAFT attachments, even to EXPENDITURE_EVIDENCE_VIEW!
+      if (reportCtx && reportCtx.parentStatus === "DRAFT") {
+        throw new ForbiddenError(
+          "Draft evidence attachments are private to the submitter.",
+        );
+      }
+
+      if (!canViewAll) {
+        // Allow eligible verifier to read attachments of a submitted revision ONLY (never drafts!)
+        let verifierAllowed = false;
+        if (reportCtx && evidence.revisionId) {
+          const check = await evaluateEvidenceVerifierEligibility({
+            organizationId,
+            userId: context.userId,
+            userOrganizationId: context.organizationId,
+            domain: reportCtx.domain,
+            submittedById: reportCtx.parentSubmitterId,
+            originalRequesterId: reportCtx.originalRequesterId,
+            workflowInstanceId: reportCtx.workflowInstanceId,
+          });
+          verifierAllowed = check.allowed;
+        }
+
+        if (!verifierAllowed) {
+          throw new ForbiddenError(
+            "You do not have permission to view this evidence attachment.",
+          );
+        }
+      }
     }
   }
 
@@ -394,26 +530,49 @@ export async function listEvidenceForEntity(
     { organizationId },
   );
 
-  if (!canViewAll) {
-    let parentSubmitterId: string | null = null;
-    if (entityType === "fuel_purchase_report") {
-      const parent = await prisma.fuelPurchaseReport.findFirst({
-        where: { id: entityId, organizationId, deletedAt: null },
-        select: { submittedById: true },
-      });
-      parentSubmitterId = parent?.submittedById ?? null;
-    } else if (entityType === "maintenance_cost_report") {
-      const parent = await prisma.maintenanceCostReport.findFirst({
-        where: { id: entityId, organizationId, deletedAt: null },
-        select: { submittedById: true },
-      });
-      parentSubmitterId = parent?.submittedById ?? null;
-    }
+  let restrictToSubmittedRevisions = false;
+  const reportCtx = await resolveReportAuthContext(
+    organizationId,
+    entityType,
+    entityId,
+  );
 
-    if (parentSubmitterId !== context.userId) {
+  if (!reportCtx) {
+    if (!canViewAll) {
       throw new ForbiddenError(
         "You do not have permission to list evidence for this report.",
       );
+    }
+  } else if (reportCtx.parentSubmitterId !== context.userId) {
+    // Draft attachments are ALWAYS private to the original requester — even broad
+    // EXPENDITURE_EVIDENCE_VIEW must never expose another user's draft attachments.
+    if (reportCtx.parentStatus === "DRAFT") {
+      throw new ForbiddenError(
+        "Draft evidence attachments are private to the submitter.",
+      );
+    }
+
+    if (canViewAll) {
+      // Legacy submitted reports (revisionId IS NULL) remain viewable to broad view permission,
+      // while revision-managed reports expose submitted revision attachments only.
+      restrictToSubmittedRevisions = false;
+    } else {
+      const verifierCheck = await evaluateEvidenceVerifierEligibility({
+        organizationId,
+        userId: context.userId,
+        userOrganizationId: context.organizationId,
+        domain: reportCtx.domain,
+        submittedById: reportCtx.parentSubmitterId,
+        originalRequesterId: reportCtx.originalRequesterId,
+        workflowInstanceId: reportCtx.workflowInstanceId,
+      });
+
+      if (!verifierCheck.allowed) {
+        throw new ForbiddenError(
+          "You do not have permission to list evidence for this report.",
+        );
+      }
+      restrictToSubmittedRevisions = true;
     }
   }
 
@@ -422,6 +581,7 @@ export async function listEvidenceForEntity(
       organizationId,
       entityType,
       entityId,
+      ...(restrictToSubmittedRevisions ? { revisionId: { not: null } } : {}),
     },
     orderBy: { uploadedAt: "desc" },
     select: {
@@ -453,4 +613,118 @@ export async function listEvidenceForEntity(
   }
 
   return results;
+}
+
+/**
+ * Performs an atomic, organization-scoped conditional delete requiring
+ * `revisionId: null`. Zero-row outcomes and immutability trigger rejections
+ * (SQLSTATE 23514) are mapped to controlled `ConflictError` responses without
+ * exposing raw database error details.
+ */
+export async function deleteUnboundEvidenceAtomically(
+  organizationId: string,
+  evidenceId: string,
+): Promise<void> {
+  let result: Prisma.BatchPayload;
+  try {
+    result = await prisma.expenditureEvidence.deleteMany({
+      where: {
+        id: evidenceId,
+        organizationId,
+        revisionId: null,
+      },
+    });
+  } catch (err) {
+    const code =
+      err instanceof Prisma.PrismaClientKnownRequestError
+        ? String((err.meta as { code?: unknown } | undefined)?.code ?? err.code)
+        : "";
+    const msg = err instanceof Error ? err.message : "";
+    if (
+      code === "23514" ||
+      msg.includes("23514") ||
+      msg.toLowerCase().includes("immutable")
+    ) {
+      throw new ConflictError(
+        "Submitted revision attachments are immutable and cannot be removed.",
+      );
+    }
+    throw err;
+  }
+
+  if (result.count === 0) {
+    throw new ConflictError(
+      "Evidence attachment was already submitted or removed and cannot be deleted.",
+    );
+  }
+}
+
+/**
+ * Deletes an UNBOUND draft attachment belonging to the authenticated submitter.
+ * Submitted revision attachments (`revisionId IS NOT NULL`) can never be deleted.
+ */
+export async function deleteDraftEvidence(
+  organizationId: string,
+  evidenceId: string,
+): Promise<void> {
+  const context = await requireAuthorizationContext();
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ForbiddenError(
+      "Organization context does not match the authenticated user.",
+    );
+  }
+
+  const evidence = await prisma.expenditureEvidence.findFirst({
+    where: { id: evidenceId, organizationId },
+    select: {
+      id: true,
+      entityType: true,
+      entityId: true,
+      revisionId: true,
+      storageKey: true,
+      uploadedById: true,
+    },
+  });
+
+  if (!evidence) {
+    throw new NotFoundError("Evidence attachment not found.");
+  }
+
+  if (evidence.revisionId !== null) {
+    throw new ValidationError(
+      "Submitted revision attachments are immutable and cannot be removed.",
+    );
+  }
+
+  const reportCtx = await resolveReportAuthContext(
+    organizationId,
+    evidence.entityType,
+    evidence.entityId,
+  );
+  if (
+    !reportCtx ||
+    (reportCtx.parentSubmitterId !== context.userId &&
+      evidence.uploadedById !== context.userId)
+  ) {
+    throw new ForbiddenError(
+      "Only the report submitter may remove draft evidence attachments.",
+    );
+  }
+
+  if (reportCtx.parentStatus !== "DRAFT" && reportCtx.parentStatus !== "RETURNED") {
+    throw new ValidationError(
+      "Draft attachments can only be removed while the report is a draft or returned for correction.",
+    );
+  }
+
+  await deleteUnboundEvidenceAtomically(organizationId, evidence.id);
+
+  if (evidence.storageKey) {
+    const supabase = getSupabaseStorage();
+    const bucket = getBucketName();
+    await supabase.storage
+      .from(bucket)
+      .remove([evidence.storageKey])
+      .catch(() => {});
+  }
 }

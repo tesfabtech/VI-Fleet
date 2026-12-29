@@ -213,7 +213,7 @@ export async function completeMaintenanceScheduleAction(
         },
       });
 
-      // 6. Create MaintenanceCostReport linked to request (PENDING verification)
+      // 6. Create MaintenanceCostReport as DRAFT (evidence & revision submitted separately)
       await tx.maintenanceCostReport.create({
         data: {
           organizationId,
@@ -228,9 +228,10 @@ export async function completeMaintenanceScheduleAction(
           description: completionNotes,
           serviceDate: parsedCompletionDate,
           odometer: odometerDecimal,
-          status: "SUBMITTED",
+          status: "DRAFT",
           submittedById: context.userId,
           verificationStatus: "PENDING",
+          currentRevisionNumber: 0,
         },
       });
     });
