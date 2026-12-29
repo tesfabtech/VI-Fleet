@@ -1,8 +1,13 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
 import { submitOrganizationApplication } from "@/app/register/actions";
 import { prisma } from "@/lib/prisma";
+import {
+  DocumentStorageError,
+  DocumentValidationError,
+} from "./document-service";
 import { isValidApplicationNumberFormat } from "./reference-number";
 import {
   submitOrganizationApplicationCore,
@@ -236,6 +241,113 @@ test("submitOrganizationApplication ignores client-supplied applicationNumber an
   } finally {
     await prisma.organizationApplication.deleteMany({
       where: { id: { in: [appId1, appId2] } },
+    });
+  }
+});
+
+test("submitOrganizationApplicationCore cleans up uploaded doc on concurrent active email P2002 and preserves accurate error categories", async () => {
+  const deletedKeys: string[] = [];
+
+  // 1. Storage failure never blames valid document file
+  const storageFail = await submitOrganizationApplicationCore(makeBaseInput(), {
+    findExistingActiveByEmail: async () => null,
+    uploadDocument: async () => {
+      throw new DocumentStorageError("Storage backend timeout");
+    },
+    deleteDocument: async () => undefined,
+    createApplicationRecord: async () => {
+      throw new Error("Should not create row when upload failed");
+    },
+    generateReferenceNumber: () => "VF-ORG-2026-ABCD2345",
+    allocateApplicationId: () => randomUUID(),
+  });
+  assert.equal(storageFail.ok, false);
+  if (!storageFail.ok) {
+    assert.equal(storageFail.reason, "UPLOAD_FAILED");
+    assert.match(storageFail.message, /temporary storage issue/i);
+  }
+
+  // 2. DocumentValidationError propagates cleanly as DOCUMENT_VALIDATION
+  const docFail = await submitOrganizationApplicationCore(makeBaseInput(), {
+    findExistingActiveByEmail: async () => null,
+    uploadDocument: async () => {
+      throw new DocumentValidationError("Corrupted PDF header.");
+    },
+    deleteDocument: async () => undefined,
+    createApplicationRecord: async () => {
+      throw new Error("Should not reach create");
+    },
+    generateReferenceNumber: () => "VF-ORG-2026-ABCD2345",
+    allocateApplicationId: () => randomUUID(),
+  });
+  assert.equal(docFail.ok, false);
+  if (!docFail.ok) {
+    assert.equal(docFail.reason, "DOCUMENT_VALIDATION");
+    assert.equal(docFail.message, "Corrupted PDF header.");
+  }
+
+  // 3. Concurrent active email DB P2002 deletes uploaded file and returns friendly DUPLICATE_PENDING
+  const id1 = randomUUID();
+  const id2 = randomUUID();
+  const raceEmail = `race-dup-${Date.now()}@example.com`;
+  try {
+    await prisma.organizationApplication.create({
+      data: {
+        id: id1,
+        applicationNumber: `VF-ORG-2026-RC${Math.floor(222222 + Math.random() * 777777)
+          .toString()
+          .slice(0, 6)}`.replace(/[01]/g, "8"),
+        organizationName: "Race Winner Org",
+        contactEmail: raceEmail,
+        status: "PENDING",
+      },
+    });
+
+    const raceLoser = await submitOrganizationApplicationCore(
+      makeBaseInput({ contactEmail: `  ${raceEmail.toUpperCase()} ` }),
+      {
+        // Bypass app pre-check to prove DB partial unique index catches concurrent request
+        findExistingActiveByEmail: async () => null,
+        uploadDocument: async ({ applicationId }) => ({
+          storageKey: `organization-applications/${applicationId}/official-document/orphan.pdf`,
+          originalFileName: "license.pdf",
+          mimeType: "application/pdf",
+          fileSize: 13,
+          fileHash: "abc123",
+        }),
+        deleteDocument: async (key) => {
+          deletedKeys.push(key);
+        },
+        createApplicationRecord: (data) =>
+          prisma.organizationApplication.create({
+            data: {
+              ...data,
+              status: "PENDING",
+              paymentStatus: "NOT_REQUIRED",
+            },
+            select: {
+              id: true,
+              applicationNumber: true,
+              organizationName: true,
+              contactEmail: true,
+            },
+          }),
+        generateReferenceNumber: () =>
+          `VF-ORG-2026-LS${Math.floor(222222 + Math.random() * 777777)
+            .toString()
+            .slice(0, 6)}`.replace(/[01]/g, "9"),
+        allocateApplicationId: () => id2,
+      },
+    );
+
+    assert.equal(raceLoser.ok, false);
+    if (!raceLoser.ok) {
+      assert.equal(raceLoser.reason, "DUPLICATE_PENDING");
+    }
+    assert.equal(deletedKeys.length, 1);
+  } finally {
+    await prisma.organizationApplication.deleteMany({
+      where: { id: { in: [id1, id2] } },
     });
   }
 });
