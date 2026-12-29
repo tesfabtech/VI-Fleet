@@ -19,6 +19,7 @@ const adminNavigation: DashboardNavItem[] = [
   },
   {
     label: "Organizations",
+    href: "/admin/organizations",
   },
   {
     label: "User management",
