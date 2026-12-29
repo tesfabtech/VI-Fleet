@@ -8,8 +8,29 @@ import {
   useState,
   type ChangeEvent,
   type DragEvent,
+  type FormEvent,
 } from "react";
+import { COUNTRIES } from "@/lib/locations/countries";
 import type { RejectedApplicationPrefillDTO } from "@/lib/organization-application/registration-service";
+import {
+  ETHIOPIAN_REGIONS,
+  extractRegistrationInput,
+  MAX_CITY_LENGTH,
+  MAX_DEPARTMENT_COUNT,
+  MAX_DESCRIPTION_LENGTH,
+  MAX_EMAIL_LENGTH,
+  MAX_ORGANIZATION_NAME_LENGTH,
+  MAX_PHONE_E164_LENGTH,
+  MAX_REGION_LENGTH,
+  MAX_STREET_ADDRESS_LENGTH,
+  MAX_WEBSITE_LENGTH,
+  parseRegistrationInput,
+  resolveApprovedCountry,
+  resolveEthiopianRegion,
+  validateDocumentMeta,
+  type RawRegistrationInput,
+  type RegistrationFieldErrors,
+} from "@/lib/organization-application/validation";
 import {
   clearApplicationResubmissionCookie,
   submitOrganizationApplication,
@@ -36,6 +57,38 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+function buildInitialValues(
+  prefill: RejectedApplicationPrefillDTO | null,
+): RawRegistrationInput {
+  const matchedCountry = prefill?.country
+    ? resolveApprovedCountry(prefill.country)?.name ?? ""
+    : "Ethiopia";
+  const isEt = matchedCountry === "Ethiopia";
+  const rawRegion = prefill?.region ?? "";
+  const matchedRegion = isEt
+    ? resolveEthiopianRegion(rawRegion) ?? ""
+    : rawRegion;
+
+  return {
+    organizationName: prefill?.organizationName ?? "",
+    organizationType: prefill?.organizationType ?? "",
+    website: prefill?.website ?? "",
+    description: prefill?.description ?? "",
+    contactEmail: prefill?.contactEmail ?? "",
+    phone: prefill?.phone ?? "",
+    country: matchedCountry,
+    region: matchedRegion,
+    city: prefill?.city ?? "",
+    streetAddress: prefill?.streetAddress ?? "",
+    estimatedFleetSize: prefill?.estimatedFleetSize ?? "",
+    departmentCount:
+      prefill?.departmentCount !== null &&
+      prefill?.departmentCount !== undefined
+        ? String(prefill.departmentCount)
+        : "",
+  };
+}
+
 export default function RegisterForm({
   prefill,
 }: {
@@ -46,11 +99,89 @@ export default function RegisterForm({
     initialState,
   );
 
+  const [values, setValues] = useState<RawRegistrationInput>(() =>
+    buildInitialValues(prefill),
+  );
+  const [clientErrors, setClientErrors] = useState<RegistrationFieldErrors>({});
+  const [dismissedServerErrors, setDismissedServerErrors] = useState<{
+    forState: RegistrationState;
+    fields: Set<string>;
+  }>({ forState: initialState, fields: new Set() });
+  const [clientGlobalError, setClientGlobalError] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [copiedReference, setCopiedReference] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const activeServerErrors: RegistrationFieldErrors = {};
+  if (state.errors) {
+    for (const [key, msg] of Object.entries(state.errors)) {
+      const isDismissed =
+        dismissedServerErrors.forState === state &&
+        dismissedServerErrors.fields.has(key);
+      if (!isDismissed && msg) {
+        activeServerErrors[key as keyof RegistrationFieldErrors] = msg;
+      }
+    }
+  }
+
+  const mergedErrors: RegistrationFieldErrors = {
+    ...activeServerErrors,
+    ...clientErrors,
+  };
+
+  const displayGlobalError =
+    clientGlobalError || (state.message && !state.success ? state.message : null);
+
+  const dismissServerFields = (fieldsToClear: string[]) => {
+    setDismissedServerErrors((prev) => {
+      const nextFields =
+        prev.forState === state ? new Set(prev.fields) : new Set<string>();
+      for (const f of fieldsToClear) nextFields.add(f);
+      return { forState: state, fields: nextFields };
+    });
+  };
+
+  const updateField = <K extends keyof RawRegistrationInput>(
+    field: K,
+    nextValue: string,
+  ) => {
+    setValues((prev) => ({ ...prev, [field]: nextValue }));
+    dismissServerFields([field]);
+    if (clientErrors[field]) {
+      setClientErrors((prev) => {
+        const copy = { ...prev };
+        delete copy[field];
+        return copy;
+      });
+    }
+    if (clientGlobalError) {
+      setClientGlobalError(null);
+    }
+  };
+
+  const handleCountryChange = (nextCountry: string) => {
+    setValues((prev) => ({
+      ...prev,
+      country: nextCountry,
+      region:
+        nextCountry === "Ethiopia"
+          ? resolveEthiopianRegion(prev.region) ?? ""
+          : prev.region,
+    }));
+    dismissServerFields(["country", "region", "phone"]);
+    setClientErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.country;
+      delete copy.region;
+      delete copy.phone;
+      return copy;
+    });
+    if (clientGlobalError) {
+      setClientGlobalError(null);
+    }
+  };
 
   const handleCopyReference = async (applicationNumber: string) => {
     try {
@@ -64,23 +195,22 @@ export default function RegisterForm({
 
   const handleFile = (file: File | null) => {
     setFileError(null);
+    dismissServerFields(["officialDocument"]);
+    setClientErrors((prev) => {
+      const copy = { ...prev };
+      delete copy.officialDocument;
+      return copy;
+    });
+
     if (!file) {
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
     }
 
-    const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
-    if (file.size > MAX_SIZE) {
-      setFileError("File exceeds the maximum allowed size of 10 MB.");
-      setSelectedFile(null);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
-    }
-
-    const ext = file.name.split(".").pop()?.toLowerCase();
-    if (!ext || !["pdf", "jpg", "jpeg", "png"].includes(ext)) {
-      setFileError("Only PDF, JPG, JPEG, and PNG files are accepted.");
+    const metaError = validateDocumentMeta(file);
+    if (metaError) {
+      setFileError(metaError);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       return;
@@ -130,6 +260,40 @@ export default function RegisterForm({
       fileInputRef.current.value = "";
     }
   };
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    const formEl = e.currentTarget;
+    const formData = new FormData(formEl);
+    const extracted = extractRegistrationInput(formData);
+    const parsed = parseRegistrationInput(extracted);
+    const docEntry = formData.get("officialDocument");
+    const docFile =
+      docEntry instanceof File && docEntry.size > 0
+        ? docEntry
+        : selectedFile;
+    const docMetaError = validateDocumentMeta(docFile);
+
+    if (!parsed.success || docMetaError) {
+      e.preventDefault();
+      const nextErrors: RegistrationFieldErrors = parsed.success
+        ? {}
+        : { ...parsed.errors };
+      if (docMetaError) {
+        nextErrors.officialDocument = docMetaError;
+        setFileError(docMetaError);
+      }
+      setClientErrors(nextErrors);
+      setClientGlobalError(
+        "Please correct the highlighted fields before submitting.",
+      );
+      return;
+    }
+
+    setClientErrors({});
+    setClientGlobalError(null);
+  };
+
+  const isEthiopia = values.country === "Ethiopia";
 
   if (state.success && state.applicationNumber) {
     const confirmedApplicationNumber = state.applicationNumber;
@@ -365,11 +529,12 @@ export default function RegisterForm({
           ) : null}
 
           <form
-            key={prefill ? `resubmit-${prefill.previousApplicationNumber}` : "blank-application"}
             action={formAction}
+            onSubmit={handleSubmit}
+            noValidate
             className="rounded-3xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#0f172a] p-6 sm:p-10 shadow-xl shadow-slate-200/50 dark:shadow-none space-y-8 transition-colors"
           >
-            {state.message && !state.success && (
+            {displayGlobalError && (
               <div
                 role="alert"
                 aria-live="polite"
@@ -390,9 +555,9 @@ export default function RegisterForm({
                 </svg>
                 <div>
                   <p className="font-bold text-red-900 dark:text-red-200">
-                    {state.message}
+                    {displayGlobalError}
                   </p>
-                  {state.errors && Object.keys(state.errors).length > 0 && (
+                  {Object.keys(mergedErrors).length > 0 && (
                     <p className="mt-1 text-red-700 dark:text-red-400">
                       Please check the highlighted fields below.
                     </p>
@@ -427,18 +592,19 @@ export default function RegisterForm({
                     name="organizationName"
                     type="text"
                     required
-                    maxLength={150}
-                    defaultValue={prefill?.organizationName ?? ""}
+                    maxLength={MAX_ORGANIZATION_NAME_LENGTH}
+                    value={values.organizationName}
+                    onChange={(e) => updateField("organizationName", e.target.value)}
                     placeholder="e.g., Acme Logistics Ltd."
                     className={`${inputClass} ${
-                      state.errors?.organizationName ? inputErrorClass : ""
+                      mergedErrors.organizationName ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.organizationName)}
+                    aria-invalid={Boolean(mergedErrors.organizationName)}
                   />
-                  {state.errors?.organizationName && (
+                  {mergedErrors.organizationName && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.organizationName}
+                      {mergedErrors.organizationName}
                     </p>
                   )}
                 </div>
@@ -451,12 +617,13 @@ export default function RegisterForm({
                     id="organizationType"
                     name="organizationType"
                     required
-                    defaultValue={prefill?.organizationType ?? ""}
+                    value={values.organizationType}
+                    onChange={(e) => updateField("organizationType", e.target.value)}
                     className={`${inputClass} ${
-                      state.errors?.organizationType ? inputErrorClass : ""
+                      mergedErrors.organizationType ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.organizationType)}
+                    aria-invalid={Boolean(mergedErrors.organizationType)}
                   >
                     <option value="" disabled className="bg-white dark:bg-[#1e293b] text-slate-500">
                       Select an organization type
@@ -474,9 +641,9 @@ export default function RegisterForm({
                       Other
                     </option>
                   </select>
-                  {state.errors?.organizationType && (
+                  {mergedErrors.organizationType && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.organizationType}
+                      {mergedErrors.organizationType}
                     </p>
                   )}
                 </div>
@@ -488,19 +655,20 @@ export default function RegisterForm({
                   <input
                     id="website"
                     name="website"
-                    type="text"
-                    maxLength={255}
-                    defaultValue={prefill?.website ?? ""}
+                    type="url"
+                    maxLength={MAX_WEBSITE_LENGTH}
+                    value={values.website}
+                    onChange={(e) => updateField("website", e.target.value)}
                     placeholder="https://example.com"
                     className={`${inputClass} ${
-                      state.errors?.website ? inputErrorClass : ""
+                      mergedErrors.website ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.website)}
+                    aria-invalid={Boolean(mergedErrors.website)}
                   />
-                  {state.errors?.website && (
+                  {mergedErrors.website && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.website}
+                      {mergedErrors.website}
                     </p>
                   )}
                 </div>
@@ -513,18 +681,19 @@ export default function RegisterForm({
                     id="description"
                     name="description"
                     rows={3}
-                    maxLength={5000}
-                    defaultValue={prefill?.description ?? ""}
+                    maxLength={MAX_DESCRIPTION_LENGTH}
+                    value={values.description}
+                    onChange={(e) => updateField("description", e.target.value)}
                     placeholder="Briefly describe your organization's mission and transport operations."
                     className={`${inputClass} ${
-                      state.errors?.description ? inputErrorClass : ""
+                      mergedErrors.description ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.description)}
+                    aria-invalid={Boolean(mergedErrors.description)}
                   />
-                  {state.errors?.description && (
+                  {mergedErrors.description && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.description}
+                      {mergedErrors.description}
                     </p>
                   )}
                 </div>
@@ -557,22 +726,22 @@ export default function RegisterForm({
                     name="contactEmail"
                     type="email"
                     required
-                    maxLength={255}
-                    defaultValue={prefill?.contactEmail ?? ""}
+                    maxLength={MAX_EMAIL_LENGTH}
+                    value={values.contactEmail}
+                    onChange={(e) => updateField("contactEmail", e.target.value)}
                     placeholder="contact@organization.com"
                     className={`${inputClass} ${
-                      state.errors?.contactEmail ? inputErrorClass : ""
+                      mergedErrors.contactEmail ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.contactEmail)}
+                    aria-invalid={Boolean(mergedErrors.contactEmail)}
                   />
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    This is the organization&apos;s contact/invitation delivery email,
-                    not necessarily the future administrator&apos;s login email.
+                    This is the organization&apos;s contact/invitation delivery email (it may match your future administrator login email).
                   </p>
-                  {state.errors?.contactEmail && (
+                  {mergedErrors.contactEmail && (
                     <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.contactEmail}
+                      {mergedErrors.contactEmail}
                     </p>
                   )}
                 </div>
@@ -586,18 +755,19 @@ export default function RegisterForm({
                     name="phone"
                     type="tel"
                     required
-                    maxLength={30}
-                    defaultValue={prefill?.phone ?? ""}
-                    placeholder="+251 912 345 678"
+                    maxLength={MAX_PHONE_E164_LENGTH}
+                    value={values.phone}
+                    onChange={(e) => updateField("phone", e.target.value)}
+                    placeholder={isEthiopia ? "+251 912 345 678 or 0912345678" : "+1 415 555 2671"}
                     className={`${inputClass} ${
-                      state.errors?.phone ? inputErrorClass : ""
+                      mergedErrors.phone ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.phone)}
+                    aria-invalid={Boolean(mergedErrors.phone)}
                   />
-                  {state.errors?.phone && (
+                  {mergedErrors.phone && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.phone}
+                      {mergedErrors.phone}
                     </p>
                   )}
                 </div>
@@ -625,23 +795,34 @@ export default function RegisterForm({
                   <label htmlFor="country" className={labelClass}>
                     Country <span className="text-[#E6A23C] font-black">*</span>
                   </label>
-                  <input
+                  <select
                     id="country"
                     name="country"
-                    type="text"
                     required
-                    maxLength={100}
-                    defaultValue={prefill?.country ?? ""}
-                    placeholder="e.g., Ethiopia"
+                    value={values.country}
+                    onChange={(e) => handleCountryChange(e.target.value)}
                     className={`${inputClass} ${
-                      state.errors?.country ? inputErrorClass : ""
+                      mergedErrors.country ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.country)}
-                  />
-                  {state.errors?.country && (
+                    aria-invalid={Boolean(mergedErrors.country)}
+                  >
+                    <option value="" disabled className="bg-white dark:bg-[#1e293b] text-slate-500">
+                      Select a country
+                    </option>
+                    {COUNTRIES.map((c) => (
+                      <option
+                        key={c.code}
+                        value={c.name}
+                        className="bg-white dark:bg-[#1e293b] text-[#142B45] dark:text-slate-100"
+                      >
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {mergedErrors.country && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.country}
+                      {mergedErrors.country}
                     </p>
                   )}
                 </div>
@@ -650,23 +831,52 @@ export default function RegisterForm({
                   <label htmlFor="region" className={labelClass}>
                     Region / State <span className="text-[#E6A23C] font-black">*</span>
                   </label>
-                  <input
-                    id="region"
-                    name="region"
-                    type="text"
-                    required
-                    maxLength={100}
-                    defaultValue={prefill?.region ?? ""}
-                    placeholder="e.g., Addis Ababa"
-                    className={`${inputClass} ${
-                      state.errors?.region ? inputErrorClass : ""
-                    }`}
-                    disabled={pending}
-                    aria-invalid={Boolean(state.errors?.region)}
-                  />
-                  {state.errors?.region && (
+                  {isEthiopia ? (
+                    <select
+                      id="region"
+                      name="region"
+                      required
+                      value={values.region}
+                      onChange={(e) => updateField("region", e.target.value)}
+                      className={`${inputClass} ${
+                        mergedErrors.region ? inputErrorClass : ""
+                      }`}
+                      disabled={pending}
+                      aria-invalid={Boolean(mergedErrors.region)}
+                    >
+                      <option value="" disabled className="bg-white dark:bg-[#1e293b] text-slate-500">
+                        Select Ethiopian region or city
+                      </option>
+                      {ETHIOPIAN_REGIONS.map((regionOption) => (
+                        <option
+                          key={regionOption}
+                          value={regionOption}
+                          className="bg-white dark:bg-[#1e293b] text-[#142B45] dark:text-slate-100"
+                        >
+                          {regionOption}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="region"
+                      name="region"
+                      type="text"
+                      required
+                      maxLength={MAX_REGION_LENGTH}
+                      value={values.region}
+                      onChange={(e) => updateField("region", e.target.value)}
+                      placeholder="e.g., California"
+                      className={`${inputClass} ${
+                        mergedErrors.region ? inputErrorClass : ""
+                      }`}
+                      disabled={pending}
+                      aria-invalid={Boolean(mergedErrors.region)}
+                    />
+                  )}
+                  {mergedErrors.region && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.region}
+                      {mergedErrors.region}
                     </p>
                   )}
                 </div>
@@ -680,18 +890,19 @@ export default function RegisterForm({
                     name="city"
                     type="text"
                     required
-                    maxLength={100}
-                    defaultValue={prefill?.city ?? ""}
+                    maxLength={MAX_CITY_LENGTH}
+                    value={values.city}
+                    onChange={(e) => updateField("city", e.target.value)}
                     placeholder="e.g., Addis Ababa"
                     className={`${inputClass} ${
-                      state.errors?.city ? inputErrorClass : ""
+                      mergedErrors.city ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.city)}
+                    aria-invalid={Boolean(mergedErrors.city)}
                   />
-                  {state.errors?.city && (
+                  {mergedErrors.city && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.city}
+                      {mergedErrors.city}
                     </p>
                   )}
                 </div>
@@ -704,18 +915,19 @@ export default function RegisterForm({
                     id="streetAddress"
                     name="streetAddress"
                     type="text"
-                    maxLength={255}
-                    defaultValue={prefill?.streetAddress ?? ""}
+                    maxLength={MAX_STREET_ADDRESS_LENGTH}
+                    value={values.streetAddress}
+                    onChange={(e) => updateField("streetAddress", e.target.value)}
                     placeholder="e.g., 100 Main St, Suite 400"
                     className={`${inputClass} ${
-                      state.errors?.streetAddress ? inputErrorClass : ""
+                      mergedErrors.streetAddress ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.streetAddress)}
+                    aria-invalid={Boolean(mergedErrors.streetAddress)}
                   />
-                  {state.errors?.streetAddress && (
+                  {mergedErrors.streetAddress && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.streetAddress}
+                      {mergedErrors.streetAddress}
                     </p>
                   )}
                 </div>
@@ -747,12 +959,13 @@ export default function RegisterForm({
                     id="estimatedFleetSize"
                     name="estimatedFleetSize"
                     required
-                    defaultValue={prefill?.estimatedFleetSize ?? ""}
+                    value={values.estimatedFleetSize}
+                    onChange={(e) => updateField("estimatedFleetSize", e.target.value)}
                     className={`${inputClass} ${
-                      state.errors?.estimatedFleetSize ? inputErrorClass : ""
+                      mergedErrors.estimatedFleetSize ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.estimatedFleetSize)}
+                    aria-invalid={Boolean(mergedErrors.estimatedFleetSize)}
                   >
                     <option value="" disabled className="bg-white dark:bg-[#1e293b] text-slate-500">
                       Select estimated fleet size
@@ -773,9 +986,9 @@ export default function RegisterForm({
                       500+ vehicles
                     </option>
                   </select>
-                  {state.errors?.estimatedFleetSize && (
+                  {mergedErrors.estimatedFleetSize && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.estimatedFleetSize}
+                      {mergedErrors.estimatedFleetSize}
                     </p>
                   )}
                 </div>
@@ -787,25 +1000,21 @@ export default function RegisterForm({
                   <input
                     id="departmentCount"
                     name="departmentCount"
-                    type="number"
-                    min={0}
-                    max={10000}
-                    defaultValue={
-                      prefill?.departmentCount !== null &&
-                      prefill?.departmentCount !== undefined
-                        ? String(prefill.departmentCount)
-                        : ""
-                    }
-                    placeholder="e.g., 5"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={values.departmentCount}
+                    onChange={(e) => updateField("departmentCount", e.target.value)}
+                    placeholder={`e.g., 5 (0–${MAX_DEPARTMENT_COUNT.toLocaleString()})`}
                     className={`${inputClass} ${
-                      state.errors?.departmentCount ? inputErrorClass : ""
+                      mergedErrors.departmentCount ? inputErrorClass : ""
                     }`}
                     disabled={pending}
-                    aria-invalid={Boolean(state.errors?.departmentCount)}
+                    aria-invalid={Boolean(mergedErrors.departmentCount)}
                   />
-                  {state.errors?.departmentCount && (
+                  {mergedErrors.departmentCount && (
                     <p className="mt-1.5 text-xs font-medium text-red-600 dark:text-red-400">
-                      {state.errors.departmentCount}
+                      {mergedErrors.departmentCount}
                     </p>
                   )}
                 </div>
@@ -846,7 +1055,7 @@ export default function RegisterForm({
                 onChange={handleFileChange}
                 disabled={pending}
                 className="sr-only"
-                aria-invalid={Boolean(state.errors?.officialDocument || fileError)}
+                aria-invalid={Boolean(mergedErrors.officialDocument || fileError)}
               />
 
               {!selectedFile ? (
@@ -858,7 +1067,7 @@ export default function RegisterForm({
                   className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 sm:p-8 text-center transition-all cursor-pointer ${
                     isDragging
                       ? "border-[#E6A23C] bg-amber-50/40 dark:bg-amber-950/20"
-                      : state.errors?.officialDocument || fileError
+                      : mergedErrors.officialDocument || fileError
                       ? "border-red-300 dark:border-red-900/60 bg-red-50/40 dark:bg-red-950/20 hover:border-red-400"
                       : "border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-[#1e293b]/40 hover:border-[#245B85] dark:hover:border-[#60a5fa] hover:bg-slate-50 dark:hover:bg-[#1e293b]"
                   } ${pending ? "cursor-not-allowed opacity-60" : ""}`}
@@ -923,12 +1132,9 @@ export default function RegisterForm({
                 </div>
               )}
 
-              {fileError && (
-                <p className="text-xs font-medium text-red-600 dark:text-red-400">{fileError}</p>
-              )}
-              {state.errors?.officialDocument && (
+              {(fileError || mergedErrors.officialDocument) && (
                 <p className="text-xs font-medium text-red-600 dark:text-red-400">
-                  {state.errors.officialDocument}
+                  {fileError || mergedErrors.officialDocument}
                 </p>
               )}
             </div>

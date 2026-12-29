@@ -15,10 +15,18 @@ import {
   type DocumentScanStatus,
   type DocumentScanner,
 } from "./document-scanner";
+import {
+  ALLOWED_DOCUMENT_EXTENSIONS,
+  ALLOWED_DOCUMENT_MIME_TYPES,
+  MAX_DOCUMENT_FILE_SIZE_BYTES,
+} from "./validation";
 
 export {
+  ALLOWED_DOCUMENT_EXTENSIONS,
+  ALLOWED_DOCUMENT_MIME_TYPES,
   DocumentStorageError,
   DocumentValidationError,
+  MAX_DOCUMENT_FILE_SIZE_BYTES,
   MAX_IMAGE_DIMENSION,
   MAX_PDF_PAGES,
   noopDocumentScanner,
@@ -29,20 +37,42 @@ export {
   type DocumentScanner,
 };
 
+export type AllowedDocumentExtension =
+  (typeof ALLOWED_DOCUMENT_EXTENSIONS)[number];
+
+/**
+ * Strips directory paths, null bytes, control chars, and unsafe filename characters
+ * while preserving the extension within the 255-character DB limit.
+ */
+export function sanitizeDocumentFileName(rawName: string): string {
+  const base = (rawName.split(/[\\/]/).pop() ?? "").trim();
+  const cleaned = base
+    .replace(/[\u0000-\u001F\u007F]/g, "")
+    .replace(/[<>:"|?*]/g, "_")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned || cleaned === "." || cleaned === "..") {
+    return "official-document";
+  }
+
+  if (cleaned.length <= 255) {
+    return cleaned;
+  }
+
+  const lastDot = cleaned.lastIndexOf(".");
+  if (lastDot > 0 && cleaned.length - lastDot <= 10) {
+    const ext = cleaned.slice(lastDot);
+    const stem = cleaned.slice(0, 255 - ext.length);
+    return `${stem}${ext}`;
+  }
+
+  return cleaned.slice(0, 255);
+}
+
 export function computeOfficialDocumentSha256(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
 }
-
-export const MAX_DOCUMENT_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
-
-export const ALLOWED_DOCUMENT_EXTENSIONS = ["pdf", "jpg", "jpeg", "png"] as const;
-export type AllowedDocumentExtension = (typeof ALLOWED_DOCUMENT_EXTENSIONS)[number];
-
-export const ALLOWED_DOCUMENT_MIME_TYPES = [
-  "application/pdf",
-  "image/jpeg",
-  "image/png",
-] as const;
 
 export interface DocumentValidationResult {
   valid: boolean;
@@ -61,7 +91,7 @@ function getSupabaseClient(): SupabaseClient {
 
   if (!url || !secretKey) {
     throw new DocumentStorageError(
-      "Supabase storage credentials are not configured on the server.",
+      "Document storage service is not configured on the server.",
     );
   }
 
@@ -148,7 +178,8 @@ export function validateOfficialDocumentBuffer(
     };
   }
 
-  const parts = fileName.split(".");
+  const safeFileName = sanitizeDocumentFileName(fileName);
+  const parts = safeFileName.split(".");
   if (parts.length < 2) {
     return {
       valid: false,
@@ -220,15 +251,6 @@ export function validateOfficialDocumentBuffer(
 }
 
 /**
- * Securely uploads an official organization document to private Supabase Storage.
- */
-export function sanitizeOriginalFileName(fileName: string): string {
-  const baseName = fileName.replace(/[\u0000-\u001F\u007F]/g, "").split(/[/\\]/).pop() ?? "";
-  const trimmed = baseName.trim().slice(0, 255);
-  return trimmed.length > 0 ? trimmed : "document";
-}
-
-/**
  * Validates file metadata/magic bytes, inspects PDF/image structure,
  * and invokes the pluggable security scan hook BEFORE any storage write.
  */
@@ -251,7 +273,9 @@ export async function inspectAndScanOfficialDocument(params: {
   );
 
   if (!validation.valid || !validation.detectedMimeType || !validation.extension) {
-    throw new DocumentValidationError(validation.error || "Document validation failed.");
+    throw new DocumentValidationError(
+      validation.error || "Document validation failed.",
+    );
   }
 
   const detectedMimeType = validation.detectedMimeType as
@@ -261,7 +285,7 @@ export async function inspectAndScanOfficialDocument(params: {
 
   await inspectOfficialDocumentStructure(params.fileBuffer, detectedMimeType);
 
-  const sanitizedOriginalName = sanitizeOriginalFileName(params.fileName);
+  const sanitizedOriginalName = sanitizeDocumentFileName(params.fileName);
   const fileHash = computeOfficialDocumentSha256(params.fileBuffer);
   const scanResult = await scanDocument(
     params.fileBuffer,
@@ -294,6 +318,10 @@ export async function inspectAndScanOfficialDocument(params: {
   };
 }
 
+/**
+ * Securely validates, inspects, scans, and uploads an official organization document
+ * to private Supabase Storage.
+ */
 export async function uploadOfficialDocument(params: {
   applicationId: string;
   fileName: string;
@@ -315,17 +343,26 @@ export async function uploadOfficialDocument(params: {
   const uniqueFileId = randomUUID();
   const storageKey = `organization-applications/${params.applicationId}/official-document/${uniqueFileId}.${prepared.extension}`;
 
-  const { error: uploadError } = await supabase.storage
-    .from(bucket)
-    .upload(storageKey, params.fileBuffer, {
-      contentType: prepared.detectedMimeType,
-      upsert: false,
-    });
+  let uploadError: { message?: string } | null = null;
+  try {
+    const res = await supabase.storage
+      .from(bucket)
+      .upload(storageKey, params.fileBuffer, {
+        contentType: prepared.detectedMimeType,
+        upsert: false,
+      });
+    uploadError = res.error;
+  } catch (networkErr) {
+    console.error("Supabase official document upload network error:", networkErr);
+    throw new DocumentStorageError(
+      "Document upload could not complete due to a temporary storage connection error. Please try again.",
+    );
+  }
 
   if (uploadError) {
     console.error("Supabase official document upload error:", uploadError);
     throw new DocumentStorageError(
-      "Failed to upload official document. Please try again.",
+      "Failed to store your uploaded document in private storage. Please try again.",
     );
   }
 
@@ -339,12 +376,11 @@ export async function uploadOfficialDocument(params: {
 }
 
 /**
- * Downloads private document bytes from storage on the server and computes its SHA-256 digest
- * when comparing against a legacy application row that lacks a persisted hash.
+ * Downloads private document bytes from Supabase Storage on the server.
  */
-export async function downloadOfficialDocumentHash(
+export async function downloadOfficialDocumentBytes(
   storageKey: string,
-): Promise<string | null> {
+): Promise<{ buffer: Buffer; contentType: string | null } | null> {
   try {
     const supabase = getSupabaseClient();
     const bucket = getStorageBucket();
@@ -357,10 +393,25 @@ export async function downloadOfficialDocumentHash(
     }
 
     const buffer = Buffer.from(await data.arrayBuffer());
-    return computeOfficialDocumentSha256(buffer);
+    return {
+      buffer,
+      contentType: data.type || null,
+    };
   } catch {
     return null;
   }
+}
+
+/**
+ * Downloads private document bytes from storage on the server and computes its SHA-256 digest
+ * when comparing against a legacy application row that lacks a persisted hash.
+ */
+export async function downloadOfficialDocumentHash(
+  storageKey: string,
+): Promise<string | null> {
+  const downloaded = await downloadOfficialDocumentBytes(storageKey);
+  if (!downloaded) return null;
+  return computeOfficialDocumentSha256(downloaded.buffer);
 }
 
 /**

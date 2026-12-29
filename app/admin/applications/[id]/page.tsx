@@ -126,23 +126,17 @@ export default async function ApplicationDetailsPage({
         )
       : false;
 
-  // Generate short-lived signed URLs for the official document on the server
+  // Generate short-lived signed preview URL + use hardened authenticated download proxy
   let documentViewUrl: string | null = null;
-  let documentDownloadUrl: string | null = null;
+  const documentDownloadUrl = application.officialDocumentKey
+    ? `/api/admin/applications/${application.id}/document`
+    : null;
 
   if (application.officialDocumentKey) {
     try {
       documentViewUrl = await getOfficialDocumentSignedUrl(
         application.officialDocumentKey,
         { expiresIn: 900 },
-      );
-      documentDownloadUrl = await getOfficialDocumentSignedUrl(
-        application.officialDocumentKey,
-        {
-          expiresIn: 900,
-          download:
-            application.officialDocumentFileName || "official-document",
-        },
       );
     } catch (error) {
       console.error("Failed to generate official document signed URL:", error);

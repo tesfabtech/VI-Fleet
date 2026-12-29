@@ -11,7 +11,6 @@ import {
   DocumentStorageError,
   DocumentValidationError,
   inspectAndScanOfficialDocument,
-  MAX_DOCUMENT_FILE_SIZE_BYTES,
 } from "@/lib/organization-application/document-service";
 import {
   createDefaultSubmissionDependencies,
@@ -22,212 +21,51 @@ import {
   RESUBMIT_COOKIE_NAME,
   verifyResubmitToken,
 } from "@/lib/organization-application/resubmit-cookie";
+import {
+  extractRegistrationInput,
+  parseRegistrationInput,
+  validateDocumentMeta,
+  type RawRegistrationInput,
+  type RegistrationFieldErrors,
+} from "@/lib/organization-application/validation";
 
 export type RegistrationState = {
   success: boolean;
   message: string;
   applicationNumber?: string;
-  errors?: {
-    organizationName?: string;
-    organizationType?: string;
-    contactEmail?: string;
-    phone?: string;
-    website?: string;
-    country?: string;
-    region?: string;
-    city?: string;
-    streetAddress?: string;
-    estimatedFleetSize?: string;
-    departmentCount?: string;
-    description?: string;
-    officialDocument?: string;
-  };
+  errors?: RegistrationFieldErrors;
+  values?: RawRegistrationInput;
 };
-
-const VALID_ORGANIZATION_TYPES: OrganizationType[] = [
-  "PRIVATE_COMPANY",
-  "GOVERNMENT",
-  "NGO",
-  "OTHER",
-];
-
-const VALID_FLEET_SIZES = [
-  "1-10",
-  "11-50",
-  "51-100",
-  "101-500",
-  "500+",
-] as const;
 
 export async function submitOrganizationApplication(
   _previousState: RegistrationState,
   formData: FormData,
 ): Promise<RegistrationState> {
-  const organizationName = String(
-    formData.get("organizationName") ?? "",
-  ).trim();
+  // 1. Allow-list ONLY the 12 public form fields (drops injected status/role/applicationNumber/etc.)
+  const rawInput = extractRegistrationInput(formData);
+  const parsed = parseRegistrationInput(rawInput);
 
-  const organizationType = String(
-    formData.get("organizationType") ?? "",
-  ).trim();
+  const errors: RegistrationFieldErrors = parsed.success
+    ? {}
+    : { ...parsed.errors };
 
-  const contactEmail = String(formData.get("contactEmail") ?? "")
-    .trim()
-    .toLowerCase();
+  // 2. Validate document metadata BEFORE reading bytes into memory
+  const officialDocumentEntry = formData.get("officialDocument");
+  const documentFile =
+    officialDocumentEntry instanceof File ? officialDocumentEntry : null;
 
-  const phone = String(formData.get("phone") ?? "").trim();
-  const website = String(formData.get("website") ?? "").trim();
-
-  const country = String(formData.get("country") ?? "").trim();
-  const region = String(formData.get("region") ?? "").trim();
-  const city = String(formData.get("city") ?? "").trim();
-  const streetAddress = String(formData.get("streetAddress") ?? "").trim();
-
-  const estimatedFleetSize = String(
-    formData.get("estimatedFleetSize") ?? "",
-  ).trim();
-
-  const departmentCountRaw = String(
-    formData.get("departmentCount") ?? "",
-  ).trim();
-
-  const description = String(formData.get("description") ?? "").trim();
-  const officialDocumentFile = formData.get("officialDocument");
-
-  const errors: NonNullable<RegistrationState["errors"]> = {};
-
-  // 1. Organization name validation (required, <= 150)
-  if (!organizationName) {
-    errors.organizationName = "Organization name is required.";
-  } else if (organizationName.length > 150) {
-    errors.organizationName =
-      "Organization name must be 150 characters or fewer.";
-  }
-
-  // 2. Organization type validation (required enum)
-  if (!organizationType) {
-    errors.organizationType = "Select an organization type.";
-  } else if (
-    !VALID_ORGANIZATION_TYPES.includes(organizationType as OrganizationType)
-  ) {
-    errors.organizationType = "Select a valid organization type.";
-  }
-
-  // 3. Contact email validation (required, <= 255, email regex)
-  if (!contactEmail) {
-    errors.contactEmail = "Contact email is required.";
-  } else if (contactEmail.length > 255) {
-    errors.contactEmail = "Contact email must be 255 characters or fewer.";
-  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-    errors.contactEmail = "Enter a valid contact email address.";
-  }
-
-  // 4. Phone validation (required, <= 30)
-  if (!phone) {
-    errors.phone = "Phone number is required.";
-  } else if (phone.length > 30) {
-    errors.phone = "Phone number must be 30 characters or fewer.";
-  }
-
-  // 5. Website validation (optional, <= 255, valid URL format)
-  if (website) {
-    if (website.length > 255) {
-      errors.website = "Website URL must be 255 characters or fewer.";
-    } else {
-      const urlToTest = /^https?:\/\//i.test(website)
-        ? website
-        : `https://${website}`;
-      try {
-        const parsed = new URL(urlToTest);
-        if (!parsed.hostname || !parsed.hostname.includes(".")) {
-          errors.website =
-            "Enter a valid website address (e.g., https://example.com).";
-        }
-      } catch {
-        errors.website =
-          "Enter a valid website address (e.g., https://example.com).";
-      }
-    }
-  }
-
-  // 6. Country validation (required, <= 100)
-  if (!country) {
-    errors.country = "Country is required.";
-  } else if (country.length > 100) {
-    errors.country = "Country must be 100 characters or fewer.";
-  }
-
-  // 7. Region/State validation (required, <= 100)
-  if (!region) {
-    errors.region = "Region or state is required.";
-  } else if (region.length > 100) {
-    errors.region = "Region or state must be 100 characters or fewer.";
-  }
-
-  // 8. City validation (required, <= 100)
-  if (!city) {
-    errors.city = "City is required.";
-  } else if (city.length > 100) {
-    errors.city = "City must be 100 characters or fewer.";
-  }
-
-  // 9. Street address validation (optional, <= 255)
-  if (streetAddress && streetAddress.length > 255) {
-    errors.streetAddress = "Street address must be 255 characters or fewer.";
-  }
-
-  // 10. Estimated fleet size validation (required, exact stored values)
-  if (!estimatedFleetSize) {
-    errors.estimatedFleetSize = "Select an estimated fleet size.";
-  } else if (
-    !VALID_FLEET_SIZES.includes(
-      estimatedFleetSize as (typeof VALID_FLEET_SIZES)[number],
-    )
-  ) {
-    errors.estimatedFleetSize = "Select a valid fleet size range.";
-  }
-
-  // 11. Department count validation (optional integer)
-  let departmentCountNum: number | null = null;
-  if (departmentCountRaw) {
-    if (!/^\d+$/.test(departmentCountRaw)) {
-      errors.departmentCount =
-        "Department count must be a non-negative whole number.";
-    } else {
-      const parsed = parseInt(departmentCountRaw, 10);
-      if (isNaN(parsed) || parsed < 0 || parsed > 10000) {
-        errors.departmentCount =
-          "Department count must be between 0 and 10,000.";
-      } else {
-        departmentCountNum = parsed;
-      }
-    }
-  }
-
-  // 12. Description validation (optional, <= 5000)
-  if (description && description.length > 5000) {
-    errors.description = "Description must be 5,000 characters or fewer.";
-  }
-
-  // 13. Official document validation (size guard before buffering, signature, structure, scan hook)
+  const metaError = validateDocumentMeta(documentFile);
   let documentBuffer: Buffer | null = null;
-  if (
-    !officialDocumentFile ||
-    typeof officialDocumentFile === "string" ||
-    !(officialDocumentFile instanceof File) ||
-    officialDocumentFile.size === 0
-  ) {
-    errors.officialDocument =
-      "Please upload an official organization document (PDF, JPG, JPEG, or PNG).";
-  } else if (officialDocumentFile.size > MAX_DOCUMENT_FILE_SIZE_BYTES) {
-    errors.officialDocument = `Document file size (${(officialDocumentFile.size / 1024 / 1024).toFixed(1)} MB) exceeds the maximum allowed limit of 10 MB.`;
-  } else {
+
+  if (metaError) {
+    errors.officialDocument = metaError;
+  } else if (documentFile) {
     try {
-      documentBuffer = Buffer.from(await officialDocumentFile.arrayBuffer());
+      documentBuffer = Buffer.from(await documentFile.arrayBuffer());
       await inspectAndScanOfficialDocument({
-        fileName: officialDocumentFile.name,
+        fileName: documentFile.name,
         fileBuffer: documentBuffer,
-        clientMimeType: officialDocumentFile.type,
+        clientMimeType: documentFile.type,
       });
     } catch (docError) {
       if (docError instanceof DocumentValidationError) {
@@ -236,23 +74,25 @@ export async function submitOrganizationApplication(
         return {
           success: false,
           message: docError.message,
+          values: rawInput,
         };
       } else {
         return {
           success: false,
           message:
             "We could not process your uploaded document right now. Please try again.",
+          values: rawInput,
         };
       }
     }
   }
 
-  // Return validation errors if any field is invalid
-  if (Object.keys(errors).length > 0) {
+  if (!parsed.success || Object.keys(errors).length > 0 || !documentBuffer || !documentFile) {
     return {
       success: false,
       message: "Please correct the highlighted fields before submitting.",
       errors,
+      values: rawInput,
     };
   }
 
@@ -269,21 +109,21 @@ export async function submitOrganizationApplication(
     const deps = await createDefaultSubmissionDependencies();
     const submission = await submitOrganizationApplicationCore(
       {
-        organizationName,
-        organizationType: organizationType as OrganizationType,
-        contactEmail,
-        phone,
-        website: website || null,
-        country,
-        region,
-        city,
-        streetAddress: streetAddress || null,
-        estimatedFleetSize,
-        departmentCount: departmentCountNum,
-        description: description || null,
-        documentFileName: (officialDocumentFile as File).name,
-        documentBuffer: documentBuffer!,
-        documentMimeType: (officialDocumentFile as File).type,
+        organizationName: parsed.data.organizationName,
+        organizationType: parsed.data.organizationType as OrganizationType,
+        contactEmail: parsed.data.contactEmail,
+        phone: parsed.data.phone,
+        website: parsed.data.website,
+        country: parsed.data.country,
+        region: parsed.data.region,
+        city: parsed.data.city,
+        streetAddress: parsed.data.streetAddress,
+        estimatedFleetSize: parsed.data.estimatedFleetSize,
+        departmentCount: parsed.data.departmentCount,
+        description: parsed.data.description,
+        documentFileName: documentFile.name,
+        documentBuffer,
+        documentMimeType: documentFile.type,
         previousApplicationId,
       },
       deps,
@@ -298,18 +138,18 @@ export async function submitOrganizationApplication(
           // Ignore cookie errors outside request lifecycle
         }
       }
-      if (submission.reason === "DOCUMENT_VALIDATION_FAILED") {
+      if (submission.reason === "DOCUMENT_VALIDATION") {
         return {
           success: false,
-          message: "Please review the highlighted fields and try again.",
-          errors: {
-            officialDocument: submission.message,
-          },
+          message: "Please correct the highlighted fields before submitting.",
+          errors: { officialDocument: submission.message },
+          values: rawInput,
         };
       }
       return {
         success: false,
         message: submission.message,
+        values: rawInput,
       };
     }
 
@@ -350,6 +190,7 @@ export async function submitOrganizationApplication(
       success: false,
       message:
         "We couldn't submit your application right now. Please try again later.",
+      values: rawInput,
     };
   }
 }

@@ -135,7 +135,7 @@ export type ApplicationSubmissionResult =
         | "DUPLICATE_PENDING"
         | "ALREADY_RESUBMITTED"
         | "UNCHANGED_RESUBMISSION"
-        | "DOCUMENT_VALIDATION_FAILED"
+        | "DOCUMENT_VALIDATION"
         | "UPLOAD_FAILED"
         | "DB_FAILED";
       message: string;
@@ -202,6 +202,14 @@ export function isPreviousApplicationUniqueCollision(error: unknown): boolean {
   ]);
 }
 
+export function isActiveEmailUniqueCollision(error: unknown): boolean {
+  return matchesPrismaConstraintField(error, [
+    "org_apps_active_email_unique_idx",
+    "contact_email",
+    "contactEmail",
+  ]);
+}
+
 function normalizeOptionalField(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
@@ -238,7 +246,10 @@ export async function createDefaultSubmissionDependencies(): Promise<Application
     findExistingActiveByEmail: (contactEmail: string) =>
       prisma.organizationApplication.findFirst({
         where: {
-          contactEmail,
+          contactEmail: {
+            equals: contactEmail,
+            mode: "insensitive",
+          },
           status: { in: ["PENDING", "UNDER_REVIEW"] },
         },
         select: { id: true },
@@ -379,7 +390,7 @@ export async function submitOrganizationApplicationCore(
     if (uploadError instanceof DocumentValidationError) {
       return {
         ok: false,
-        reason: "DOCUMENT_VALIDATION_FAILED",
+        reason: "DOCUMENT_VALIDATION",
         message: uploadError.message,
       };
     }
@@ -388,7 +399,7 @@ export async function submitOrganizationApplicationCore(
       ok: false,
       reason: "UPLOAD_FAILED",
       message:
-        "We could not store your uploaded document right now due to a temporary storage error. Please try again.",
+        "We could not store your uploaded document right now due to a temporary storage issue. Please try again.",
     };
   }
 
@@ -429,6 +440,15 @@ export async function submitOrganizationApplicationCore(
           contactEmail: created.contactEmail,
         };
       } catch (dbError) {
+        if (isActiveEmailUniqueCollision(dbError)) {
+          await deps.deleteDocument(uploadResult.storageKey);
+          return {
+            ok: false,
+            reason: "DUPLICATE_PENDING",
+            message:
+              "An application using this email is already pending review. Please wait for the review process or contact the system administrator.",
+          };
+        }
         if (isPreviousApplicationUniqueCollision(dbError)) {
           await deps.deleteDocument(uploadResult.storageKey);
           return {
