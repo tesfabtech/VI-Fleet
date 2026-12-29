@@ -1,10 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { submitOrganizationApplication } from "@/app/register/actions";
-import {
-  validateOfficialDocumentBuffer,
-  MAX_DOCUMENT_FILE_SIZE_BYTES,
-} from "./document-service";
 
 test("submitOrganizationApplication rejects empty form with all missing required fields", async () => {
   const formData = new FormData();
@@ -31,7 +27,7 @@ test("submitOrganizationApplication rejects invalid organization type enum", asy
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "SUPER_COMPANY"); // Invalid enum value
   formData.set("contactEmail", "info@acme.com");
-  formData.set("phone", "+1234567890");
+  formData.set("phone", "+251911223344");
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
   formData.set("city", "Addis Ababa");
@@ -57,7 +53,7 @@ test("submitOrganizationApplication rejects invalid email format", async () => {
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "PRIVATE_COMPANY");
   formData.set("contactEmail", "not-an-email"); // Invalid email
-  formData.set("phone", "+1234567890");
+  formData.set("phone", "+251911223344");
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
   formData.set("city", "Addis Ababa");
@@ -78,16 +74,17 @@ test("submitOrganizationApplication rejects invalid email format", async () => {
   assert.match(result.errors.contactEmail, /valid contact email/i);
 });
 
-test("submitOrganizationApplication rejects invalid phone number length", async () => {
+test("submitOrganizationApplication rejects invalid phone number format/length and preserves values", async () => {
   const formData = new FormData();
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "PRIVATE_COMPANY");
   formData.set("contactEmail", "admin@acme.com");
-  formData.set("phone", "12345678901234567890123456789012345"); // 35 chars (> 30)
+  formData.set("phone", "12345678901234567890123456789012345"); // Too long & invalid
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
   formData.set("city", "Addis Ababa");
   formData.set("estimatedFleetSize", "11-50");
+  formData.set("status", "APPROVED"); // Attempted injection
 
   const pdfFile = new File([Buffer.from("%PDF-1.4 sample")], "license.pdf", {
     type: "application/pdf",
@@ -101,7 +98,9 @@ test("submitOrganizationApplication rejects invalid phone number length", async 
 
   assert.equal(result.success, false);
   assert.ok(result.errors?.phone);
-  assert.match(result.errors.phone, /30 characters/i);
+  assert.match(result.errors.phone, /valid phone number/i);
+  assert.equal(result.values?.organizationName, "Acme Corp");
+  assert.equal("status" in (result.values ?? {}), false);
 });
 
 test("submitOrganizationApplication rejects invalid website URL", async () => {
@@ -109,7 +108,7 @@ test("submitOrganizationApplication rejects invalid website URL", async () => {
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "PRIVATE_COMPANY");
   formData.set("contactEmail", "admin@acme.com");
-  formData.set("phone", "+1234567890");
+  formData.set("phone", "+251911223344");
   formData.set("website", "not-a-valid-url");
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
@@ -136,7 +135,7 @@ test("submitOrganizationApplication rejects invalid estimated fleet size", async
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "PRIVATE_COMPANY");
   formData.set("contactEmail", "admin@acme.com");
-  formData.set("phone", "+1234567890");
+  formData.set("phone", "+251911223344");
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
   formData.set("city", "Addis Ababa");
@@ -162,7 +161,7 @@ test("submitOrganizationApplication rejects invalid department count", async () 
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "PRIVATE_COMPANY");
   formData.set("contactEmail", "admin@acme.com");
-  formData.set("phone", "+1234567890");
+  formData.set("phone", "+251911223344");
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
   formData.set("city", "Addis Ababa");
@@ -189,7 +188,7 @@ test("submitOrganizationApplication rejects fake document disguised as PDF", asy
   formData.set("organizationName", "Acme Corp");
   formData.set("organizationType", "PRIVATE_COMPANY");
   formData.set("contactEmail", "admin@acme.com");
-  formData.set("phone", "+1234567890");
+  formData.set("phone", "+251911223344");
   formData.set("country", "Ethiopia");
   formData.set("region", "Addis Ababa");
   formData.set("city", "Addis Ababa");
