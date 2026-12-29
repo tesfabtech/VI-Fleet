@@ -2,6 +2,7 @@ import "dotenv/config";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
 import { ForbiddenError, UnauthorizedError } from "@/lib/rbac/types";
 import { handleAdminApplicationDocumentDownload } from "@/app/api/admin/applications/[id]/document/route";
 import { prisma } from "@/lib/prisma";
@@ -161,13 +162,17 @@ test("uploadOfficialDocument distinguishes DocumentValidationError vs DocumentSt
   const prevKey = process.env.SUPABASE_SECRET_KEY;
   delete process.env.SUPABASE_URL;
   delete process.env.SUPABASE_SECRET_KEY;
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.addPage([400, 400]);
+  const validPdfBytes = Buffer.from(await pdfDoc.save());
+
   try {
     await assert.rejects(
       () =>
         uploadOfficialDocument({
           applicationId: randomUUID(),
           fileName: "valid.pdf",
-          fileBuffer: Buffer.from("%PDF-1.4 sample valid bytes"),
+          fileBuffer: validPdfBytes,
           clientMimeType: "application/pdf",
         }),
       (err: unknown) => err instanceof DocumentStorageError,

@@ -7,7 +7,11 @@ import {
   getAppUrl,
   sendOrganizationApplicationSubmittedEmail,
 } from "@/lib/gmail-email";
-import { validateOfficialDocumentBuffer } from "@/lib/organization-application/document-service";
+import {
+  DocumentStorageError,
+  DocumentValidationError,
+  inspectAndScanOfficialDocument,
+} from "@/lib/organization-application/document-service";
 import {
   createDefaultSubmissionDependencies,
   submitOrganizationApplicationCore,
@@ -58,18 +62,28 @@ export async function submitOrganizationApplication(
   } else if (documentFile) {
     try {
       documentBuffer = Buffer.from(await documentFile.arrayBuffer());
-      const signatureValidation = validateOfficialDocumentBuffer(
-        documentFile.name,
-        documentBuffer,
-        documentFile.type,
-      );
-
-      if (!signatureValidation.valid) {
-        errors.officialDocument =
-          signatureValidation.error || "Invalid document file.";
+      await inspectAndScanOfficialDocument({
+        fileName: documentFile.name,
+        fileBuffer: documentBuffer,
+        clientMimeType: documentFile.type,
+      });
+    } catch (docError) {
+      if (docError instanceof DocumentValidationError) {
+        errors.officialDocument = docError.message;
+      } else if (docError instanceof DocumentStorageError) {
+        return {
+          success: false,
+          message: docError.message,
+          values: rawInput,
+        };
+      } else {
+        return {
+          success: false,
+          message:
+            "We could not process your uploaded document right now. Please try again.",
+          values: rawInput,
+        };
       }
-    } catch {
-      errors.officialDocument = "Failed to process the uploaded document file.";
     }
   }
 
@@ -124,7 +138,14 @@ export async function submitOrganizationApplication(
           // Ignore cookie errors outside request lifecycle
         }
       }
-
+      if (submission.reason === "RESUBMISSION_EMAIL_MISMATCH") {
+        return {
+          success: false,
+          message: "Please correct the highlighted fields before submitting.",
+          errors: { contactEmail: submission.message },
+          values: rawInput,
+        };
+      }
       if (submission.reason === "DOCUMENT_VALIDATION") {
         return {
           success: false,
@@ -133,7 +154,6 @@ export async function submitOrganizationApplication(
           values: rawInput,
         };
       }
-
       return {
         success: false,
         message: submission.message,

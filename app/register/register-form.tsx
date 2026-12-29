@@ -484,8 +484,18 @@ export default function RegisterForm({
       <main className="flex-1 px-4 py-10 sm:px-6 sm:py-14 lg:py-16">
         <div className="mx-auto max-w-3xl">
           <div className="mb-8 text-center sm:text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E6A23C]/40 bg-[#142B45]/5 dark:bg-[#142B45]/60 px-3.5 py-1 text-xs font-bold tracking-widest text-[#E6A23C] backdrop-blur-xs shadow-2xs">
-              <span>ORGANIZATION ONBOARDING</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E6A23C]/40 bg-[#142B45]/5 dark:bg-[#142B45]/60 px-3.5 py-1 text-xs font-bold tracking-widest text-[#E6A23C] backdrop-blur-xs shadow-2xs">
+                <span>ORGANIZATION ONBOARDING</span>
+              </div>
+
+              <Link
+                href="/track-application"
+                className="inline-flex select-none items-center justify-center gap-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white/80 dark:bg-[#1e293b] px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#142B45] dark:text-white shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <span>Track Application</span>
+                <span aria-hidden="true">→</span>
+              </Link>
             </div>
 
             <h1 className="mt-4 text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-[#142B45] dark:text-white leading-tight">
@@ -726,18 +736,29 @@ export default function RegisterForm({
                     name="contactEmail"
                     type="email"
                     required
+                    readOnly={Boolean(prefill)}
                     maxLength={MAX_EMAIL_LENGTH}
                     value={values.contactEmail}
-                    onChange={(e) => updateField("contactEmail", e.target.value)}
+                    onChange={(e) => {
+                      if (!prefill) {
+                        updateField("contactEmail", e.target.value);
+                      }
+                    }}
                     placeholder="contact@organization.com"
                     className={`${inputClass} ${
+                      prefill
+                        ? "bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 cursor-not-allowed"
+                        : ""
+                    } ${
                       mergedErrors.contactEmail ? inputErrorClass : ""
                     }`}
                     disabled={pending}
                     aria-invalid={Boolean(mergedErrors.contactEmail)}
                   />
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    This is the organization&apos;s contact/invitation delivery email (it may match your future administrator login email).
+                    {prefill
+                      ? 'Contact email cannot be changed during resubmission. To apply with a different email, click "Start blank application".'
+                      : "This is the organization's contact/invitation delivery email (it may match your future administrator login email)."}
                   </p>
                   {mergedErrors.contactEmail && (
                     <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
