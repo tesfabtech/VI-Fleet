@@ -12,6 +12,7 @@ import {
   resubmitCorrectiveMaintenanceRequestInTx,
   startCorrectiveMaintenanceWorkflowInTx,
 } from "@/lib/maintenance/request-service";
+import { assertCurrentCycleConfirmedFinishInTx } from "@/lib/maintenance/execution-event-service";
 
 function text(fd: FormData, key: string): string {
   const v = fd.get(key);
@@ -69,12 +70,12 @@ export async function submitMaintenanceCompletionAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      // 1. Lock and validate the schedule belongs to this driver
+      // 1. Validate the schedule is active, preventive, authorized for the CURRENT cycle,
+      //    has a confirmed FINISHED event on THAT cycle, and belongs to this actor.
       const schedule = await tx.maintenanceSchedule.findFirst({
         where: {
           id: scheduleId,
           organizationId: auth.organizationId,
-          driverId: auth.driver!.id,
           status: "SCHEDULED",
           maintenanceType: "PREVENTIVE",
           deletedAt: null,
@@ -83,9 +84,17 @@ export async function submitMaintenanceCompletionAction(
       });
       if (!schedule) {
         throw new Error(
-          "Schedule not found, not assigned to you, or already completed.",
+          "Schedule not found or already completed.",
         );
       }
+
+      await assertCurrentCycleConfirmedFinishInTx({
+        tx,
+        organizationId: auth.organizationId,
+        scheduleId: schedule.id,
+        actorUserId: auth.userId,
+        actorDriverId: auth.driver!.id,
+      });
 
       // 2. Prevent duplicate submission
       const existing = await tx.maintenanceRequest.findFirst({
@@ -582,7 +591,7 @@ export async function submitCorrectiveCompletionAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Validate the request belongs to this driver and is APPROVED
+      // Validate the request belongs to this driver, is APPROVED, and has confirmed FINISHED event
       const request = await tx.maintenanceRequest.findFirst({
         where: {
           id: requestId,
@@ -592,9 +601,24 @@ export async function submitCorrectiveCompletionAction(
           status: "APPROVED",
           deletedAt: null,
         },
-        select: { id: true, vehicleId: true, title: true },
+        select: { id: true, vehicleId: true, title: true, executionStatus: true },
       });
       if (!request) throw new Error("Request not found, not yours, or not yet approved.");
+
+      const confirmedFinish = await tx.maintenanceExecutionEvent.findFirst({
+        where: {
+          organizationId: auth.organizationId,
+          maintenanceRequestId: requestId,
+          eventType: "FINISHED",
+          confirmationStatus: "CONFIRMED",
+        },
+        select: { id: true },
+      });
+      if (!confirmedFinish) {
+        throw new Error(
+          "Corrective maintenance completion requires a confirmed Maintenance Started and Maintenance Finished event before final submission.",
+        );
+      }
 
       // Prevent duplicate completion
       const existingReport = await tx.maintenanceCostReport.findFirst({
@@ -618,12 +642,13 @@ export async function submitCorrectiveCompletionAction(
         },
       });
 
-      // Update request to COMPLETED and link record
+      // Update request lifecycle consistently with execution-event service (Task 3 ready)
       await tx.maintenanceRequest.update({
         where: { id: requestId },
         data: {
-          status: "COMPLETED",
+          status: "APPROVED",
           executionStatus: "COMPLETED",
+          lifecycleStage: "AWAITING_EVIDENCE",
           linkedRecordId: record.id,
         },
       });

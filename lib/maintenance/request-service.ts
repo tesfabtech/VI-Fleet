@@ -1532,7 +1532,9 @@ export async function cancelMaintenanceRequest(
 
 /**
  * Start maintenance work on an approved/scheduled request.
- * Transitions executionStatus to IN_PROGRESS.
+ * Delegates to the centralized execution-event service so confirmation,
+ * official vehicle status transitions, availability recalculation, and audit
+ * history are enforced consistently.
  */
 export async function startMaintenanceWork(
   organizationId: string,
@@ -1544,43 +1546,27 @@ export async function startMaintenanceWork(
     organizationId,
   });
 
-  return prisma.$transaction(async (tx) => {
-    await lockMaintenanceRequestRow(tx, organizationId, requestId);
+  const { reportMaintenanceEvent } = await import("./execution-event-service");
+  await reportMaintenanceEvent({
+    organizationId,
+    maintenanceRequestId: requestId,
+    actorId: actor.userId,
+    eventType: "STARTED",
+  });
 
-    const existing = await tx.maintenanceRequest.findFirst({
-      where: {
-        id: requestId,
-        organizationId,
-        deletedAt: null,
-      },
-    });
-
-    if (!existing) {
-      throw new NotFoundError(
-        "Maintenance request not found or does not belong to your organization.",
-      );
-    }
-
-    if (existing.status !== "APPROVED" && existing.executionStatus !== "SCHEDULED") {
-      throw new ConflictError(
-        `Cannot start work on a maintenance request with status ${existing.status} and execution status ${existing.executionStatus}.`,
-      );
-    }
-
-    const updated = await tx.maintenanceRequest.update({
-      where: { id: existing.id },
-      data: {
-        executionStatus: "IN_PROGRESS",
-      },
-    });
-
-    return updated;
-  }, { timeout: 15000, maxWait: 10000 });
+  return prisma.maintenanceRequest.findFirstOrThrow({
+    where: {
+      id: requestId,
+      organizationId,
+      deletedAt: null,
+    },
+  });
 }
 
 /**
  * Report maintenance completion.
- * Transitions executionStatus to COMPLETED and creates a cost report draft.
+ * Requires confirmed IN_PROGRESS execution via the centralized execution-event
+ * service so no caller can silently skip start/finish confirmation.
  */
 export async function reportMaintenanceCompletion(
   organizationId: string,
@@ -1606,34 +1592,31 @@ export async function reportMaintenanceCompletion(
     organizationId,
   });
 
+  const { reportMaintenanceEvent } = await import("./execution-event-service");
+  const { event } = await reportMaintenanceEvent({
+    organizationId,
+    maintenanceRequestId: requestId,
+    actorId: actor.userId,
+    eventType: "FINISHED",
+    odometer: completionData.odometer ?? null,
+    notes: completionData.description ?? completionData.notes ?? null,
+  });
+
+  const request = await prisma.maintenanceRequest.findFirstOrThrow({
+    where: {
+      id: requestId,
+      organizationId,
+      deletedAt: null,
+    },
+  });
+
+  // If the event is still PENDING_CONFIRMATION, do NOT mark completed or create cost report prematurely.
+  if (event.confirmationStatus !== "CONFIRMED") {
+    return { request, costReport: null, event };
+  }
+
   return prisma.$transaction(async (tx) => {
-    await lockMaintenanceRequestRow(tx, organizationId, requestId);
-
-    const existing = await tx.maintenanceRequest.findFirst({
-      where: {
-        id: requestId,
-        organizationId,
-        deletedAt: null,
-      },
-      include: {
-        vehicle: { select: { id: true, registrationNumber: true } },
-      },
-    });
-
-    if (!existing) {
-      throw new NotFoundError(
-        "Maintenance request not found or does not belong to your organization.",
-      );
-    }
-
-    if (existing.executionStatus !== "IN_PROGRESS") {
-      throw new ConflictError(
-        `Cannot report completion for a request that is not IN_PROGRESS (current: ${existing.executionStatus}).`,
-      );
-    }
-
     const costValue = completionData.actualCost ?? completionData.cost;
-
     const actualCost =
       costValue == null
         ? new Prisma.Decimal(0)
@@ -1653,20 +1636,11 @@ export async function reportMaintenanceCompletion(
               ? new Date(completionData.maintenanceDate)
               : new Date();
 
-    // Update request execution status
-    const updated = await tx.maintenanceRequest.update({
-      where: { id: existing.id },
-      data: {
-        executionStatus: "COMPLETED",
-      },
-    });
-
-    // Create a cost report
     const costReport = await tx.maintenanceCostReport.create({
       data: {
         organizationId,
-        vehicleId: existing.vehicleId,
-        maintenanceRequestId: existing.id,
+        vehicleId: request.vehicleId,
+        maintenanceRequestId: request.id,
         actualCost,
         odometer,
         serviceDate,
@@ -1679,21 +1653,20 @@ export async function reportMaintenanceCompletion(
       },
     });
 
-    // Notify the approver that completion was reported
     await createIdempotentAlert({
       tx,
       organizationId,
-      recipientUserId: existing.approvedById ?? existing.requestedById,
+      recipientUserId: request.approvedById ?? request.requestedById,
       alertType: "MAINTENANCE_COMPLETION_REPORTED",
       severity: "INFO",
-      title: `Maintenance Completion Reported: ${existing.title}`,
-      message: `Completion reported for vehicle ${existing.vehicle?.registrationNumber}. Awaiting verification.`,
+      title: `Maintenance Completion Reported: ${request.title}`,
+      message: `Completion confirmed for request "${request.title}".`,
       entityType: "MAINTENANCE_COST_REPORT",
       entityId: costReport.id,
       actionUrl: `/transport/maintenance/cost-reports/${costReport.id}`,
-      idempotencyKey: `mr:${existing.id}:completion:${actor.userId}`,
+      idempotencyKey: `mr:${request.id}:completion:${actor.userId}`,
     });
 
-    return { request: updated, costReport };
+    return { request, costReport, event };
   }, { timeout: 15000, maxWait: 10000 });
 }

@@ -275,20 +275,17 @@ export async function createMaintenanceCostReport(
 }
 
 /**
- * Submit verification decision on a maintenance cost report.
- * Submitter cannot verify their own report.
+ * Core transactional body of maintenance cost report verification.
+ * Extracted so callers and PostgreSQL integration tests can execute the exact
+ * production verification logic inside a real database transaction after
+ * verifying `MAINTENANCE_COST_REPORT_VERIFY` permission.
  */
-export async function verifyMaintenanceCostReport(
+export async function verifyMaintenanceCostReportInTx(
+  tx: Prisma.TransactionClient,
   organizationId: string,
   actor: MaintenanceActor,
   input: SubmitVerificationInput,
 ) {
-  const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VERIFY, {
-    organizationId,
-  });
-
-  return prisma.$transaction(async (tx) => {
     await lockCostReportRow(tx, organizationId, input.reportId);
 
     const existing = await tx.maintenanceCostReport.findFirst({
@@ -381,7 +378,7 @@ export async function verifyMaintenanceCostReport(
             organizationId,
             deletedAt: null,
           },
-          select: { id: true, status: true, maintenanceType: true },
+          select: { id: true, status: true, maintenanceType: true, isRecurring: true },
         });
 
         if (vehicle && schedule && schedule.maintenanceType === "PREVENTIVE") {
@@ -427,17 +424,16 @@ export async function verifyMaintenanceCostReport(
             },
           });
 
-          // Mark schedule as COMPLETED
-          await tx.maintenanceSchedule.updateMany({
-            where: { id: schedule.id, organizationId, deletedAt: null },
-            data: { status: "COMPLETED" },
-          });
-
-          // Mark request as COMPLETED
-          await tx.maintenanceRequest.updateMany({
-            where: { id: maintenanceRequest.id, organizationId, deletedAt: null },
-            data: { status: "COMPLETED", executionStatus: "COMPLETED" },
-          });
+          // Mark one-time schedule as COMPLETED; never overwrite a recurring schedule's
+          // next SCHEDULED cycle managed by the execution-event lifecycle.
+          if (!schedule.isRecurring) {
+            await tx.maintenanceSchedule.updateMany({
+              where: { id: schedule.id, organizationId, deletedAt: null },
+              data: { status: "COMPLETED" },
+            });
+          }
+          // Do NOT prematurely close MaintenanceRequest here; Task 3/4 own evidence acceptance
+          // and final closure (request stays in its approval status / AWAITING_EVIDENCE).
         }
       }
     }
@@ -464,7 +460,26 @@ export async function verifyMaintenanceCostReport(
     });
 
     return updated;
-  }, { timeout: 15000, maxWait: 10000 });
+}
+
+/**
+ * Submit verification decision on a maintenance cost report.
+ * Submitter cannot verify their own report.
+ */
+export async function verifyMaintenanceCostReport(
+  organizationId: string,
+  actor: MaintenanceActor,
+  input: SubmitVerificationInput,
+) {
+  const context = await requireAuthorizationContext();
+  context.requirePermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VERIFY, {
+    organizationId,
+  });
+
+  return prisma.$transaction(
+    (tx) => verifyMaintenanceCostReportInTx(tx, organizationId, actor, input),
+    { timeout: 15000, maxWait: 10000 },
+  );
 }
 
 /**

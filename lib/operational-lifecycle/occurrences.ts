@@ -194,11 +194,23 @@ export async function createScheduleOccurrenceFoundation(
       );
     }
     if (driver.preferredVehicleId !== schedule.vehicleId) {
-      throw new OperationalLifecycleError(
-        "Resolved driver is not assigned to this schedule's vehicle.",
-        "DRIVER_VEHICLE_MISMATCH",
-        422,
-      );
+      const activeTrip = await tx.trip.findFirst({
+        where: {
+          organizationId,
+          vehicleId: schedule.vehicleId,
+          driverId: resolvedDriverId,
+          status: "IN_PROGRESS",
+          deletedAt: null,
+        },
+        select: { id: true },
+      });
+      if (!activeTrip) {
+        throw new OperationalLifecycleError(
+          "Resolved driver is not assigned to this schedule's vehicle.",
+          "DRIVER_VEHICLE_MISMATCH",
+          422,
+        );
+      }
     }
   }
 
