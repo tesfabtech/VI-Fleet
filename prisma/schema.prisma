@@ -690,11 +690,12 @@ model OrganizationStatusHistory {
 // ============================================================
 
 model OrganizationApplication {
-  id               String  @id @default(uuid()) @db.Uuid
-  organizationName String  @map("organization_name") @db.VarChar(150)
-  contactEmail     String  @map("contact_email") @db.VarChar(255)
-  phone            String? @db.VarChar(30)
-  description      String?
+  id                String  @id @default(uuid()) @db.Uuid
+  applicationNumber String  @unique @map("application_number") @db.VarChar(32)
+  organizationName  String  @map("organization_name") @db.VarChar(150)
+  contactEmail      String  @map("contact_email") @db.VarChar(255)
+  phone             String? @db.VarChar(30)
+  description       String?
 
   organizationType OrganizationType?
   website          String?           @db.VarChar(255)
@@ -711,19 +712,25 @@ model OrganizationApplication {
   officialDocumentFileName String? @db.VarChar(255)
   officialDocumentMimeType String? @db.VarChar(100)
   officialDocumentSize     Int?
+  officialDocumentHash     String? @map("official_document_hash") @db.VarChar(64)
 
   status        OrganizationApplicationStatus @default(PENDING)
   paymentStatus OrganizationPaymentStatus     @default(NOT_REQUIRED) @map("payment_status")
 
-  reviewNotes String? @map("review_notes")
+  rejectionReason String? @map("rejection_reason")
+  reviewNotes     String? @map("review_notes")
+
+  previousApplicationId String? @unique @map("previous_application_id") @db.Uuid
 
   reviewedById String?   @map("reviewed_by_id") @db.Uuid
   reviewedAt   DateTime? @map("reviewed_at") @db.Timestamptz(6)
 
   organizationId String? @unique @map("organization_id") @db.Uuid
 
-  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  reviewedBy   User?         @relation("ApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  previousApplication OrganizationApplication? @relation("ApplicationResubmission", fields: [previousApplicationId], references: [id], onDelete: SetNull)
+  resubmittedAs       OrganizationApplication? @relation("ApplicationResubmission")
+  organization        Organization?            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  reviewedBy          User?                    @relation("ApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
 
   submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

@@ -1,5 +1,9 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+
+export function computeOfficialDocumentSha256(buffer: Buffer): string {
+  return createHash("sha256").update(buffer).digest("hex");
+}
 
 export const MAX_DOCUMENT_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -200,6 +204,7 @@ export async function uploadOfficialDocument(params: {
   originalFileName: string;
   mimeType: string;
   fileSize: number;
+  fileHash: string;
 }> {
   const validation = validateOfficialDocumentBuffer(
     params.fileName,
@@ -235,7 +240,33 @@ export async function uploadOfficialDocument(params: {
     originalFileName: sanitizedOriginalName,
     mimeType: validation.detectedMimeType,
     fileSize: params.fileBuffer.byteLength,
+    fileHash: computeOfficialDocumentSha256(params.fileBuffer),
   };
+}
+
+/**
+ * Downloads private document bytes from storage on the server and computes its SHA-256 digest
+ * when comparing against a legacy application row that lacks a persisted hash.
+ */
+export async function downloadOfficialDocumentHash(
+  storageKey: string,
+): Promise<string | null> {
+  try {
+    const supabase = getSupabaseClient();
+    const bucket = getStorageBucket();
+    const { data, error } = await supabase.storage
+      .from(bucket)
+      .download(storageKey);
+
+    if (error || !data) {
+      return null;
+    }
+
+    const buffer = Buffer.from(await data.arrayBuffer());
+    return computeOfficialDocumentSha256(buffer);
+  } catch {
+    return null;
+  }
 }
 
 /**
