@@ -19,6 +19,7 @@ import {
   validateVerificationDecisionReason,
   type MaintenancePartLineInput,
 } from "./expenditure-lifecycle";
+import { generateVerificationReportInTx } from "./verification-report-service";
 
 export interface FuelDraftInput {
   organizationId: string;
@@ -687,6 +688,34 @@ export async function decideExpenditureRevision(params: {
           ? "RETURNED"
           : "REJECTED";
 
+    let verificationReport = null;
+    let finalLifecycleStage = nextStage;
+
+    if (action === "VERIFY") {
+      verificationReport = await generateVerificationReportInTx({
+        tx,
+        organizationId,
+        domain: revision.domain,
+        decisionId: decision.id,
+        revisionId: revision.id,
+        parentReportId: parentReport.id,
+        requestId: parentRequest.id,
+        generatedById: actorUserId,
+        verifiedAt: now,
+        verificationReason: normalizedReason,
+      });
+
+      // Transition EVIDENCE_VERIFIED -> REPORTING_PENDING atomically with report creation.
+      // Never jump directly to CLOSED (Task 4.3 owns closure after distribution).
+      assertLifecycleStageTransitionWithApproval({
+        from: "EVIDENCE_VERIFIED",
+        to: "REPORTING_PENDING",
+        fromApprovalStatus: parentRequest.status,
+        toApprovalStatus: parentRequest.status,
+      });
+      finalLifecycleStage = "REPORTING_PENDING";
+    }
+
     if (isFuel) {
       await tx.fuelPurchaseReport.update({
         where: { id: parentReport.id },
@@ -698,10 +727,10 @@ export async function decideExpenditureRevision(params: {
           verificationNotes: normalizedReason,
         },
       });
-      // Keep FuelRequest.status at PURCHASED (Task 4 owns FULFILLED / CLOSED!)
+      // Keep FuelRequest.status at PURCHASED (Task 4.3 owns FULFILLED / CLOSED!)
       await tx.fuelRequest.update({
         where: { id: parentRequest.id },
-        data: { lifecycleStage: nextStage },
+        data: { lifecycleStage: finalLifecycleStage },
       });
     } else {
       await tx.maintenanceCostReport.update({
@@ -717,11 +746,11 @@ export async function decideExpenditureRevision(params: {
       // Keep MaintenanceRequest.status APPROVED and executionStatus COMPLETED!
       await tx.maintenanceRequest.update({
         where: { id: parentRequest.id },
-        data: { lifecycleStage: nextStage },
+        data: { lifecycleStage: finalLifecycleStage },
       });
     }
 
-    return { decision, nextStage };
+    return { decision, verificationReport, nextStage: finalLifecycleStage };
   });
 }
 

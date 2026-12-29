@@ -409,11 +409,16 @@ export async function submitCorrectiveRequestAction(
         requesterId: auth.userId,
         requestId: created.id,
         title,
+        description: created.description,
         vehicleId,
         vehicleRegistration: vehicle?.registrationNumber ?? null,
         issueCategory,
         urgency,
         estimatedCost: null,
+        odometer: created.odometer,
+        preferredServiceDate: created.preferredServiceDate,
+        driverId: created.driverId,
+        beneficiaryId: null,
         requestedDate: created.requestedDate,
       });
 

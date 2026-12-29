@@ -135,11 +135,16 @@ export async function startCorrectiveMaintenanceWorkflowInTx(params: {
   requesterId: string;
   requestId: string;
   title: string;
+  description?: string | null;
   vehicleId: string;
   vehicleRegistration?: string | null;
   issueCategory?: string | null;
   urgency?: string | null;
   estimatedCost?: Prisma.Decimal | null;
+  odometer?: Prisma.Decimal | null;
+  preferredServiceDate?: Date | null;
+  driverId?: string | null;
+  beneficiaryId?: string | null;
   requestedDate: Date;
 }) {
   const {
@@ -148,11 +153,16 @@ export async function startCorrectiveMaintenanceWorkflowInTx(params: {
     requesterId,
     requestId,
     title,
+    description,
     vehicleId,
     vehicleRegistration,
     issueCategory,
     urgency,
     estimatedCost,
+    odometer,
+    preferredServiceDate,
+    driverId,
+    beneficiaryId,
     requestedDate,
   } = params;
 
@@ -167,10 +177,17 @@ export async function startCorrectiveMaintenanceWorkflowInTx(params: {
     vehicleRegistration: vehicleRegistration ?? null,
     maintenanceType: "CORRECTIVE",
     title,
+    description: description ?? null,
     issueCategory: issueCategory ?? null,
     urgency: urgency ?? "MEDIUM",
     estimatedCost: estimatedCost ? estimatedCost.toString() : null,
+    odometer: odometer ? odometer.toString() : null,
+    preferredServiceDate: preferredServiceDate
+      ? preferredServiceDate.toISOString()
+      : null,
     requestedDate: requestedDate.toISOString(),
+    driverId: driverId ?? null,
+    beneficiaryId: beneficiaryId ?? null,
   };
 
   const started = await startWorkflowInstance({
@@ -866,11 +883,16 @@ export async function createMaintenanceRequest(
         requesterId: actor.userId,
         requestId: created.id,
         title: requestTitle,
+        description: created.description,
         vehicleId: vehicle.id,
         vehicleRegistration: vehicle.registrationNumber,
         issueCategory: input.issueCategory ?? null,
         urgency: input.urgency ?? "MEDIUM",
         estimatedCost,
+        odometer: created.odometer,
+        preferredServiceDate: created.preferredServiceDate,
+        driverId: created.driverId,
+        beneficiaryId: created.beneficiaryId,
         requestedDate: created.requestedDate,
       });
 

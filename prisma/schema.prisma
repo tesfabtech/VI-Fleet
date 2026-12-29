@@ -735,6 +735,7 @@ model Organization {
   maintenanceExecutionEvents      MaintenanceExecutionEvent[]
   expenditureReportRevisions      ExpenditureReportRevision[]
   expenditureVerificationDecisions ExpenditureVerificationDecision[]
+  expenditureVerificationReports   ExpenditureVerificationReport[]
   maintenanceCostReportParts      MaintenanceCostReportPartItem[]
 
   application OrganizationApplication?
@@ -1029,6 +1030,7 @@ model User {
   confirmedMaintenanceEvents      MaintenanceExecutionEvent[]     @relation("MaintenanceEventConfirmedBy")
   submittedExpenditureRevisions   ExpenditureReportRevision[]     @relation("ExpenditureRevisionSubmittedBy")
   expenditureVerificationDecisions ExpenditureVerificationDecision[] @relation("ExpenditureDecisionBy")
+  expenditureVerificationReports   ExpenditureVerificationReport[]   @relation("ExpenditureReportGeneratedBy")
   configuredOperationalResponsibilities OperationalResponsibilityConfig[] @relation("OperationalResponsibilityUpdatedBy")
 
   @@unique([organizationId, id])
@@ -2879,9 +2881,11 @@ model ApprovalDecision {
   instanceId      String               @map("instance_id") @db.Uuid
   stageInstanceId String               @map("stage_instance_id") @db.Uuid
   cycleNumber     Int                  @default(1) @map("cycle_number")
-  approverId      String               @map("approver_id") @db.Uuid
-  matchedRoleId   String?              @map("matched_role_id") @db.Uuid
-  decisionType    ApprovalDecisionType @map("decision_type")
+  approverId              String               @map("approver_id") @db.Uuid
+  matchedRoleId           String?              @map("matched_role_id") @db.Uuid
+  approverNameSnapshot    String?              @map("approver_name_snapshot") @db.VarChar(200)
+  matchedRoleNameSnapshot String?              @map("matched_role_name_snapshot") @db.VarChar(150)
+  decisionType            ApprovalDecisionType @map("decision_type")
   comment         String?
   decidedAt       DateTime             @default(now()) @map("decided_at") @db.Timestamptz(6)
   createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -3108,7 +3112,8 @@ model FuelPurchaseReport {
   submittedBy  User                  @relation("FuelPurchaseReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
   verifiedBy   User?                 @relation("FuelPurchaseReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   evidence     ExpenditureEvidence[]       @relation("ExpenditureEvidenceFuelPurchaseReport")
-  revisions    ExpenditureReportRevision[] @relation("FuelReportRevisions")
+  revisions           ExpenditureReportRevision[]     @relation("FuelReportRevisions")
+  verificationReports ExpenditureVerificationReport[] @relation("FuelVerificationReports")
 
   @@unique([organizationId, id])
   @@unique([organizationId, fuelRequestId])
@@ -3219,7 +3224,8 @@ model MaintenanceCostReport {
   submittedBy        User                  @relation("MaintenanceCostReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
   verifiedBy         User?                 @relation("MaintenanceCostReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
   evidence           ExpenditureEvidence[]       @relation("ExpenditureEvidenceMaintenanceCostReport")
-  revisions          ExpenditureReportRevision[] @relation("MaintenanceReportRevisions")
+  revisions           ExpenditureReportRevision[]     @relation("MaintenanceReportRevisions")
+  verificationReports ExpenditureVerificationReport[] @relation("MaintenanceVerificationReports")
 
   @@unique([organizationId, id])
   @@unique([organizationId, maintenanceRequestId])
@@ -3313,7 +3319,8 @@ model ExpenditureReportRevision {
   submittedBy           User                             @relation("ExpenditureRevisionSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict, map: "exp_report_revisions_org_submitted_by_fkey")
   evidence              ExpenditureEvidence[]            @relation("RevisionEvidence")
   parts                 MaintenanceCostReportPartItem[]  @relation("RevisionParts")
-  decision              ExpenditureVerificationDecision? @relation("RevisionDecision")
+  decision            ExpenditureVerificationDecision? @relation("RevisionDecision")
+  verificationReports ExpenditureVerificationReport[]  @relation("RevisionVerificationReports")
 
   @@unique([organizationId, id])
   @@unique([organizationId, fuelPurchaseReportId, revisionNumber], map: "exp_rev_org_fuel_num_key")
@@ -3334,14 +3341,48 @@ model ExpenditureVerificationDecision {
   reason         String?                       @db.Text
   createdAt      DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization              @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "exp_ver_decisions_org_fkey")
-  revision     ExpenditureReportRevision @relation("RevisionDecision", fields: [organizationId, revisionId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_decisions_org_revision_fkey")
-  decidedBy    User                      @relation("ExpenditureDecisionBy", fields: [organizationId, decidedById], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_decisions_org_decided_by_fkey")
+  organization       Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "exp_ver_decisions_org_fkey")
+  revision           ExpenditureReportRevision      @relation("RevisionDecision", fields: [organizationId, revisionId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_decisions_org_revision_fkey")
+  decidedBy          User                           @relation("ExpenditureDecisionBy", fields: [organizationId, decidedById], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_decisions_org_decided_by_fkey")
+  verificationReport ExpenditureVerificationReport? @relation("DecisionVerificationReport")
 
   @@unique([organizationId, id])
   @@unique([organizationId, revisionId], map: "exp_ver_dec_org_revision_key")
   @@index([organizationId, decidedAt])
   @@map("expenditure_verification_decisions")
+}
+
+// ============================================================
+// EXPENDITURE VERIFICATION REPORTS (Issue #87 Task 4.1)
+// ============================================================
+
+model ExpenditureVerificationReport {
+  id                      String                  @id @default(uuid()) @db.Uuid
+  organizationId          String                  @map("organization_id") @db.Uuid
+  domain                  ExpenditureReportDomain @map("domain")
+  decisionId              String                  @map("decision_id") @db.Uuid
+  revisionId              String                  @map("revision_id") @db.Uuid
+  fuelPurchaseReportId    String?                 @map("fuel_purchase_report_id") @db.Uuid
+  maintenanceCostReportId String?                 @map("maintenance_cost_report_id") @db.Uuid
+  reportNumber            String                  @unique(map: "exp_ver_reports_report_number_key") @map("report_number") @db.VarChar(80)
+  reportSnapshot          Json                    @map("report_snapshot") @db.JsonB
+  generatedById           String                  @map("generated_by_id") @db.Uuid
+  generatedAt             DateTime                @default(now()) @map("generated_at") @db.Timestamptz(6)
+  createdAt               DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization          Organization                    @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "exp_ver_reports_org_fkey")
+  decision              ExpenditureVerificationDecision @relation("DecisionVerificationReport", fields: [organizationId, decisionId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_decision_fkey")
+  revision              ExpenditureReportRevision       @relation("RevisionVerificationReports", fields: [organizationId, revisionId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_revision_fkey")
+  fuelPurchaseReport    FuelPurchaseReport?             @relation("FuelVerificationReports", fields: [organizationId, fuelPurchaseReportId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_fuel_fkey")
+  maintenanceCostReport MaintenanceCostReport?          @relation("MaintenanceVerificationReports", fields: [organizationId, maintenanceCostReportId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_maint_fkey")
+  generatedBy           User                            @relation("ExpenditureReportGeneratedBy", fields: [organizationId, generatedById], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_generated_by_fkey")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, decisionId], map: "exp_ver_reports_org_decision_key")
+  @@index([organizationId, domain])
+  @@index([organizationId, generatedAt])
+  @@index([organizationId, revisionId])
+  @@map("expenditure_verification_reports")
 }
 
 model MaintenanceCostReportPartItem {

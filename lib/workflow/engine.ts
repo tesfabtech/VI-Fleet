@@ -63,6 +63,46 @@ async function lockWorkflowInstance(
 }
 
 /**
+ * Captures the actual approver display name and matched role name at decision
+ * time so future renames/deactivations do not corrupt historical approval chains.
+ */
+async function resolveApprovalDecisionIdentitySnapshots(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  approverId: string,
+  matchedRoleId: string | null,
+): Promise<{
+  approverNameSnapshot: string | null;
+  matchedRoleNameSnapshot: string | null;
+}> {
+  const approver = await tx.user.findFirst({
+    where: { id: approverId, organizationId },
+    select: { firstName: true, lastName: true, email: true },
+  });
+  const approverNameSnapshot = approver
+    ? `${approver.firstName} ${approver.lastName}`.trim() || approver.email
+    : null;
+
+  let matchedRoleNameSnapshot: string | null = null;
+  if (matchedRoleId) {
+    const role = await tx.organizationRole.findFirst({
+      where: { id: matchedRoleId, organizationId },
+      select: { name: true },
+    });
+    matchedRoleNameSnapshot = role?.name ?? null;
+  }
+
+  return {
+    approverNameSnapshot: approverNameSnapshot
+      ? approverNameSnapshot.slice(0, 200)
+      : null,
+    matchedRoleNameSnapshot: matchedRoleNameSnapshot
+      ? matchedRoleNameSnapshot.slice(0, 150)
+      : null,
+  };
+}
+
+/**
  * Starts a new workflow instance for a business entity (Cycle 1, Stage 1 IN_PROGRESS).
  */
 export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
@@ -937,6 +977,12 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
 
     const now = new Date();
     const matchedRoleId = eligibility.matchedRoleId ?? null;
+    const identitySnap = await resolveApprovalDecisionIdentitySnapshots(
+      tx,
+      organizationId,
+      approverId,
+      matchedRoleId,
+    );
 
     const decision = await tx.approvalDecision.create({
       data: {
@@ -946,6 +992,8 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         cycleNumber: activeStageInstance.cycleNumber,
         approverId,
         matchedRoleId,
+        approverNameSnapshot: identitySnap.approverNameSnapshot,
+        matchedRoleNameSnapshot: identitySnap.matchedRoleNameSnapshot,
         decisionType,
         comment: comment?.trim() ?? null,
         decidedAt: now,
@@ -1625,6 +1673,14 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
       throw new StageNotActiveError("Stage is no longer active.");
     }
 
+    const skipMatchedRoleId = eligibility.matchedRoleId ?? null;
+    const skipIdentitySnap = await resolveApprovalDecisionIdentitySnapshots(
+      tx,
+      organizationId,
+      actorId,
+      skipMatchedRoleId,
+    );
+
     const decision = await tx.approvalDecision.create({
       data: {
         organizationId,
@@ -1632,7 +1688,9 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
         stageInstanceId: activeStageInstance.id,
         cycleNumber: activeStageInstance.cycleNumber,
         approverId: actorId,
-        matchedRoleId: eligibility.matchedRoleId ?? null,
+        matchedRoleId: skipMatchedRoleId,
+        approverNameSnapshot: skipIdentitySnap.approverNameSnapshot,
+        matchedRoleNameSnapshot: skipIdentitySnap.matchedRoleNameSnapshot,
         decisionType: "SKIP",
         comment: reason.trim(),
         decidedAt: now,

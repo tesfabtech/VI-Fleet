@@ -606,7 +606,23 @@ export async function createFuelRequest(
       requestType: input.requestType,
       fuelType: requestedFuelType,
       estimatedLiters: estimatedLiters.toString(),
+      estimatedUnitPrice:
+        created.estimatedUnitPrice !== null
+          ? created.estimatedUnitPrice.toString()
+          : null,
       estimatedTotalCost: estimatedTotalCost.toString(),
+      currentOdometer:
+        created.currentOdometer !== null
+          ? created.currentOdometer.toString()
+          : null,
+      distanceKm:
+        created.distanceKm !== null ? created.distanceKm.toString() : null,
+      consumptionRate:
+        created.consumptionRate !== null
+          ? created.consumptionRate.toString()
+          : null,
+      consumptionRateSource: created.consumptionRateSource ?? null,
+      calculationSnapshot: created.calculationSnapshot ?? null,
       purpose: input.purpose.trim(),
       requestedDate: created.requestedDate.toISOString(),
     };
