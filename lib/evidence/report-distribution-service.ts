@@ -7,6 +7,10 @@ import {
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createIdempotentAlert } from "@/lib/workflow/notifications";
+import {
+  sweepReadyReportsForClosure,
+  tryCloseExpenditureRequest,
+} from "./expenditure-closure-service";
 
 export const MAX_DISTRIBUTION_ATTEMPTS = 5;
 export const BASE_BACKOFF_SECONDS = 30;
@@ -360,6 +364,8 @@ export interface ProcessDistributionsResult {
   expiredFinalized: number;
   recoveredFailureAlerts: number;
   missingRecipientAlerts: number;
+  closedRequests: number;
+  closureErrors: number;
 }
 
 export interface PermanentFailureDistributionRecord {
@@ -749,6 +755,8 @@ export async function processPendingReportDistributions(
     expiredFinalized,
     recoveredFailureAlerts: 0,
     missingRecipientAlerts: 0,
+    closedRequests: 0,
+    closureErrors: 0,
   };
 
   for (const row of claimed) {
@@ -825,6 +833,36 @@ export async function processPendingReportDistributions(
 
       if (completed) {
         result.delivered += 1;
+        // Task 4.3: Attempt automatic closure strictly outside the delivery-state
+        // transaction. A closure failure must never roll back a persisted Alert,
+        // and a stale worker (completed === false) never triggers closure.
+        try {
+          const closureRes = await tryCloseExpenditureRequest({
+            organizationId: row.organization_id,
+            reportId: row.report_id,
+          });
+          if (closureRes.outcome === "CLOSED") {
+            result.closedRequests += 1;
+          }
+        } catch (err) {
+          result.closureErrors += 1;
+          console.error(
+            JSON.stringify({
+              event: "EXPENDITURE_CLOSURE_AFTER_DELIVERY_FAILED",
+              organizationId: row.organization_id,
+              reportId: row.report_id,
+              domain: row.domain,
+              errorCode:
+                err && typeof err === "object" && "code" in err
+                  ? String((err as { code?: unknown }).code)
+                  : undefined,
+              message:
+                err instanceof Error
+                  ? err.message.slice(0, 300)
+                  : "Unknown closure error",
+            }),
+          );
+        }
       } else {
         result.fenced += 1;
       }
@@ -937,6 +975,32 @@ export async function processPendingReportDistributions(
       });
     },
   );
+
+  // Task 4.3: Keyset-paginated recovery sweep for requests whose distributions
+  // are already DELIVERED but whose closure previously failed or was interrupted.
+  try {
+    const sweepRes = await sweepReadyReportsForClosure({
+      organizationId: options.organizationId,
+    });
+    result.closedRequests += sweepRes.closedFuel + sweepRes.closedMaintenance;
+    result.closureErrors += sweepRes.errors;
+  } catch (err) {
+    result.closureErrors += 1;
+    console.error(
+      JSON.stringify({
+        event: "EXPENDITURE_CLOSURE_SWEEP_FAILED",
+        organizationId: options.organizationId ?? null,
+        errorCode:
+          err && typeof err === "object" && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : undefined,
+        message:
+          err instanceof Error
+            ? err.message.slice(0, 300)
+            : "Unknown sweep error",
+      }),
+    );
+  }
 
   return result;
 }

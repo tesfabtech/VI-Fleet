@@ -1157,6 +1157,12 @@ export async function completeMaintenanceRequest(
       );
     }
 
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot complete a maintenance request that is already CLOSED.",
+      );
+    }
+
     if (existing.status !== "APPROVED") {
       throw new ConflictError(
         `Only APPROVED maintenance requests can be completed (current status: ${existing.status}).`,
@@ -1445,6 +1451,12 @@ export async function scheduleMaintenanceRequest(
       );
     }
 
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot schedule a maintenance request that is already CLOSED.",
+      );
+    }
+
     if (existing.status !== "APPROVED") {
       throw new ConflictError(
         `Only APPROVED maintenance requests can be scheduled (current status: ${existing.status}).`,
@@ -1517,6 +1529,12 @@ export async function cancelMaintenanceRequest(
     if (!canManageOrApprove && existing.requestedById !== actor.userId) {
       throw new ForbiddenError(
         "You can only cancel maintenance requests that you submitted.",
+      );
+    }
+
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot cancel a maintenance request that is already CLOSED.",
       );
     }
 

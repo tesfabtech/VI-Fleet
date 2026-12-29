@@ -595,7 +595,14 @@ export async function submitCorrectiveCompletionAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Validate the request belongs to this driver, is APPROVED, and has confirmed FINISHED event
+      // Lock parent request row before validating mutable lifecycle state
+      await tx.$executeRawUnsafe(
+        `SELECT id FROM maintenance_requests WHERE id = $1::uuid AND organization_id = $2::uuid FOR UPDATE`,
+        requestId,
+        auth.organizationId,
+      );
+
+      // Validate the request belongs to this driver, is APPROVED, not CLOSED, and has confirmed FINISHED event
       const request = await tx.maintenanceRequest.findFirst({
         where: {
           id: requestId,
@@ -605,9 +612,12 @@ export async function submitCorrectiveCompletionAction(
           status: "APPROVED",
           deletedAt: null,
         },
-        select: { id: true, vehicleId: true, title: true, executionStatus: true },
+        select: { id: true, vehicleId: true, title: true, executionStatus: true, lifecycleStage: true },
       });
       if (!request) throw new Error("Request not found, not yours, or not yet approved.");
+      if (request.lifecycleStage === "CLOSED") {
+        throw new Error("Cannot submit completion for a maintenance request that is already CLOSED.");
+      }
 
       const confirmedFinish = await tx.maintenanceExecutionEvent.findFirst({
         where: {
@@ -647,8 +657,13 @@ export async function submitCorrectiveCompletionAction(
       });
 
       // Update request lifecycle consistently with execution-event service (Task 3 ready)
-      await tx.maintenanceRequest.update({
-        where: { id: requestId },
+      const reqUpdated = await tx.maintenanceRequest.updateMany({
+        where: {
+          id: requestId,
+          organizationId: auth.organizationId,
+          deletedAt: null,
+          OR: [{ lifecycleStage: null }, { lifecycleStage: { not: "CLOSED" } }],
+        },
         data: {
           status: "APPROVED",
           executionStatus: "COMPLETED",
@@ -656,6 +671,9 @@ export async function submitCorrectiveCompletionAction(
           linkedRecordId: record.id,
         },
       });
+      if (reqUpdated.count === 0) {
+        throw new Error("Cannot submit completion for a maintenance request that is already CLOSED.");
+      }
 
       // Create cost report as DRAFT (must be submitted with evidence via revision workflow)
       const costReport = await tx.maintenanceCostReport.create({

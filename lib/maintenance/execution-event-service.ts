@@ -139,7 +139,7 @@ export function validateExecutionEventState(params: {
  * - Transitions official `Vehicle.status` + recalculates availability via `transitionVehicleMaintenanceStatusInTx`.
  * - Advances recurring preventive schedule from ACTUAL completed date/odometer on confirmed FINISHED.
  */
-async function applyConfirmedEventInTx(params: {
+export async function applyConfirmedEventInTx(params: {
   tx: Prisma.TransactionClient;
   organizationId: string;
   request: {
@@ -154,6 +154,40 @@ async function applyConfirmedEventInTx(params: {
   now: Date;
 }) {
   const { tx, organizationId, request, eventType, odometer, now } = params;
+
+  // Lock and re-read authoritative request state inside the transaction so a
+  // confirmed execution event can NEVER mutate a CLOSED request or its
+  // preventive occurrence (even with stale caller-provided data).
+  await tx.$executeRawUnsafe(
+    `SELECT id FROM maintenance_requests WHERE id = $1::uuid AND organization_id = $2::uuid FOR UPDATE`,
+    request.id,
+    organizationId,
+  );
+  const currentReq = await tx.maintenanceRequest.findFirst({
+    where: {
+      id: request.id,
+      organizationId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      lifecycleStage: true,
+    },
+  });
+  if (!currentReq) {
+    throw new OperationalLifecycleError(
+      "Maintenance request not found in this organization.",
+      "REQUEST_NOT_FOUND",
+      404,
+    );
+  }
+  if (currentReq.lifecycleStage === "CLOSED") {
+    throw new OperationalLifecycleError(
+      "Cannot apply an execution event to a maintenance request that is already CLOSED.",
+      "REQUEST_ALREADY_CLOSED",
+      409,
+    );
+  }
 
   if (eventType === "STARTED") {
     await tx.maintenanceRequest.update({

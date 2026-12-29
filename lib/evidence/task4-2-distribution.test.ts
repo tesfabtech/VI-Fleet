@@ -145,7 +145,9 @@ test("Task 4.2 contracts: IN_APP only, no email, no closure, FOR UPDATE SKIP LOC
   assert.ok(distSrc.includes("createIdempotentAlert("));
   assert.equal(distSrc.includes("sendEmail"), false);
   assert.equal(distSrc.includes("RESEND_API_KEY"), false);
-  assert.equal(distSrc.includes('"CLOSED"'), false);
+  // Task 4.3 delegates closure to expenditure-closure-service.ts (never mutates requests directly in the worker)
+  assert.equal(distSrc.includes("tx.fuelRequest.update"), false);
+  assert.equal(distSrc.includes("tx.maintenanceRequest.update"), false);
   assert.equal(distSrc.includes('"FULFILLED"'), false);
 
   const revSrc = fs.readFileSync(

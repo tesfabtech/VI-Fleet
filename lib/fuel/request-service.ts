@@ -1431,6 +1431,12 @@ export async function cancelFuelRequest(
       );
     }
 
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot cancel a fuel request that is already CLOSED.",
+      );
+    }
+
     if (!["PENDING", "CHANGES_REQUESTED", "APPROVED"].includes(existing.status)) {
       throw new ConflictError(
         `Cannot cancel a fuel request that is currently ${existing.status}.`,

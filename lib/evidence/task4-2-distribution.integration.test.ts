@@ -435,13 +435,15 @@ test("Test 2: atomic VERIFY enqueue across Fuel, Corrective, Preventive + rollba
   assert.equal(readiness.status, "DELIVERED");
   assert.equal(readiness.readyForClosure, true);
 
-  // Task 4.2 MUST NOT close requests or mark Fuel FULFILLED
+  // Task 4.3 integrates automatic closure into processPendingReportDistributions:
+  // after all required distributions are DELIVERED, Fuel transitions to FULFILLED + CLOSED
+  // and Maintenance transitions to lifecycleStage CLOSED (keeping status APPROVED).
   const fuelAfter = await prisma.fuelRequest.findUniqueOrThrow({ where: { id: fuel.fuelReq.id } });
-  assert.equal(fuelAfter.status, "PURCHASED");
-  assert.equal(fuelAfter.lifecycleStage, "REPORTING_PENDING");
+  assert.equal(fuelAfter.status, "FULFILLED");
+  assert.equal(fuelAfter.lifecycleStage, "CLOSED");
 
   const corrAfter = await prisma.maintenanceRequest.findUniqueOrThrow({ where: { id: corrReq.id } });
-  assert.equal(corrAfter.lifecycleStage, "REPORTING_PENDING");
+  assert.equal(corrAfter.lifecycleStage, "CLOSED");
   assert.equal(corrAfter.status, "APPROVED");
 });
 

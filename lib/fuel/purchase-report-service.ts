@@ -118,6 +118,13 @@ export async function createFuelPurchaseReport(
   });
 
   return prisma.$transaction(async (tx) => {
+    // Lock parent fuel request row before checking authoritative lifecycle state
+    await tx.$executeRawUnsafe(
+      `SELECT id FROM fuel_requests WHERE id = $1::uuid AND organization_id = $2::uuid FOR UPDATE`,
+      input.fuelRequestId,
+      organizationId,
+    );
+
     // Validate the fuel request exists, is approved, and belongs to org
     const fuelRequest = await tx.fuelRequest.findFirst({
       where: {
@@ -128,6 +135,7 @@ export async function createFuelPurchaseReport(
       select: {
         id: true,
         status: true,
+        lifecycleStage: true,
         vehicleId: true,
         driverId: true,
         estimatedLiters: true,
@@ -140,6 +148,12 @@ export async function createFuelPurchaseReport(
     if (!fuelRequest) {
       throw new NotFoundError(
         "Fuel request not found or does not belong to your organization.",
+      );
+    }
+
+    if (fuelRequest.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot create a purchase report for a fuel request that is already CLOSED.",
       );
     }
 
@@ -241,12 +255,12 @@ export async function createFuelPurchaseReport(
 
     // Keep the fuel request in PURCHASED status while the purchase report awaits verification.
     // Transition to FULFILLED occurs only after successful expenditure verification.
-    await tx.fuelRequest.update({
+    const updatedFuel = await tx.fuelRequest.updateMany({
       where: {
-        organizationId_id: {
-          organizationId,
-          id: input.fuelRequestId,
-        },
+        organizationId,
+        id: input.fuelRequestId,
+        deletedAt: null,
+        OR: [{ lifecycleStage: null }, { lifecycleStage: { not: "CLOSED" } }],
       },
       data: {
         status: fuelRequest.status === "FULFILLED" ? "FULFILLED" : "PURCHASED",
@@ -254,6 +268,11 @@ export async function createFuelPurchaseReport(
         purchaseActionById: fuelRequest.driverId ?? null,
       },
     });
+    if (updatedFuel.count === 0) {
+      throw new ConflictError(
+        "Cannot create a purchase report for a fuel request that is already CLOSED.",
+      );
+    }
 
     // Calculate variances against the original estimate
     const estimatedLiters = fuelRequest.estimatedLiters;
