@@ -225,6 +225,25 @@ enum PreventiveOccurrenceStatus {
 enum OperationalResponsibilityType {
   EVIDENCE_VERIFICATION
   PREVENTIVE_AUTHORIZATION
+  REPORT_RECIPIENT
+}
+
+enum ReportDistributionChannel {
+  IN_APP
+}
+
+enum ReportDistributionStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED_RETRYABLE
+  FAILED_PERMANENT
+}
+
+enum ReportDeliveryAttemptOutcome {
+  SUCCEEDED
+  FAILED_RETRYABLE
+  FAILED_PERMANENT
 }
 
 // ============================================================
@@ -735,8 +754,10 @@ model Organization {
   maintenanceExecutionEvents      MaintenanceExecutionEvent[]
   expenditureReportRevisions      ExpenditureReportRevision[]
   expenditureVerificationDecisions ExpenditureVerificationDecision[]
-  expenditureVerificationReports   ExpenditureVerificationReport[]
-  maintenanceCostReportParts      MaintenanceCostReportPartItem[]
+  expenditureVerificationReports    ExpenditureVerificationReport[]
+  expenditureReportDistributions    ExpenditureReportDistribution[]
+  expenditureReportDeliveryAttempts ExpenditureReportDeliveryAttempt[]
+  maintenanceCostReportParts        MaintenanceCostReportPartItem[]
 
   application OrganizationApplication?
 
@@ -1031,6 +1052,7 @@ model User {
   submittedExpenditureRevisions   ExpenditureReportRevision[]     @relation("ExpenditureRevisionSubmittedBy")
   expenditureVerificationDecisions ExpenditureVerificationDecision[] @relation("ExpenditureDecisionBy")
   expenditureVerificationReports   ExpenditureVerificationReport[]   @relation("ExpenditureReportGeneratedBy")
+  expenditureReportDistributions   ExpenditureReportDistribution[]   @relation("ExpenditureReportRecipient")
   configuredOperationalResponsibilities OperationalResponsibilityConfig[] @relation("OperationalResponsibilityUpdatedBy")
 
   @@unique([organizationId, id])
@@ -1139,6 +1161,7 @@ model OrganizationRole {
   evidenceVerificationWorkflowVersions  ApprovalWorkflowVersion[] @relation("WorkflowVersionEvidenceVerificationRole")
   evidenceVerificationWorkflowInstances ApprovalWorkflowInstance[] @relation("WorkflowInstanceEvidenceVerificationRole")
   operationalResponsibilityConfigs      OperationalResponsibilityConfig[] @relation("OperationalResponsibilityRole")
+  expenditureReportDistributions        ExpenditureReportDistribution[]   @relation("ExpenditureReportRecipientRole")
   authorizedPreventiveOccurrences       MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceAuthorizedByRole")
 
   @@unique([organizationId, id])
@@ -2355,7 +2378,10 @@ model Alert {
 
   recipientUser User? @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
   pushDeliveries PushDelivery[]
+  reportDistributions    ExpenditureReportDistribution[]    @relation("DistributionAlert")
+  reportDeliveryAttempts ExpenditureReportDeliveryAttempt[] @relation("DeliveryAttemptAlert")
 
+  @@unique([organizationId, id])
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, status])
   @@index([organizationId, severity])
@@ -3376,6 +3402,7 @@ model ExpenditureVerificationReport {
   fuelPurchaseReport    FuelPurchaseReport?             @relation("FuelVerificationReports", fields: [organizationId, fuelPurchaseReportId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_fuel_fkey")
   maintenanceCostReport MaintenanceCostReport?          @relation("MaintenanceVerificationReports", fields: [organizationId, maintenanceCostReportId], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_maint_fkey")
   generatedBy           User                            @relation("ExpenditureReportGeneratedBy", fields: [organizationId, generatedById], references: [organizationId, id], onDelete: Restrict, map: "exp_ver_reports_org_generated_by_fkey")
+  distributions         ExpenditureReportDistribution[] @relation("ReportDistributions")
 
   @@unique([organizationId, id])
   @@unique([organizationId, decisionId], map: "exp_ver_reports_org_decision_key")
@@ -3383,6 +3410,71 @@ model ExpenditureVerificationReport {
   @@index([organizationId, generatedAt])
   @@index([organizationId, revisionId])
   @@map("expenditure_verification_reports")
+}
+
+// ============================================================
+// EXPENDITURE REPORT DISTRIBUTION & ATTEMPTS (Issue #87 Task 4.2)
+// ============================================================
+
+model ExpenditureReportDistribution {
+  id                        String                    @id @default(uuid()) @db.Uuid
+  organizationId            String                    @map("organization_id") @db.Uuid
+  reportId                  String                    @map("report_id") @db.Uuid
+  recipientUserId           String                    @map("recipient_user_id") @db.Uuid
+  recipientNameSnapshot     String?                   @map("recipient_name_snapshot") @db.VarChar(200)
+  recipientRoleId           String                    @map("recipient_role_id") @db.Uuid
+  recipientRoleNameSnapshot String?                   @map("recipient_role_name_snapshot") @db.VarChar(150)
+  channel                   ReportDistributionChannel @default(IN_APP) @map("channel")
+  isRequired                Boolean                   @default(true) @map("is_required")
+  status                    ReportDistributionStatus  @default(PENDING) @map("status")
+  attemptCount              Int                       @default(0) @map("attempt_count")
+  maxAttempts               Int                       @default(5) @map("max_attempts")
+  nextRetryAt               DateTime?                 @map("next_retry_at") @db.Timestamptz(6)
+  leaseUntil                DateTime?                 @map("lease_until") @db.Timestamptz(6)
+  lastError                 String?                   @map("last_error") @db.Text
+  alertId                   String?                   @map("alert_id") @db.Uuid
+  alertIdempotencyKey       String                    @map("alert_idempotency_key") @db.VarChar(255)
+  deliveredAt               DateTime?                 @map("delivered_at") @db.Timestamptz(6)
+  createdAt                 DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization  Organization                       @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "exp_rep_dist_org_fkey")
+  report        ExpenditureVerificationReport      @relation("ReportDistributions", fields: [organizationId, reportId], references: [organizationId, id], onDelete: Restrict, map: "exp_rep_dist_org_report_fkey")
+  recipientUser User                               @relation("ExpenditureReportRecipient", fields: [organizationId, recipientUserId], references: [organizationId, id], onDelete: Restrict, map: "exp_rep_dist_org_recipient_fkey")
+  recipientRole OrganizationRole                   @relation("ExpenditureReportRecipientRole", fields: [organizationId, recipientRoleId], references: [organizationId, id], onDelete: Restrict, map: "exp_rep_dist_org_role_fkey")
+  alert         Alert?                             @relation("DistributionAlert", fields: [organizationId, alertId], references: [organizationId, id], onDelete: Restrict, map: "exp_rep_dist_org_alert_fkey")
+  attempts      ExpenditureReportDeliveryAttempt[] @relation("DistributionAttempts")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, reportId, recipientUserId, channel], map: "exp_rep_dist_org_report_recipient_channel_key")
+  @@unique([organizationId, alertIdempotencyKey], map: "exp_rep_dist_org_alert_idem_key")
+  @@index([organizationId, status, nextRetryAt])
+  @@index([status, leaseUntil])
+  @@index([organizationId, reportId])
+  @@map("expenditure_report_distributions")
+}
+
+model ExpenditureReportDeliveryAttempt {
+  id             String                       @id @default(uuid()) @db.Uuid
+  organizationId String                       @map("organization_id") @db.Uuid
+  distributionId String                       @map("distribution_id") @db.Uuid
+  attemptNumber  Int                          @map("attempt_number")
+  outcome        ReportDeliveryAttemptOutcome @map("outcome")
+  errorMessage   String?                      @map("error_message") @db.Text
+  alertId        String?                      @map("alert_id") @db.Uuid
+  metadata       Json?                        @db.JsonB
+  attemptedAt    DateTime                     @default(now()) @map("attempted_at") @db.Timestamptz(6)
+  createdAt      DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization                  @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "exp_rep_att_org_fkey")
+  distribution ExpenditureReportDistribution @relation("DistributionAttempts", fields: [organizationId, distributionId], references: [organizationId, id], onDelete: Restrict, map: "exp_rep_att_org_dist_fkey")
+  alert        Alert?                        @relation("DeliveryAttemptAlert", fields: [organizationId, alertId], references: [organizationId, id], onDelete: Restrict, map: "exp_rep_att_org_alert_fkey")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, distributionId, attemptNumber], map: "exp_rep_att_org_dist_num_key")
+  @@index([organizationId, distributionId])
+  @@index([organizationId, attemptedAt])
+  @@map("expenditure_report_delivery_attempts")
 }
 
 model MaintenanceCostReportPartItem {

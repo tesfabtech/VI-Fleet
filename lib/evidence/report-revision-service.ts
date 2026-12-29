@@ -20,6 +20,7 @@ import {
   type MaintenancePartLineInput,
 } from "./expenditure-lifecycle";
 import { generateVerificationReportInTx } from "./verification-report-service";
+import { enqueueReportDistributionsInTx } from "./report-distribution-service";
 
 export interface FuelDraftInput {
   organizationId: string;
@@ -689,6 +690,7 @@ export async function decideExpenditureRevision(params: {
           : "REJECTED";
 
     let verificationReport = null;
+    let distributionEnqueue: { enqueuedCount: number; missingRecipients: boolean } | null = null;
     let finalLifecycleStage = nextStage;
 
     if (action === "VERIFY") {
@@ -703,6 +705,14 @@ export async function decideExpenditureRevision(params: {
         generatedById: actorUserId,
         verifiedAt: now,
         verificationReason: normalizedReason,
+      });
+
+      // Atomically enqueue durable IN_APP distribution records (NO Alert creation in TX!)
+      distributionEnqueue = await enqueueReportDistributionsInTx({
+        tx,
+        organizationId,
+        reportId: verificationReport.id,
+        now,
       });
 
       // Transition EVIDENCE_VERIFIED -> REPORTING_PENDING atomically with report creation.
@@ -750,7 +760,12 @@ export async function decideExpenditureRevision(params: {
       });
     }
 
-    return { decision, verificationReport, nextStage: finalLifecycleStage };
+    return {
+      decision,
+      verificationReport,
+      distributionEnqueue,
+      nextStage: finalLifecycleStage,
+    };
   });
 }
 
