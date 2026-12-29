@@ -1,7 +1,17 @@
+import "dotenv/config";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { ForbiddenError, UnauthorizedError } from "@/lib/rbac/types";
+import { handleAdminApplicationDocumentDownload } from "@/app/api/admin/applications/[id]/document/route";
+import { prisma } from "@/lib/prisma";
+import { generateApplicationNumber } from "./reference-number";
 import {
   detectFileSignature,
+  DocumentStorageError,
+  DocumentValidationError,
+  sanitizeDocumentFileName,
+  uploadOfficialDocument,
   validateOfficialDocumentBuffer,
   MAX_DOCUMENT_FILE_SIZE_BYTES,
 } from "./document-service";
@@ -120,4 +130,157 @@ test("validateOfficialDocumentBuffer rejects conflicting client MIME types", () 
   );
   assert.equal(result.valid, false);
   assert.match(result.error || "", /MIME type does not match/i);
+});
+
+test("sanitizeDocumentFileName strips path traversal, backslashes, and control chars safely", () => {
+  assert.equal(sanitizeDocumentFileName("../../secret/license.pdf"), "license.pdf");
+  assert.equal(sanitizeDocumentFileName("C:\\fakepath\\cert\u0000.png"), "cert.png");
+  assert.equal(sanitizeDocumentFileName(".."), "official-document");
+  assert.equal(sanitizeDocumentFileName("   "), "official-document");
+
+  const longName = `${"a".repeat(300)}.pdf`;
+  const sanitizedLong = sanitizeDocumentFileName(longName);
+  assert.equal(sanitizedLong.length, 255);
+  assert.equal(sanitizedLong.endsWith(".pdf"), true);
+});
+
+test("uploadOfficialDocument distinguishes DocumentValidationError vs DocumentStorageError", async () => {
+  await assert.rejects(
+    () =>
+      uploadOfficialDocument({
+        applicationId: randomUUID(),
+        fileName: "bad.exe",
+        fileBuffer: Buffer.from("not-valid"),
+        clientMimeType: "application/octet-stream",
+      }),
+    (err: unknown) => err instanceof DocumentValidationError,
+  );
+
+  // Valid PDF buffer when storage credentials are missing -> DocumentStorageError, never blamed on file
+  const prevUrl = process.env.SUPABASE_URL;
+  const prevKey = process.env.SUPABASE_SECRET_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SECRET_KEY;
+  try {
+    await assert.rejects(
+      () =>
+        uploadOfficialDocument({
+          applicationId: randomUUID(),
+          fileName: "valid.pdf",
+          fileBuffer: Buffer.from("%PDF-1.4 sample valid bytes"),
+          clientMimeType: "application/pdf",
+        }),
+      (err: unknown) => err instanceof DocumentStorageError,
+    );
+  } finally {
+    if (prevUrl !== undefined) process.env.SUPABASE_URL = prevUrl;
+    if (prevKey !== undefined) process.env.SUPABASE_SECRET_KEY = prevKey;
+  }
+});
+
+test("Admin document download route enforces System Admin auth and security headers", async () => {
+  const validId = randomUUID();
+
+  const unauthRes = await handleAdminApplicationDocumentDownload(validId, {
+    requireAdmin: async () => {
+      throw new UnauthorizedError();
+    },
+    findApplicationDoc: async () => null,
+    downloadDoc: async () => null,
+  });
+  assert.equal(unauthRes.status, 401);
+
+  const forbiddenRes = await handleAdminApplicationDocumentDownload(validId, {
+    requireAdmin: async () => {
+      throw new ForbiddenError();
+    },
+    findApplicationDoc: async () => null,
+    downloadDoc: async () => null,
+  });
+  assert.equal(forbiddenRes.status, 403);
+
+  const okRes = await handleAdminApplicationDocumentDownload(validId, {
+    requireAdmin: async () => ({ userId: "sys-1" }),
+    findApplicationDoc: async () => ({
+      officialDocumentKey: "organization-applications/x/doc.pdf",
+      officialDocumentFileName: "../../evil\u0007name.pdf",
+      officialDocumentMimeType: "application/pdf",
+    }),
+    downloadDoc: async () => ({
+      buffer: Buffer.from("%PDF-1.4 ok"),
+      contentType: "application/pdf",
+    }),
+  });
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(
+    okRes.headers.get("Content-Disposition"),
+    'attachment; filename="evilname.pdf"',
+  );
+  assert.equal(okRes.headers.get("Cache-Control"), "private, no-store");
+});
+
+test("DB partial unique index enforces single active (PENDING/UNDER_REVIEW) email while allowing REJECTED history", async () => {
+  const email = `partial-idx-${Date.now()}@example.com`;
+  const idRejected = randomUUID();
+  const idPending1 = randomUUID();
+  const idPending2 = randomUUID();
+  const idReview = randomUUID();
+
+  try {
+    await prisma.organizationApplication.create({
+      data: {
+        id: idRejected,
+        applicationNumber: generateApplicationNumber(2026),
+        organizationName: "Old Rejected Org",
+        contactEmail: email,
+        status: "REJECTED",
+      },
+    });
+
+    // Allowed after REJECTED
+    await prisma.organizationApplication.create({
+      data: {
+        id: idPending1,
+        applicationNumber: generateApplicationNumber(2026),
+        organizationName: "Active Pending Org",
+        contactEmail: email,
+        status: "PENDING",
+      },
+    });
+
+    // Second PENDING with whitespace/uppercase variant MUST fail at DB level
+    await assert.rejects(
+      () =>
+        prisma.organizationApplication.create({
+          data: {
+            id: idPending2,
+            applicationNumber: generateApplicationNumber(2026),
+            organizationName: "Race Duplicate Org",
+            contactEmail: `  ${email.toUpperCase()} `,
+            status: "PENDING",
+          },
+        }),
+      (err: unknown) => (err as { code?: string })?.code === "P2002",
+    );
+
+    // UNDER_REVIEW with same active email MUST also fail at DB level
+    await assert.rejects(
+      () =>
+        prisma.organizationApplication.create({
+          data: {
+            id: idReview,
+            applicationNumber: generateApplicationNumber(2026),
+            organizationName: "Race Review Org",
+            contactEmail: email,
+            status: "UNDER_REVIEW",
+          },
+        }),
+      (err: unknown) => (err as { code?: string })?.code === "P2002",
+    );
+  } finally {
+    await prisma.organizationApplication.deleteMany({
+      where: { id: { in: [idRejected, idPending1, idPending2, idReview] } },
+    });
+  }
 });
