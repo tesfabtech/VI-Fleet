@@ -54,6 +54,9 @@ export interface ValidatedApplicationSubmissionInput {
 export const UNCHANGED_RESUBMISSION_ERROR =
   "No changes were detected compared to your rejected application. Please update the relevant details or upload a corrected official document before resubmitting.";
 
+export const RESUBMISSION_EMAIL_MISMATCH_ERROR =
+  "When resubmitting, you must use the same contact email as the rejected application. To use a different email address, please start a new application.";
+
 export interface UploadedDocumentMetadata {
   storageKey: string;
   originalFileName: string;
@@ -134,6 +137,7 @@ export type ApplicationSubmissionResult =
       reason:
         | "DUPLICATE_PENDING"
         | "ALREADY_RESUBMITTED"
+        | "RESUBMISSION_EMAIL_MISMATCH"
         | "UNCHANGED_RESUBMISSION"
         | "DOCUMENT_VALIDATION"
         | "UPLOAD_FAILED"
@@ -323,19 +327,10 @@ export async function submitOrganizationApplicationCore(
   deps: ApplicationSubmissionDependencies,
 ): Promise<ApplicationSubmissionResult> {
   const normalizedEmail = input.contactEmail.trim().toLowerCase();
-
-  const existingApplication = await deps.findExistingActiveByEmail(normalizedEmail);
-  if (existingApplication) {
-    return {
-      ok: false,
-      reason: "DUPLICATE_PENDING",
-      message:
-        "An application using this email is already pending review. Please wait for the review process or contact the system administrator.",
-    };
-  }
-
   const newDocumentHash = computeOfficialDocumentSha256(input.documentBuffer);
 
+  // Verify any resubmission source BEFORE active-email checks or storage uploads
+  // so an altered contactEmail on resubmit is rejected cleanly with zero side effects.
   let verifiedPreviousApplicationId: string | null = null;
   if (input.previousApplicationId) {
     if (deps.findResubmissionSource) {
@@ -350,6 +345,14 @@ export async function submitOrganizationApplicationCore(
         };
       }
       if (source && source.status === "REJECTED") {
+        if (source.contactEmail.trim().toLowerCase() !== normalizedEmail) {
+          return {
+            ok: false,
+            reason: "RESUBMISSION_EMAIL_MISMATCH",
+            message: RESUBMISSION_EMAIL_MISMATCH_ERROR,
+          };
+        }
+
         let previousDocHash = source.officialDocumentHash?.toLowerCase() ?? null;
         if (!previousDocHash && source.officialDocumentKey && deps.resolveLegacyDocumentHash) {
           previousDocHash =
@@ -374,6 +377,16 @@ export async function submitOrganizationApplicationCore(
     } else {
       verifiedPreviousApplicationId = input.previousApplicationId;
     }
+  }
+
+  const existingApplication = await deps.findExistingActiveByEmail(normalizedEmail);
+  if (existingApplication) {
+    return {
+      ok: false,
+      reason: "DUPLICATE_PENDING",
+      message:
+        "An application using this email is already pending review. Please wait for the review process or contact the system administrator.",
+    };
   }
 
   const applicationId = deps.allocateApplicationId();

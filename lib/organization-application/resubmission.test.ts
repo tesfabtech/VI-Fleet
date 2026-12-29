@@ -12,6 +12,7 @@ import {
   createDefaultResubmitPrefillDependencies,
   createDefaultSubmissionDependencies,
   loadRejectedApplicationPrefill,
+  RESUBMISSION_EMAIL_MISMATCH_ERROR,
   submitOrganizationApplicationCore,
   UNCHANGED_RESUBMISSION_ERROR,
 } from "./registration-service";
@@ -689,6 +690,226 @@ test("Unchanged resubmission guard blocks identical text+file, allows text chang
       where: {
         id: {
           in: [newFileAppId, changedTextAppId, rejectedId, changedTextRejectedId],
+        },
+      },
+    });
+  }
+});
+
+test("Resubmission enforces matching contactEmail server-side, allows casing/whitespace and organizationName edits, and allows blank application with new email", async () => {
+  const rejectedId = randomUUID();
+  const orgEditAppId = randomUUID();
+  const blankAppId = randomUUID();
+  const originalEmail = `email-lock-${Date.now()}@example.com`;
+  const rejectedRef = generateApplicationNumber(2026);
+  const sampleBytes = Buffer.from("%PDF-1.4 resubmission lock test");
+  const sampleHash = computeOfficialDocumentSha256(sampleBytes);
+
+  try {
+    await prisma.organizationApplication.create({
+      data: {
+        id: rejectedId,
+        applicationNumber: rejectedRef,
+        organizationName: "Abay Logistics Ltd",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: originalEmail,
+        phone: "+251911777888",
+        website: "https://abay.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Bole Road",
+        estimatedFleetSize: "11-50",
+        departmentCount: 4,
+        description: "Freight operator",
+        rejectionReason: "Organization name had a typo.",
+        officialDocumentKey: "organization-applications/email-lock/old.pdf",
+        officialDocumentFileName: "old.pdf",
+        officialDocumentMimeType: "application/pdf",
+        officialDocumentSize: sampleBytes.byteLength,
+        officialDocumentHash: sampleHash,
+        status: "REJECTED",
+        reviewedAt: new Date("2026-12-28T12:00:00.000Z"),
+      },
+    });
+
+    const startDeps = { ...(await createDefaultStartResubmissionDependencies()), secret: TEST_SECRET };
+    const prefillDeps = { ...(await createDefaultResubmitPrefillDependencies()), secret: TEST_SECRET };
+    const subDeps = await createDefaultSubmissionDependencies();
+    const tokenRes = await prepareRejectedResubmissionCore(
+      { rawApplicationNumber: rejectedRef, rawContactEmail: originalEmail },
+      startDeps,
+    );
+    assert.equal(tokenRes.ok, true);
+    if (!tokenRes.ok) throw new Error("Expected token issuance");
+
+    let uploadCalls = 0;
+
+    // 1. Different contactEmail bypassing client readOnly MUST fail without uploading or creating DB row
+    const mismatchResult = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Abay Logistics PLC",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: "different-email@example.com",
+        phone: "+251911777888",
+        website: "https://abay.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Bole Road",
+        estimatedFleetSize: "11-50",
+        departmentCount: 4,
+        description: "Freight operator",
+        documentFileName: "new.pdf",
+        documentBuffer: sampleBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: rejectedId,
+      },
+      {
+        ...subDeps,
+        uploadDocument: async ({ applicationId }) => {
+          uploadCalls++;
+          return {
+            storageKey: `should-not-exist/${applicationId}.pdf`,
+            originalFileName: "new.pdf",
+            mimeType: "application/pdf",
+            fileSize: sampleBytes.byteLength,
+            fileHash: sampleHash,
+          };
+        },
+        deleteDocument: async () => undefined,
+      },
+    );
+
+    assert.equal(mismatchResult.ok, false);
+    if (!mismatchResult.ok) {
+      assert.equal(mismatchResult.reason, "RESUBMISSION_EMAIL_MISMATCH");
+      assert.equal(mismatchResult.message, RESUBMISSION_EMAIL_MISMATCH_ERROR);
+    }
+    assert.equal(uploadCalls, 0, "Mismatched resubmission email must NOT upload a file");
+    assert.equal(
+      await prisma.organizationApplication.findFirst({ where: { previousApplicationId: rejectedId } }),
+      null,
+    );
+    // Token/prefill remains valid so applicant can correct or start blank
+    assert.ok(await loadRejectedApplicationPrefill(tokenRes.token, prefillDeps));
+
+    // Verify actions.ts maps RESUBMISSION_EMAIL_MISMATCH to fieldErrors.contactEmail without clearing cookie
+    const actionsSource = await fs.readFile(
+      path.join(process.cwd(), "app/register/actions.ts"),
+      "utf8",
+    );
+    assert.equal(actionsSource.includes('submission.reason === "RESUBMISSION_EMAIL_MISMATCH"'), true);
+    assert.equal(actionsSource.includes("errors: { contactEmail: submission.message }"), true);
+
+    // Verify register-form locks contactEmail readOnly (not disabled) with exact guidance
+    const formSource = await fs.readFile(
+      path.join(process.cwd(), "app/register/register-form.tsx"),
+      "utf8",
+    );
+    assert.equal(formSource.includes("readOnly={Boolean(prefill)}"), true);
+    assert.equal(
+      formSource.includes(
+        'Contact email cannot be changed during resubmission. To apply with a different email, click "Start blank application".',
+      ),
+      true,
+    );
+
+    // 2. Same contactEmail with different casing/whitespace + updated organizationName -> ALLOWED
+    const sameEmailUpdatedOrg = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Abay Logistics PLC",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: `  ${originalEmail.toUpperCase()}  `,
+        phone: "+251911777888",
+        website: "https://abay.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Bole Road",
+        estimatedFleetSize: "11-50",
+        departmentCount: 4,
+        description: "Freight operator",
+        documentFileName: "old.pdf",
+        documentBuffer: sampleBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: rejectedId,
+      },
+      {
+        ...subDeps,
+        uploadDocument: async ({ applicationId }) => {
+          uploadCalls++;
+          return {
+            storageKey: `organization-applications/${applicationId}/old.pdf`,
+            originalFileName: "old.pdf",
+            mimeType: "application/pdf",
+            fileSize: sampleBytes.byteLength,
+            fileHash: sampleHash,
+          };
+        },
+        deleteDocument: async () => undefined,
+        allocateApplicationId: () => orgEditAppId,
+      },
+    );
+
+    assert.equal(sameEmailUpdatedOrg.ok, true);
+    assert.equal(uploadCalls, 1);
+    const updatedOrgRow = await prisma.organizationApplication.findUniqueOrThrow({
+      where: { id: orgEditAppId },
+    });
+    assert.equal(updatedOrgRow.organizationName, "Abay Logistics PLC");
+    assert.equal(updatedOrgRow.contactEmail, originalEmail);
+    assert.equal(updatedOrgRow.previousApplicationId, rejectedId);
+
+    // 3. After "Start blank application" (previousApplicationId cleared to null), any new email succeeds
+    const blankEmail = `brand-new-${Date.now()}@example.com`;
+    const blankSubmit = await submitOrganizationApplicationCore(
+      {
+        organizationName: "Independent Fleet PLC",
+        organizationType: "PRIVATE_COMPANY",
+        contactEmail: blankEmail,
+        phone: "+251911777888",
+        website: "https://abay.example.com",
+        country: "Ethiopia",
+        region: "Addis Ababa",
+        city: "Addis Ababa",
+        streetAddress: "Bole Road",
+        estimatedFleetSize: "11-50",
+        departmentCount: 4,
+        description: "Freight operator",
+        documentFileName: "blank.pdf",
+        documentBuffer: sampleBytes,
+        documentMimeType: "application/pdf",
+        previousApplicationId: null,
+      },
+      {
+        ...subDeps,
+        uploadDocument: async ({ applicationId }) => {
+          uploadCalls++;
+          return {
+            storageKey: `organization-applications/${applicationId}/blank.pdf`,
+            originalFileName: "blank.pdf",
+            mimeType: "application/pdf",
+            fileSize: sampleBytes.byteLength,
+            fileHash: sampleHash,
+          };
+        },
+        deleteDocument: async () => undefined,
+        allocateApplicationId: () => blankAppId,
+      },
+    );
+
+    assert.equal(blankSubmit.ok, true);
+    const blankRow = await prisma.organizationApplication.findUniqueOrThrow({
+      where: { id: blankAppId },
+    });
+    assert.equal(blankRow.previousApplicationId, null);
+    assert.equal(blankRow.contactEmail, blankEmail);
+  } finally {
+    await prisma.organizationApplication.deleteMany({
+      where: {
+        id: {
+          in: [blankAppId, orgEditAppId, rejectedId],
         },
       },
     });

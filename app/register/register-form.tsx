@@ -726,18 +726,29 @@ export default function RegisterForm({
                     name="contactEmail"
                     type="email"
                     required
+                    readOnly={Boolean(prefill)}
                     maxLength={MAX_EMAIL_LENGTH}
                     value={values.contactEmail}
-                    onChange={(e) => updateField("contactEmail", e.target.value)}
+                    onChange={(e) => {
+                      if (!prefill) {
+                        updateField("contactEmail", e.target.value);
+                      }
+                    }}
                     placeholder="contact@organization.com"
                     className={`${inputClass} ${
+                      prefill
+                        ? "bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 cursor-not-allowed"
+                        : ""
+                    } ${
                       mergedErrors.contactEmail ? inputErrorClass : ""
                     }`}
                     disabled={pending}
                     aria-invalid={Boolean(mergedErrors.contactEmail)}
                   />
                   <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    This is the organization&apos;s contact/invitation delivery email (it may match your future administrator login email).
+                    {prefill
+                      ? 'Contact email cannot be changed during resubmission. To apply with a different email, click "Start blank application".'
+                      : "This is the organization's contact/invitation delivery email (it may match your future administrator login email)."}
                   </p>
                   {mergedErrors.contactEmail && (
                     <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">

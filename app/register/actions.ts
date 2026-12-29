@@ -138,6 +138,14 @@ export async function submitOrganizationApplication(
           // Ignore cookie errors outside request lifecycle
         }
       }
+      if (submission.reason === "RESUBMISSION_EMAIL_MISMATCH") {
+        return {
+          success: false,
+          message: "Please correct the highlighted fields before submitting.",
+          errors: { contactEmail: submission.message },
+          values: rawInput,
+        };
+      }
       if (submission.reason === "DOCUMENT_VALIDATION") {
         return {
           success: false,
