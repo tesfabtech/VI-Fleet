@@ -7,7 +7,12 @@ import {
   getAppUrl,
   sendOrganizationApplicationSubmittedEmail,
 } from "@/lib/gmail-email";
-import { validateOfficialDocumentBuffer } from "@/lib/organization-application/document-service";
+import {
+  DocumentStorageError,
+  DocumentValidationError,
+  inspectAndScanOfficialDocument,
+  MAX_DOCUMENT_FILE_SIZE_BYTES,
+} from "@/lib/organization-application/document-service";
 import {
   createDefaultSubmissionDependencies,
   submitOrganizationApplicationCore,
@@ -204,7 +209,7 @@ export async function submitOrganizationApplication(
     errors.description = "Description must be 5,000 characters or fewer.";
   }
 
-  // 13. Official document validation (required, PDF/JPG/PNG, signature check)
+  // 13. Official document validation (size guard before buffering, signature, structure, scan hook)
   let documentBuffer: Buffer | null = null;
   if (
     !officialDocumentFile ||
@@ -214,20 +219,31 @@ export async function submitOrganizationApplication(
   ) {
     errors.officialDocument =
       "Please upload an official organization document (PDF, JPG, JPEG, or PNG).";
+  } else if (officialDocumentFile.size > MAX_DOCUMENT_FILE_SIZE_BYTES) {
+    errors.officialDocument = `Document file size (${(officialDocumentFile.size / 1024 / 1024).toFixed(1)} MB) exceeds the maximum allowed limit of 10 MB.`;
   } else {
     try {
       documentBuffer = Buffer.from(await officialDocumentFile.arrayBuffer());
-      const validation = validateOfficialDocumentBuffer(
-        officialDocumentFile.name,
-        documentBuffer,
-        officialDocumentFile.type,
-      );
-
-      if (!validation.valid) {
-        errors.officialDocument = validation.error || "Invalid document file.";
+      await inspectAndScanOfficialDocument({
+        fileName: officialDocumentFile.name,
+        fileBuffer: documentBuffer,
+        clientMimeType: officialDocumentFile.type,
+      });
+    } catch (docError) {
+      if (docError instanceof DocumentValidationError) {
+        errors.officialDocument = docError.message;
+      } else if (docError instanceof DocumentStorageError) {
+        return {
+          success: false,
+          message: docError.message,
+        };
+      } else {
+        return {
+          success: false,
+          message:
+            "We could not process your uploaded document right now. Please try again.",
+        };
       }
-    } catch {
-      errors.officialDocument = "Failed to process the uploaded document file.";
     }
   }
 
@@ -281,6 +297,15 @@ export async function submitOrganizationApplication(
         } catch {
           // Ignore cookie errors outside request lifecycle
         }
+      }
+      if (submission.reason === "DOCUMENT_VALIDATION_FAILED") {
+        return {
+          success: false,
+          message: "Please review the highlighted fields and try again.",
+          errors: {
+            officialDocument: submission.message,
+          },
+        };
       }
       return {
         success: false,

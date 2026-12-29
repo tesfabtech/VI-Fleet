@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import {
   computeOfficialDocumentSha256,
   deleteOfficialDocument,
+  DocumentValidationError,
   downloadOfficialDocumentHash,
   uploadOfficialDocument,
 } from "./document-service";
@@ -134,6 +135,7 @@ export type ApplicationSubmissionResult =
         | "DUPLICATE_PENDING"
         | "ALREADY_RESUBMITTED"
         | "UNCHANGED_RESUBMISSION"
+        | "DOCUMENT_VALIDATION_FAILED"
         | "UPLOAD_FAILED"
         | "DB_FAILED";
       message: string;
@@ -374,6 +376,13 @@ export async function submitOrganizationApplicationCore(
       clientMimeType: input.documentMimeType,
     });
   } catch (uploadError) {
+    if (uploadError instanceof DocumentValidationError) {
+      return {
+        ok: false,
+        reason: "DOCUMENT_VALIDATION_FAILED",
+        message: uploadError.message,
+      };
+    }
     console.error("Official document upload error:", uploadError);
     return {
       ok: false,

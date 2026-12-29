@@ -1,5 +1,33 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { createHash, randomUUID } from "node:crypto";
+import {
+  DocumentStorageError,
+  DocumentValidationError,
+  inspectOfficialDocumentStructure,
+  MAX_IMAGE_DIMENSION,
+  MAX_PDF_PAGES,
+} from "./document-inspector";
+import {
+  noopDocumentScanner,
+  scanDocument,
+  type DocumentScanMeta,
+  type DocumentScanResult,
+  type DocumentScanStatus,
+  type DocumentScanner,
+} from "./document-scanner";
+
+export {
+  DocumentStorageError,
+  DocumentValidationError,
+  MAX_IMAGE_DIMENSION,
+  MAX_PDF_PAGES,
+  noopDocumentScanner,
+  scanDocument,
+  type DocumentScanMeta,
+  type DocumentScanResult,
+  type DocumentScanStatus,
+  type DocumentScanner,
+};
 
 export function computeOfficialDocumentSha256(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
@@ -32,7 +60,7 @@ function getSupabaseClient(): SupabaseClient {
   const secretKey = process.env.SUPABASE_SECRET_KEY;
 
   if (!url || !secretKey) {
-    throw new Error(
+    throw new DocumentStorageError(
       "Supabase storage credentials are not configured on the server.",
     );
   }
@@ -194,17 +222,27 @@ export function validateOfficialDocumentBuffer(
 /**
  * Securely uploads an official organization document to private Supabase Storage.
  */
-export async function uploadOfficialDocument(params: {
-  applicationId: string;
+export function sanitizeOriginalFileName(fileName: string): string {
+  const baseName = fileName.replace(/[\u0000-\u001F\u007F]/g, "").split(/[/\\]/).pop() ?? "";
+  const trimmed = baseName.trim().slice(0, 255);
+  return trimmed.length > 0 ? trimmed : "document";
+}
+
+/**
+ * Validates file metadata/magic bytes, inspects PDF/image structure,
+ * and invokes the pluggable security scan hook BEFORE any storage write.
+ */
+export async function inspectAndScanOfficialDocument(params: {
   fileName: string;
   fileBuffer: Buffer;
   clientMimeType?: string;
+  scanner?: DocumentScanner;
 }): Promise<{
-  storageKey: string;
-  originalFileName: string;
-  mimeType: string;
-  fileSize: number;
+  detectedMimeType: "application/pdf" | "image/jpeg" | "image/png";
+  extension: string;
+  sanitizedOriginalName: string;
   fileHash: string;
+  scanResult: DocumentScanResult;
 }> {
   const validation = validateOfficialDocumentBuffer(
     params.fileName,
@@ -213,34 +251,90 @@ export async function uploadOfficialDocument(params: {
   );
 
   if (!validation.valid || !validation.detectedMimeType || !validation.extension) {
-    throw new Error(validation.error || "Document validation failed.");
+    throw new DocumentValidationError(validation.error || "Document validation failed.");
   }
+
+  const detectedMimeType = validation.detectedMimeType as
+    | "application/pdf"
+    | "image/jpeg"
+    | "image/png";
+
+  await inspectOfficialDocumentStructure(params.fileBuffer, detectedMimeType);
+
+  const sanitizedOriginalName = sanitizeOriginalFileName(params.fileName);
+  const fileHash = computeOfficialDocumentSha256(params.fileBuffer);
+  const scanResult = await scanDocument(
+    params.fileBuffer,
+    {
+      mimeType: detectedMimeType,
+      fileName: sanitizedOriginalName,
+      sha256: fileHash,
+    },
+    params.scanner,
+  );
+
+  if (scanResult.status === "INFECTED") {
+    throw new DocumentValidationError(
+      "The uploaded document failed our security scan and was rejected.",
+    );
+  }
+
+  if (scanResult.status === "ERROR") {
+    throw new DocumentStorageError(
+      "Document security scanning is temporarily unavailable. Please try again.",
+    );
+  }
+
+  return {
+    detectedMimeType,
+    extension: validation.extension,
+    sanitizedOriginalName,
+    fileHash,
+    scanResult,
+  };
+}
+
+export async function uploadOfficialDocument(params: {
+  applicationId: string;
+  fileName: string;
+  fileBuffer: Buffer;
+  clientMimeType?: string;
+  scanner?: DocumentScanner;
+}): Promise<{
+  storageKey: string;
+  originalFileName: string;
+  mimeType: string;
+  fileSize: number;
+  fileHash: string;
+}> {
+  const prepared = await inspectAndScanOfficialDocument(params);
 
   const supabase = getSupabaseClient();
   const bucket = getStorageBucket();
 
-  const sanitizedOriginalName = params.fileName.trim().slice(0, 255);
   const uniqueFileId = randomUUID();
-  const storageKey = `organization-applications/${params.applicationId}/official-document/${uniqueFileId}.${validation.extension}`;
+  const storageKey = `organization-applications/${params.applicationId}/official-document/${uniqueFileId}.${prepared.extension}`;
 
   const { error: uploadError } = await supabase.storage
     .from(bucket)
     .upload(storageKey, params.fileBuffer, {
-      contentType: validation.detectedMimeType,
+      contentType: prepared.detectedMimeType,
       upsert: false,
     });
 
   if (uploadError) {
     console.error("Supabase official document upload error:", uploadError);
-    throw new Error("Failed to upload official document. Please try again.");
+    throw new DocumentStorageError(
+      "Failed to upload official document. Please try again.",
+    );
   }
 
   return {
     storageKey,
-    originalFileName: sanitizedOriginalName,
-    mimeType: validation.detectedMimeType,
+    originalFileName: prepared.sanitizedOriginalName,
+    mimeType: prepared.detectedMimeType,
     fileSize: params.fileBuffer.byteLength,
-    fileHash: computeOfficialDocumentSha256(params.fileBuffer),
+    fileHash: prepared.fileHash,
   };
 }
 

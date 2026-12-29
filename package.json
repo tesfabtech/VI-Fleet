@@ -2,7 +2,6 @@
   "name": "vi-fleet",
   "version": "0.1.0",
   "private": true,
-
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -18,17 +17,18 @@
     "test:geofences": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/geofences/geometry.test.ts lib/geofences/geofence-integration.test.ts lib/geofences/geofence-extraction.test.ts",
     "test:notifications": "node --import tsx --import ./scripts/test-server-only-shim.mts --test lib/notifications/push-notifications.test.ts"
   },
-
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",
     "@prisma/client": "^7.10.1",
     "@supabase/supabase-js": "^2.119.0",
     "bcryptjs": "^3.0.3",
     "dotenv": "^18.0.9",
+    "image-size": "^2.4.0",
     "maplibre-gl": "^6.21.0",
     "next": "16.3.4",
     "next-auth": "^5.0.0-beta.32",
     "nodemailer": "^8.0.11",
+    "pdf-lib": "^1.17.1",
     "prisma": "^7.10.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
