@@ -484,8 +484,18 @@ export default function RegisterForm({
       <main className="flex-1 px-4 py-10 sm:px-6 sm:py-14 lg:py-16">
         <div className="mx-auto max-w-3xl">
           <div className="mb-8 text-center sm:text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#E6A23C]/40 bg-[#142B45]/5 dark:bg-[#142B45]/60 px-3.5 py-1 text-xs font-bold tracking-widest text-[#E6A23C] backdrop-blur-xs shadow-2xs">
-              <span>ORGANIZATION ONBOARDING</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#E6A23C]/40 bg-[#142B45]/5 dark:bg-[#142B45]/60 px-3.5 py-1 text-xs font-bold tracking-widest text-[#E6A23C] backdrop-blur-xs shadow-2xs">
+                <span>ORGANIZATION ONBOARDING</span>
+              </div>
+
+              <Link
+                href="/track-application"
+                className="inline-flex select-none items-center justify-center gap-1.5 rounded-lg border border-slate-200/90 dark:border-slate-700 bg-white/80 dark:bg-[#1e293b] px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#142B45] dark:text-white shadow-2xs hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+              >
+                <span>Track Application</span>
+                <span aria-hidden="true">→</span>
+              </Link>
             </div>
 
             <h1 className="mt-4 text-3xl sm:text-4xl lg:text-5xl font-black tracking-tight text-[#142B45] dark:text-white leading-tight">
