@@ -755,6 +755,7 @@ model Organization {
   expenditureReportRevisions      ExpenditureReportRevision[]
   expenditureVerificationDecisions ExpenditureVerificationDecision[]
   expenditureVerificationReports    ExpenditureVerificationReport[]
+  approvalCertificates              ApprovalCertificate[]
   expenditureReportDistributions    ExpenditureReportDistribution[]
   expenditureReportDeliveryAttempts ExpenditureReportDeliveryAttempt[]
   maintenanceCostReportParts        MaintenanceCostReportPartItem[]
@@ -1052,6 +1053,7 @@ model User {
   submittedExpenditureRevisions   ExpenditureReportRevision[]     @relation("ExpenditureRevisionSubmittedBy")
   expenditureVerificationDecisions ExpenditureVerificationDecision[] @relation("ExpenditureDecisionBy")
   expenditureVerificationReports   ExpenditureVerificationReport[]   @relation("ExpenditureReportGeneratedBy")
+  issuedApprovalCertificates       ApprovalCertificate[]             @relation("ApprovalCertificateIssuedBy")
   expenditureReportDistributions   ExpenditureReportDistribution[]   @relation("ExpenditureReportRecipient")
   configuredOperationalResponsibilities OperationalResponsibilityConfig[] @relation("OperationalResponsibilityUpdatedBy")
 
@@ -2819,6 +2821,7 @@ model ApprovalWorkflowInstance {
   stageInstances       ApprovalStageInstance[]
   decisions            ApprovalDecision[]
   events               ApprovalWorkflowEvent[]
+  approvalCertificates ApprovalCertificate[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, entityType, entityId])
@@ -2855,6 +2858,7 @@ model ApprovalWorkflowCycle {
   workflowVersion ApprovalWorkflowVersion  @relation(fields: [organizationId, workflowVersionId], references: [organizationId, id], onDelete: Restrict)
   startedBy       User                     @relation("WorkflowCycleStartedBy", fields: [organizationId, startedById], references: [organizationId, id], onDelete: Restrict)
   stageInstances  ApprovalStageInstance[]
+  approvalCertificate ApprovalCertificate?
 
   @@unique([organizationId, id])
   @@unique([instanceId, cycleNumber])
@@ -3091,7 +3095,8 @@ model FuelRequest {
   approvedBy       User?               @relation("FuelRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   purchaseActionBy     Driver?             @relation("FuelRequestPurchaseActionBy", fields: [organizationId, purchaseActionById], references: [organizationId, id], onDelete: SetNull)
   purchaseActionByUser User?               @relation("FuelRequestPurchaseActionByUser", fields: [purchaseActionByUserId], references: [id], onDelete: SetNull)
-  purchaseReport   FuelPurchaseReport? @relation("FuelRequestPurchaseReport")
+  purchaseReport       FuelPurchaseReport?   @relation("FuelRequestPurchaseReport")
+  approvalCertificates ApprovalCertificate[] @relation("FuelRequestApprovalCertificates")
 
   @@unique([organizationId, id])
   @@index([organizationId, vehicleId, status])
@@ -3199,7 +3204,8 @@ model MaintenanceRequest {
   linkedRecord      MaintenanceRecord?     @relation("MaintenanceRequestToRecord", fields: [organizationId, linkedRecordId], references: [organizationId, id], onDelete: SetNull)
   costReport        MaintenanceCostReport? @relation("MaintenanceRequestCostReport")
   preventiveOccurrence MaintenanceScheduleOccurrence? @relation("OccurrenceMaintenanceRequest")
-  executionEvents   MaintenanceExecutionEvent[] @relation("RequestExecutionEvents")
+  executionEvents      MaintenanceExecutionEvent[] @relation("RequestExecutionEvents")
+  approvalCertificates ApprovalCertificate[]       @relation("MaintenanceRequestApprovalCertificates")
 
   @@unique([organizationId, id])
   @@index([organizationId, vehicleId, status])
@@ -3741,4 +3747,53 @@ model PushDelivery {
   @@index([expoTicketId])
   @@index([organizationId, alertId])
   @@map("push_deliveries")
+}
+
+// ============================================================
+// APPROVAL CERTIFICATES (Issue #87 Remediation)
+// ============================================================
+
+enum ApprovalCertificateDomain {
+  FUEL_REQUEST
+  MAINTENANCE_REQUEST
+}
+
+enum ApprovalCertificateMode {
+  HUMAN_APPROVAL
+  OPTIONAL_STAGE_SKIPPED
+  AUTO_APPROVED
+}
+
+model ApprovalCertificate {
+  id                   String                    @id @default(uuid()) @db.Uuid
+  organizationId       String                    @map("organization_id") @db.Uuid
+  domain               ApprovalCertificateDomain @map("domain")
+  fuelRequestId        String?                   @map("fuel_request_id") @db.Uuid
+  maintenanceRequestId String?                   @map("maintenance_request_id") @db.Uuid
+  workflowInstanceId   String                    @map("workflow_instance_id") @db.Uuid
+  workflowCycleId      String                    @map("workflow_cycle_id") @db.Uuid
+  cycleNumber          Int                       @map("cycle_number")
+  versionNumber        Int                       @map("version_number")
+  certificateNumber    String                    @map("certificate_number") @db.VarChar(80)
+  approvalMode         ApprovalCertificateMode   @map("approval_mode")
+  certificateSnapshot  Json                      @map("certificate_snapshot") @db.JsonB
+  issuedById           String?                   @map("issued_by_id") @db.Uuid
+  issuedAt             DateTime                  @default(now()) @map("issued_at") @db.Timestamptz(6)
+  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "approval_certs_org_fkey")
+  fuelRequest        FuelRequest?             @relation("FuelRequestApprovalCertificates", fields: [organizationId, fuelRequestId], references: [organizationId, id], onDelete: Restrict, map: "approval_certs_org_fuel_fkey")
+  maintenanceRequest MaintenanceRequest?      @relation("MaintenanceRequestApprovalCertificates", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict, map: "approval_certs_org_maint_fkey")
+  workflowInstance   ApprovalWorkflowInstance @relation(fields: [organizationId, workflowInstanceId], references: [organizationId, id], onDelete: Restrict, map: "approval_certs_org_instance_fkey")
+  workflowCycle      ApprovalWorkflowCycle    @relation(fields: [organizationId, workflowCycleId], references: [organizationId, id], onDelete: Restrict, map: "approval_certs_org_cycle_fkey")
+  issuedBy           User?                    @relation("ApprovalCertificateIssuedBy", fields: [organizationId, issuedById], references: [organizationId, id], onDelete: Restrict, map: "approval_certs_org_issued_by_fkey")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, workflowCycleId], map: "approval_certs_org_cycle_key")
+  @@unique([organizationId, certificateNumber], map: "approval_certs_org_number_key")
+  @@unique([organizationId, fuelRequestId, versionNumber], map: "approval_certs_org_fuel_version_key")
+  @@unique([organizationId, maintenanceRequestId, versionNumber], map: "approval_certs_org_maint_version_key")
+  @@index([organizationId, domain])
+  @@index([organizationId, issuedAt])
+  @@map("approval_certificates")
 }

@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma, type FuelRequestStatus, type FuelRequestType, type FuelType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { issueApprovalCertificateInTx } from "@/lib/workflow/approval-certificate-service";
 import {
   ConflictError,
   ForbiddenError,
@@ -706,6 +707,19 @@ export async function createFuelRequest(
         },
       });
 
+      await issueApprovalCertificateInTx({
+        tx,
+        organizationId,
+        domain: "FUEL_REQUEST",
+        requestId: created.id,
+        workflowInstanceId: started.instance.id,
+        cycleNumber: started.cycle.cycleNumber,
+        issuedById: null,
+        approvalMode: "AUTO_APPROVED",
+        issuedAt: approved.approvedAt ?? new Date(),
+        issuerNote: "Automatic approval (all stages skipped / self-approval prevention)",
+      });
+
       await notifyOperationalWorkflowApproved({
         tx,
         organizationId,
@@ -866,6 +880,18 @@ export async function approveFuelRequest(
           approvedAt: now,
           rejectionReason: null,
         },
+      });
+
+      await issueApprovalCertificateInTx({
+        tx,
+        organizationId,
+        domain: "FUEL_REQUEST",
+        requestId: existing.id,
+        workflowInstanceId: wfInstance.id,
+        cycleNumber: decisionResult.stageInstance.cycleNumber,
+        issuedById: actor.userId,
+        approvalMode: "HUMAN_APPROVAL",
+        issuedAt: now,
       });
 
       await notifyOperationalWorkflowApproved({
@@ -1317,6 +1343,19 @@ export async function resubmitFuelRequestInTx(params: {
         approvedAt: resubmitted.instance.completedAt ?? new Date(),
         rejectionReason: null,
       },
+    });
+
+    await issueApprovalCertificateInTx({
+      tx,
+      organizationId,
+      domain: "FUEL_REQUEST",
+      requestId: existing.id,
+      workflowInstanceId: resubmitted.instance.id,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      issuedById: null,
+      approvalMode: "AUTO_APPROVED",
+      issuedAt: updated.approvedAt ?? new Date(),
+      issuerNote: "Automatic approval on resubmission",
     });
 
     await notifyOperationalWorkflowApproved({

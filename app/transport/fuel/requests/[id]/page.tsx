@@ -10,6 +10,7 @@ import {
   getVerificationReportSummariesForRequest,
   isActiveOrganizationAdministrator,
 } from "@/lib/evidence/verification-report-queries";
+import { getApprovalCertificatesForRequest } from "@/lib/workflow/approval-certificate-service";
 import { prisma } from "@/lib/prisma";
 import {
   approveFuelRequestAction,
@@ -163,7 +164,7 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
       organizationId,
     });
 
-  const [verificationReports, fuelLifecycleRow] = await Promise.all([
+  const [verificationReports, fuelLifecycleRow, approvalCertificates] = await Promise.all([
     getVerificationReportSummariesForRequest({
       organizationId,
       domain: "FUEL_PURCHASE_REPORT",
@@ -177,6 +178,11 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
     prisma.fuelRequest.findFirst({
       where: { id: request.id, organizationId, deletedAt: null },
       select: { lifecycleStage: true, status: true },
+    }),
+    getApprovalCertificatesForRequest({
+      organizationId,
+      domain: "FUEL_REQUEST",
+      requestId: request.id,
     }),
   ]);
 
@@ -401,6 +407,40 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
               View in Purchase Reports →
             </Link>
           </div>
+        </section>
+      )}
+
+      {approvalCertificates.length > 0 && (
+        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+          <h2 className="text-sm font-bold text-slate-900">
+            Official Approval Certificates
+          </h2>
+          <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+            {approvalCertificates.map((cert) => (
+              <li
+                key={cert.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+              >
+                <div>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {cert.certificateNumber}
+                  </span>
+                  <span className="ml-2 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+                    V{cert.versionNumber}
+                  </span>
+                  <span className="ml-2 text-slate-500">
+                    Cycle #{cert.cycleNumber} · {cert.approvalMode}
+                  </span>
+                </div>
+                <Link
+                  href={`/transport/approval-certificates/${cert.id}`}
+                  className="font-semibold text-slate-800 underline hover:text-slate-600"
+                >
+                  View / Print
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
