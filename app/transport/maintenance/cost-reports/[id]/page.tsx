@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import EvidenceUploadPanel from "@/components/evidence/evidence-upload-panel";
+import VerificationReportsSummaryPanel from "@/components/evidence/verification-reports-summary-panel";
+import { getVerificationReportSummariesForParent } from "@/lib/evidence/verification-report-queries";
 import MaintenancePartsEditor, {
   type PartRowDraft,
 } from "@/components/evidence/maintenance-parts-editor";
@@ -181,6 +183,12 @@ export default async function MaintenanceCostReportDetailPage({
       }))
     : [];
 
+  const verificationReports = await getVerificationReportSummariesForParent({
+    organizationId,
+    domain: "MAINTENANCE_COST_REPORT",
+    parentReportId: report.id,
+  });
+
   const isEditableByOwner =
     isOwner && (report.status === "DRAFT" || report.status === "RETURNED");
   const success = val(query.success);
@@ -218,6 +226,13 @@ export default async function MaintenanceCostReportDetailPage({
           {error}
         </div>
       ) : null}
+
+      <VerificationReportsSummaryPanel
+        lifecycleStage={report.maintenanceRequest.lifecycleStage}
+        requestStatus={report.maintenanceRequest.status}
+        executionStatus={report.maintenanceRequest.executionStatus}
+        reports={verificationReports}
+      />
 
       {latestRevision?.decision &&
       (latestRevision.decision.action === "RETURN" ||

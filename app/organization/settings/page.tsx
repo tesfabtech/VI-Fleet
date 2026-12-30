@@ -9,6 +9,9 @@ import {
   updateOrganizationProfile,
 } from "./actions";
 import ThemePreferences from "./theme-preferences";
+import ReportRecipientConfigCard from "@/components/evidence/report-recipient-config-card";
+import { hasActiveBuiltInOrgAdminAssignment } from "@/lib/navigation";
+import { resolveReportRecipientsInTx } from "@/lib/evidence/report-distribution-service";
 
 type SettingsPageProps = {
   searchParams: Promise<{
@@ -115,6 +118,9 @@ export default async function OrganizationSettingsPage({
     driversCount,
     gpsDevicesCount,
     activeRegistrationLink,
+    activeOrgRoles,
+    reportRecipientConfig,
+    currentEligibleRecipients,
   ] = await Promise.all([
     prisma.organization.findFirst({
       where: {
@@ -216,6 +222,33 @@ export default async function OrganizationSettingsPage({
         expiresAt: true,
       },
     }),
+    prisma.organizationRole.findMany({
+      where: {
+        organizationId,
+        status: "ACTIVE",
+        deletedAt: null,
+      },
+      orderBy: [{ roleType: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        roleType: true,
+      },
+    }),
+    prisma.operationalResponsibilityConfig.findUnique({
+      where: {
+        organizationId_responsibilityType: {
+          organizationId,
+          responsibilityType: "REPORT_RECIPIENT",
+        },
+      },
+      select: {
+        roleId: true,
+        isActive: true,
+        role: { select: { name: true } },
+      },
+    }),
+    resolveReportRecipientsInTx({ tx: prisma, organizationId }),
   ]);
 
   if (!organization || !currentAdmin) {
@@ -872,6 +905,20 @@ export default async function OrganizationSettingsPage({
               </div>
             </div>
           </section>
+
+          {hasActiveBuiltInOrgAdminAssignment(authContext) && (
+            <ReportRecipientConfigCard
+              roles={activeOrgRoles}
+              currentRoleId={reportRecipientConfig?.roleId ?? null}
+              currentRoleName={reportRecipientConfig?.role.name ?? null}
+              currentIsActive={reportRecipientConfig?.isActive ?? true}
+              currentEligibleCount={
+                reportRecipientConfig?.isActive
+                  ? currentEligibleRecipients.length
+                  : 0
+              }
+            />
+          )}
         </aside>
       </div>
     </div>

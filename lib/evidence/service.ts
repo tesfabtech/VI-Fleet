@@ -471,9 +471,54 @@ export async function getEvidenceSignedUrl(
         }
 
         if (!verifierAllowed) {
-          throw new ForbiddenError(
-            "You do not have permission to view this evidence attachment.",
-          );
+          // F2: Allow an actual distribution recipient of an immutable verification
+          // report to download evidence referenced by THAT EXACT report's accepted
+          // revision snapshot (never drafts, never unrelated revisions/reports).
+          let recipientAllowed = false;
+          if (evidence.revisionId) {
+            const recipientReport =
+              await prisma.expenditureVerificationReport.findFirst({
+                where: {
+                  organizationId,
+                  revisionId: evidence.revisionId,
+                  distributions: {
+                    some: {
+                      organizationId,
+                      recipientUserId: context.userId,
+                    },
+                  },
+                },
+                select: { id: true, reportSnapshot: true },
+              });
+            if (recipientReport) {
+              const snap = recipientReport.reportSnapshot;
+              const rev =
+                snap && typeof snap === "object" && !Array.isArray(snap)
+                  ? (snap as Record<string, unknown>).acceptedRevision
+                  : null;
+              const revObj =
+                rev && typeof rev === "object" && !Array.isArray(rev)
+                  ? (rev as Record<string, unknown>)
+                  : null;
+              const evList =
+                revObj && Array.isArray(revObj.evidence) ? revObj.evidence : [];
+              recipientAllowed =
+                revObj?.revisionId === evidence.revisionId &&
+                evList.some(
+                  (item) =>
+                    item &&
+                    typeof item === "object" &&
+                    !Array.isArray(item) &&
+                    (item as Record<string, unknown>).id === evidenceId,
+                );
+            }
+          }
+
+          if (!recipientAllowed) {
+            throw new ForbiddenError(
+              "You do not have permission to view this evidence attachment.",
+            );
+          }
         }
       }
     }

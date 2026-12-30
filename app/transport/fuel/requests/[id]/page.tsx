@@ -5,6 +5,11 @@ import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatCurrencyAmount } from "@/components/energy/energy-badges";
 import { getFuelRequestById } from "@/lib/fuel/request-service";
 import FuelRequestTracker from "@/components/fuel/fuel-request-tracker";
+import VerificationReportsSummaryPanel from "@/components/evidence/verification-reports-summary-panel";
+import {
+  getVerificationReportSummariesForRequest,
+  isActiveOrganizationAdministrator,
+} from "@/lib/evidence/verification-report-queries";
 import { prisma } from "@/lib/prisma";
 import {
   approveFuelRequestAction,
@@ -143,6 +148,37 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
       </main>
     );
   }
+
+  const isOrganizationAdministrator = isActiveOrganizationAdministrator(
+    context.assignments,
+  );
+  const hasFuelViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VIEW, {
+      organizationId,
+    });
+  const hasMaintenanceViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VIEW, {
+      organizationId,
+    });
+
+  const [verificationReports, fuelLifecycleRow] = await Promise.all([
+    getVerificationReportSummariesForRequest({
+      organizationId,
+      domain: "FUEL_PURCHASE_REPORT",
+      requestId: request.id,
+      userId: context.userId,
+      isSystemAdministrator,
+      isOrganizationAdministrator,
+      hasFuelViewPermission,
+      hasMaintenanceViewPermission,
+    }),
+    prisma.fuelRequest.findFirst({
+      where: { id: request.id, organizationId, deletedAt: null },
+      select: { lifecycleStage: true, status: true },
+    }),
+  ]);
 
   const canApprove = isSystemAdministrator || context.hasPermission(PERMISSIONS.FUEL_REQUEST_APPROVE, { organizationId });
   const canReject  = isSystemAdministrator || context.hasPermission(PERMISSIONS.FUEL_REQUEST_REJECT,  { organizationId });
@@ -366,6 +402,14 @@ export default async function FuelRequestDetailPage({ params, searchParams }: Pr
             </Link>
           </div>
         </section>
+      )}
+
+      {(fuelLifecycleRow?.lifecycleStage || verificationReports.length > 0) && (
+        <VerificationReportsSummaryPanel
+          lifecycleStage={fuelLifecycleRow?.lifecycleStage ?? null}
+          requestStatus={fuelLifecycleRow?.status ?? request.status}
+          reports={verificationReports}
+        />
       )}
 
       {/* ── Changes requested feedback & requester edit/resubmit form ──────── */}

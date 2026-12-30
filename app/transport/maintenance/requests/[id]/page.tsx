@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import EnergyContextPanel from "@/components/energy/energy-context-panel";
+import VerificationReportsSummaryPanel from "@/components/evidence/verification-reports-summary-panel";
+import {
+  getVerificationReportSummariesForRequest,
+  isActiveOrganizationAdministrator,
+} from "@/lib/evidence/verification-report-queries";
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatCurrencyAmount } from "@/components/energy/energy-badges";
 import { prisma } from "@/lib/prisma";
@@ -152,6 +157,37 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
     // Personnel dropdown will be empty on error — non-critical
   }
 
+  const isOrganizationAdministrator = isActiveOrganizationAdministrator(
+    context.assignments,
+  );
+  const hasFuelViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VIEW, {
+      organizationId,
+    });
+  const hasMaintenanceViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VIEW, {
+      organizationId,
+    });
+
+  const [verificationReports, maintLifecycleRow] = await Promise.all([
+    getVerificationReportSummariesForRequest({
+      organizationId,
+      domain: "MAINTENANCE_COST_REPORT",
+      requestId: id,
+      userId: context.userId,
+      isSystemAdministrator,
+      isOrganizationAdministrator,
+      hasFuelViewPermission,
+      hasMaintenanceViewPermission,
+    }),
+    prisma.maintenanceRequest.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      select: { lifecycleStage: true, status: true, executionStatus: true },
+    }),
+  ]);
+
   // ── Back link: preserve tab context when coming from the requests list ────
   const backHref = isCorrective
     ? "/transport/maintenance/requests?tab=corrective"
@@ -241,6 +277,15 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
           )}
         </div>
       </header>
+
+      {(maintLifecycleRow?.lifecycleStage || verificationReports.length > 0) && (
+        <VerificationReportsSummaryPanel
+          lifecycleStage={maintLifecycleRow?.lifecycleStage ?? null}
+          requestStatus={maintLifecycleRow?.status ?? request.status}
+          executionStatus={maintLifecycleRow?.executionStatus ?? null}
+          reports={verificationReports}
+        />
+      )}
 
       {/* ── Request details ───────────────────────────────────────────────────── */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">

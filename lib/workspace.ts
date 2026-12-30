@@ -135,7 +135,11 @@ export function formatWorkspaceRoleLabel(
  */
 export function buildCustomRoleNavigation(
   authContext: AuthorizationContext,
-  options?: { pendingApprovalsCount?: number; hasApproverDuties?: boolean },
+  options?: {
+    pendingApprovalsCount?: number;
+    hasApproverDuties?: boolean;
+    hasVerificationReportRecipientDuties?: boolean;
+  },
 ): DashboardNavItem[] {
   const items: DashboardNavItem[] = [
     { label: "Overview", href: "/workspace", group: "Workspace" },
@@ -248,6 +252,14 @@ export function buildCustomRoleNavigation(
         group: "Fleet & Operations",
       },
     );
+  }
+
+  if (options?.hasVerificationReportRecipientDuties) {
+    items.push({
+      label: "Verification Reports",
+      href: "/transport/verification-reports",
+      group: "Fleet & Operations",
+    });
   }
 
   if (canExecuteTrips) {

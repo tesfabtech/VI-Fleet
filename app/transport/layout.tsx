@@ -13,8 +13,10 @@ import {
 } from "@/lib/workspace";
 import {
   buildTransportNavigation,
+  canAccessVerificationReportsNav,
   formatTransportRoleLabel,
 } from "@/lib/navigation";
+import { userHasAssignedVerificationReport } from "@/lib/evidence/verification-report-queries";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function TransportLayout({
@@ -42,7 +44,18 @@ export default async function TransportLayout({
     hasOperationalGpsAuthority(authContext, PERMISSIONS.GPS_VIEW) ||
     hasGpsReportsAuthority(authContext);
 
-  if (!hasTransportAccess) {
+  const needsRecipientLookup =
+    Boolean(authContext.organizationId) &&
+    (!hasTransportAccess || !canAccessVerificationReportsNav(authContext));
+  const hasVerificationReportRecipientDuties =
+    needsRecipientLookup && authContext.organizationId
+      ? await userHasAssignedVerificationReport(
+          authContext.organizationId,
+          authContext.userId,
+        )
+      : false;
+
+  if (!hasTransportAccess && !hasVerificationReportRecipientDuties) {
     notFound();
   }
 
@@ -54,7 +67,9 @@ export default async function TransportLayout({
         brand="Workspace"
         roleLabel={formatWorkspaceRoleLabel(authContext)}
         userName={userName}
-        navigation={buildCustomRoleNavigation(authContext)}
+        navigation={buildCustomRoleNavigation(authContext, {
+          hasVerificationReportRecipientDuties,
+        })}
         homeHref="/workspace"
         subtitle={authContext.organizationName ?? "Custom Role Workspace"}
       >
@@ -63,7 +78,9 @@ export default async function TransportLayout({
     );
   }
 
-  const navigation = buildTransportNavigation(authContext);
+  const navigation = buildTransportNavigation(authContext, {
+    hasVerificationReportRecipientDuties,
+  });
 
   const roleLabel = formatTransportRoleLabel(authContext);
 

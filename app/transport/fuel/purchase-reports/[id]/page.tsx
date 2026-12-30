@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import EvidenceUploadPanel from "@/components/evidence/evidence-upload-panel";
+import VerificationReportsSummaryPanel from "@/components/evidence/verification-reports-summary-panel";
+import { getVerificationReportSummariesForParent } from "@/lib/evidence/verification-report-queries";
 import { prisma } from "@/lib/prisma";
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { evaluateEvidenceVerifierEligibility } from "@/lib/operational-lifecycle/responsibilities";
@@ -177,6 +179,12 @@ export default async function FuelPurchaseReportDetailPage({
         })
       : { allowed: false as const };
 
+  const verificationReports = await getVerificationReportSummariesForParent({
+    organizationId,
+    domain: "FUEL_PURCHASE_REPORT",
+    parentReportId: report.id,
+  });
+
   const isEditableByOwner =
     isOwner && (report.status === "DRAFT" || report.status === "RETURNED");
   const success = val(query.success);
@@ -219,6 +227,12 @@ export default async function FuelPurchaseReportDetailPage({
           {error}
         </div>
       ) : null}
+
+      <VerificationReportsSummaryPanel
+        lifecycleStage={report.fuelRequest.lifecycleStage}
+        requestStatus={report.fuelRequest.status}
+        reports={verificationReports}
+      />
 
       {latestRevision?.decision &&
       (latestRevision.decision.action === "RETURN" ||
