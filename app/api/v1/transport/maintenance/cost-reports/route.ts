@@ -4,12 +4,8 @@ import { jsonError, jsonSuccess } from "@/lib/driver-trip/api-response";
 import { ValidationError } from "@/lib/driver-trip/types";
 import { requireAuthorizationContext } from "@/lib/rbac";
 import {
-  createMaintenanceCostReport,
-  verifyMaintenanceCostReport,
   getMaintenanceCostReports,
-  getMaintenanceCostReportById,
 } from "@/lib/maintenance/cost-report-service";
-import { uploadEvidence, listEvidenceForEntity } from "@/lib/evidence/service";
 
 export const dynamic = "force-dynamic";
 
@@ -113,113 +109,14 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
-  try {
-    const { organizationId, actor } = await resolveContext();
-
-    let body: Record<string, unknown>;
-    try {
-      const parsed = await req.json();
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error("Expected object");
-      }
-      body = parsed as Record<string, unknown>;
-    } catch {
-      return NextResponse.json(
-        { ok: false, error: "Malformed JSON body.", code: "BAD_REQUEST" },
-        { status: 400 },
-      );
-    }
-
-    const maintenanceRequestId = body.maintenanceRequestId as string | undefined;
-    if (!maintenanceRequestId || !isValidUuid(maintenanceRequestId)) {
-      throw new ValidationError(
-        "maintenanceRequestId is required and must be a valid UUID.",
-      );
-    }
-
-    const vehicleId = body.vehicleId as string | undefined;
-    if (!vehicleId || !isValidUuid(vehicleId)) {
-      throw new ValidationError(
-        "vehicleId is required and must be a valid UUID.",
-      );
-    }
-
-    const maintenanceRecordId = body.maintenanceRecordId
-      ? String(body.maintenanceRecordId)
-      : undefined;
-    if (maintenanceRecordId && !isValidUuid(maintenanceRecordId)) {
-      throw new ValidationError("Invalid maintenanceRecordId.");
-    }
-
-    const actualCost = Number(body.actualCost);
-    if (!Number.isFinite(actualCost) || actualCost < 0) {
-      throw new ValidationError("actualCost must be a non-negative number.");
-    }
-
-    const partsCost = body.partsCost !== undefined && body.partsCost !== null
-      ? Number(body.partsCost)
-      : undefined;
-    if (partsCost !== undefined && (!Number.isFinite(partsCost) || partsCost < 0)) {
-      throw new ValidationError("partsCost must be a non-negative number.");
-    }
-
-    const labourCost = body.labourCost !== undefined && body.labourCost !== null
-      ? Number(body.labourCost)
-      : undefined;
-    if (labourCost !== undefined && (!Number.isFinite(labourCost) || labourCost < 0)) {
-      throw new ValidationError("labourCost must be a non-negative number.");
-    }
-
-    const otherCharges = body.otherCharges !== undefined && body.otherCharges !== null
-      ? Number(body.otherCharges)
-      : undefined;
-    if (otherCharges !== undefined && (!Number.isFinite(otherCharges) || otherCharges < 0)) {
-      throw new ValidationError("otherCharges must be a non-negative number.");
-    }
-
-    const serviceProvider = body.serviceProvider
-      ? String(body.serviceProvider).trim()
-      : null;
-
-    const serviceDate = body.serviceDate
-      ? new Date(String(body.serviceDate))
-      : new Date();
-    if (isNaN(serviceDate.getTime())) {
-      throw new ValidationError("Invalid serviceDate.");
-    }
-
-    const odometer = body.odometer ? Number(body.odometer) : null;
-    if (odometer !== null && (!Number.isFinite(odometer) || odometer < 0)) {
-      throw new ValidationError("odometer must be a non-negative number.");
-    }
-
-    const description = body.description
-      ? String(body.description).trim()
-      : null;
-
-    const result = await createMaintenanceCostReport(organizationId, actor, {
-      maintenanceRequestId,
-      vehicleId,
-      maintenanceRecordId,
-      actualCost,
-      partsCost,
-      labourCost,
-      otherCharges,
-      serviceProvider,
-      serviceDate,
-      odometer,
-      description,
-    });
-
-    return jsonSuccess(
-      {
-        costReport: result.report,
-      },
-      "Maintenance cost report submitted.",
-      201,
-    );
-  } catch (err) {
-    return jsonError(err);
-  }
+export async function POST() {
+  return NextResponse.json(
+    {
+      ok: false,
+      error:
+        "Direct submission of maintenance cost reports is disabled. Use the draft evidence, attachment upload, parts itemization, and revision submission workflow.",
+      code: "LEGACY_DIRECT_SUBMIT_DISABLED",
+    },
+    { status: 409 },
+  );
 }

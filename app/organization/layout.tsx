@@ -8,8 +8,10 @@ import {
 } from "@/lib/workspace";
 import {
   buildOrganizationNavigation,
+  canAccessVerificationReportsNav,
   formatOrganizationRoleLabel,
 } from "@/lib/navigation";
+import { userHasAssignedVerificationReport } from "@/lib/evidence/verification-report-queries";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
 
 export default async function OrganizationLayout({
@@ -69,7 +71,18 @@ export default async function OrganizationLayout({
     notFound();
   }
 
-  const visibleNavigation = buildOrganizationNavigation(authContext);
+  const hasVerificationReportRecipientDuties =
+    authContext.organizationId &&
+    !canAccessVerificationReportsNav(authContext)
+      ? await userHasAssignedVerificationReport(
+          authContext.organizationId,
+          authContext.userId,
+        )
+      : false;
+
+  const visibleNavigation = buildOrganizationNavigation(authContext, {
+    hasVerificationReportRecipientDuties,
+  });
 
   const roleLabel = formatOrganizationRoleLabel(authContext);
 

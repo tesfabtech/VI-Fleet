@@ -57,6 +57,7 @@ async function createTestUserWithRole(params: {
   roleSlug: string;
   departmentId?: string | null;
   userRole?: "ORGANIZATION_ADMINISTRATOR" | "DEPARTMENT_USER";
+  assignedById?: string;
 }) {
   const email = uniqueEmail("user");
   const legacyRole = params.userRole ?? (params.departmentId ? "DEPARTMENT_USER" : "ORGANIZATION_ADMINISTRATOR");
@@ -77,7 +78,7 @@ async function createTestUserWithRole(params: {
     where: { organizationId: params.organizationId, slug: params.roleSlug },
   });
 
-  await assignRolesToUser(params.organizationId, user.id, {
+  await assignRolesToUser(params.organizationId, params.assignedById ?? user.id, {
     userId: user.id,
     assignments: [
       {
@@ -254,13 +255,14 @@ test("3. Stage configuration lifecycle: role-based stages (1..3 roles), update, 
     organizationId: org.id,
     roleSlug: "transport-manager",
   });
+  const { user: orgAdmin, role: role3 } = await createTestUserWithRole({
+    organizationId: org.id,
+    roleSlug: "org-admin",
+  });
   const { role: role2 } = await createTestUserWithRole({
     organizationId: org.id,
     roleSlug: "vice-org-admin",
-  });
-  const { role: role3 } = await createTestUserWithRole({
-    organizationId: org.id,
-    roleSlug: "org-admin",
+    assignedById: orgAdmin.id,
   });
 
   const { version } = await createWorkflowDraft({
@@ -837,6 +839,7 @@ test("8. Authorization checks: only users with org:roles:manage can configure wo
   const { user: viceUser } = await createTestUserWithRole({
     organizationId: org.id,
     roleSlug: "vice-org-admin",
+    assignedById: adminUser.id,
   });
 
   const viceAuth = await resolveAuthorizationContextForUser(viceUser.id);

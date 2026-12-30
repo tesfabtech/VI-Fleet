@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import type { ApprovalDecisionType } from "@prisma/client";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { issueApprovalCertificateInTx } from "@/lib/workflow/approval-certificate-service";
 import {
   notifyApprovalCompletedAndTransportHandover,
   notifyChangesRequested,
@@ -343,6 +344,18 @@ export async function processWorkflowDecisionAction(
             },
           });
 
+          await issueApprovalCertificateInTx({
+            tx,
+            organizationId,
+            domain: "FUEL_REQUEST",
+            requestId: fuelReq.id,
+            workflowInstanceId: instanceId,
+            cycleNumber,
+            issuedById: user.id,
+            approvalMode: "HUMAN_APPROVAL",
+            issuedAt: now,
+          });
+
           await notifyOperationalWorkflowApproved({
             tx,
             organizationId,
@@ -485,6 +498,18 @@ export async function processWorkflowDecisionAction(
               approvedAt: now,
               rejectionReason: null,
             },
+          });
+
+          await issueApprovalCertificateInTx({
+            tx,
+            organizationId,
+            domain: "MAINTENANCE_REQUEST",
+            requestId: maintReq.id,
+            workflowInstanceId: instanceId,
+            cycleNumber,
+            issuedById: user.id,
+            approvalMode: "HUMAN_APPROVAL",
+            issuedAt: now,
           });
 
           await notifyOperationalWorkflowApproved({
@@ -825,6 +850,18 @@ export async function skipWorkflowStageAction(
               rejectionReason: null,
             },
           });
+          await issueApprovalCertificateInTx({
+            tx,
+            organizationId,
+            domain: "FUEL_REQUEST",
+            requestId: fuelReq.id,
+            workflowInstanceId: instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            issuedById: lastHumanApprove?.approverId ?? null,
+            approvalMode: "OPTIONAL_STAGE_SKIPPED",
+            issuedAt: now,
+            issuerNote: `Optional stage skipped by ${actorName}`,
+          });
           await notifyOperationalWorkflowApproved({
             tx,
             organizationId,
@@ -925,6 +962,18 @@ export async function skipWorkflowStageAction(
               approvedAt: now,
               rejectionReason: null,
             },
+          });
+          await issueApprovalCertificateInTx({
+            tx,
+            organizationId,
+            domain: "MAINTENANCE_REQUEST",
+            requestId: maintReq.id,
+            workflowInstanceId: instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            issuedById: lastHumanApprove?.approverId ?? null,
+            approvalMode: "OPTIONAL_STAGE_SKIPPED",
+            issuedAt: now,
+            issuerNote: `Optional stage skipped by ${actorName}`,
           });
           await notifyOperationalWorkflowApproved({
             tx,
@@ -1081,6 +1130,18 @@ export async function processFinalResponsibilityDecisionAction(
             },
           });
 
+          await issueApprovalCertificateInTx({
+            tx,
+            organizationId,
+            domain: "FUEL_REQUEST",
+            requestId: fuelReq.id,
+            workflowInstanceId: instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            issuedById: user.id,
+            approvalMode: "HUMAN_APPROVAL",
+            issuedAt: now,
+          });
+
           await notifyOperationalWorkflowApproved({
             tx,
             organizationId,
@@ -1139,6 +1200,18 @@ export async function processFinalResponsibilityDecisionAction(
               approvedAt: now,
               rejectionReason: null,
             },
+          });
+
+          await issueApprovalCertificateInTx({
+            tx,
+            organizationId,
+            domain: "MAINTENANCE_REQUEST",
+            requestId: maintReq.id,
+            workflowInstanceId: instanceId,
+            cycleNumber: instance.currentCycleNumber,
+            issuedById: user.id,
+            approvalMode: "HUMAN_APPROVAL",
+            issuedAt: now,
           });
 
           await notifyOperationalWorkflowApproved({

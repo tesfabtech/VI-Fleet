@@ -9,6 +9,7 @@ import {
   type DriverCorrectiveStatus,
 } from "@/lib/maintenance/queries";
 import CorrectiveRequestPanel from "./corrective-request-panel";
+import { DriverExecutionPanel } from "@/components/maintenance/driver-execution-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -169,6 +170,12 @@ export default async function DriverMaintenancePage({ searchParams }: { searchPa
         </p>
       </header>
 
+      <DriverExecutionPanel
+        organizationId={auth.organizationId}
+        userId={auth.userId}
+        driverId={auth.driver?.id ?? null}
+      />
+
       {/* ── Toast feedback ───────────────────────────────────────────────── */}
       {(success === "submitted" || success === "corrective_submitted") && (
         <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
@@ -185,6 +192,26 @@ export default async function DriverMaintenancePage({ searchParams }: { searchPa
       {success === "corrective_completed" && (
         <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
           Maintenance completion submitted — awaiting Transport Manager verification.
+        </div>
+      )}
+      {success === "start_reported" && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Maintenance started reported — awaiting Transport Manager confirmation.
+        </div>
+      )}
+      {success === "start_confirmed" && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Maintenance started and officially confirmed.
+        </div>
+      )}
+      {success === "finish_reported" && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Maintenance finished reported — awaiting Transport Manager confirmation.
+        </div>
+      )}
+      {success === "finish_confirmed" && (
+        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          Maintenance finished and officially confirmed.
         </div>
       )}
       {error && (

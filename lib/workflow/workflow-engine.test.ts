@@ -913,6 +913,7 @@ test("13. Self-approval prevention: requester cannot approve their own request",
   const org = await createTestOrg("SelfApproval Org");
   const admin = await createTestUser({ organizationId: org.id });
   const managerRequester = await createTestUser({ organizationId: org.id });
+  const peerApprover = await createTestUser({ organizationId: org.id });
 
   const { version } = await createWorkflowDraft({
     organizationId: org.id,
@@ -924,7 +925,7 @@ test("13. Self-approval prevention: requester cannot approve their own request",
     organizationId: org.id,
     versionId: version.id,
     name: "Manager Stage",
-    approvers: await roleApproversForUsers(org.id, [managerRequester.id]),
+    approvers: await roleApproversForUsers(org.id, [peerApprover.id]),
   });
 
   await publishWorkflowVersion({

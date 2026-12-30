@@ -12,6 +12,7 @@ import {
   resubmitCorrectiveMaintenanceRequestInTx,
   startCorrectiveMaintenanceWorkflowInTx,
 } from "@/lib/maintenance/request-service";
+import { assertCurrentCycleConfirmedFinishInTx } from "@/lib/maintenance/execution-event-service";
 
 function text(fd: FormData, key: string): string {
   const v = fd.get(key);
@@ -69,12 +70,12 @@ export async function submitMaintenanceCompletionAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      // 1. Lock and validate the schedule belongs to this driver
+      // 1. Validate the schedule is active, preventive, authorized for the CURRENT cycle,
+      //    has a confirmed FINISHED event on THAT cycle, and belongs to this actor.
       const schedule = await tx.maintenanceSchedule.findFirst({
         where: {
           id: scheduleId,
           organizationId: auth.organizationId,
-          driverId: auth.driver!.id,
           status: "SCHEDULED",
           maintenanceType: "PREVENTIVE",
           deletedAt: null,
@@ -83,9 +84,17 @@ export async function submitMaintenanceCompletionAction(
       });
       if (!schedule) {
         throw new Error(
-          "Schedule not found, not assigned to you, or already completed.",
+          "Schedule not found or already completed.",
         );
       }
+
+      await assertCurrentCycleConfirmedFinishInTx({
+        tx,
+        organizationId: auth.organizationId,
+        scheduleId: schedule.id,
+        actorUserId: auth.userId,
+        actorDriverId: auth.driver!.id,
+      });
 
       // 2. Prevent duplicate submission
       const existing = await tx.maintenanceRequest.findFirst({
@@ -135,7 +144,7 @@ export async function submitMaintenanceCompletionAction(
         },
       });
 
-      // 5. Create cost report (PENDING verification)
+      // 5. Create cost report as DRAFT (must be submitted with evidence via revision workflow)
       const costReport = await tx.maintenanceCostReport.create({
         data: {
           organizationId: auth.organizationId,
@@ -149,9 +158,10 @@ export async function submitMaintenanceCompletionAction(
           odometer: odometerDecimal,
           serviceProvider,
           description: completionNotes,
-          status: "SUBMITTED",
+          status: "DRAFT",
           submittedById: auth.userId,
           verificationStatus: "PENDING",
+          currentRevisionNumber: 0,
         },
       });
 
@@ -252,14 +262,13 @@ export async function editMaintenanceCompletionAction(
       });
       if (!report) throw new Error("Cost report not found or not yours to edit.");
       if (
-        report.status !== "SUBMITTED" ||
-        (report.verificationStatus !== "PENDING" &&
-          report.verificationStatus !== "RETURNED")
+        report.status !== "DRAFT" &&
+        report.verificationStatus !== "RETURNED"
       ) {
         throw new Error("This report can no longer be edited.");
       }
 
-      // Update the cost report
+      // Update the cost report as DRAFT (never directly SUBMITTED without a revision)
       await tx.maintenanceCostReport.update({
         where: { id: costReportId },
         data: {
@@ -271,8 +280,7 @@ export async function editMaintenanceCompletionAction(
           odometer: odometerDecimal,
           serviceProvider,
           description: completionNotes,
-          status: "SUBMITTED",
-          verificationStatus: "PENDING",
+          status: "DRAFT",
         },
       });
 
@@ -401,11 +409,16 @@ export async function submitCorrectiveRequestAction(
         requesterId: auth.userId,
         requestId: created.id,
         title,
+        description: created.description,
         vehicleId,
         vehicleRegistration: vehicle?.registrationNumber ?? null,
         issueCategory,
         urgency,
         estimatedCost: null,
+        odometer: created.odometer,
+        preferredServiceDate: created.preferredServiceDate,
+        driverId: created.driverId,
+        beneficiaryId: null,
         requestedDate: created.requestedDate,
       });
 
@@ -582,7 +595,14 @@ export async function submitCorrectiveCompletionAction(
 
   try {
     await prisma.$transaction(async (tx) => {
-      // Validate the request belongs to this driver and is APPROVED
+      // Lock parent request row before validating mutable lifecycle state
+      await tx.$executeRawUnsafe(
+        `SELECT id FROM maintenance_requests WHERE id = $1::uuid AND organization_id = $2::uuid FOR UPDATE`,
+        requestId,
+        auth.organizationId,
+      );
+
+      // Validate the request belongs to this driver, is APPROVED, not CLOSED, and has confirmed FINISHED event
       const request = await tx.maintenanceRequest.findFirst({
         where: {
           id: requestId,
@@ -592,9 +612,27 @@ export async function submitCorrectiveCompletionAction(
           status: "APPROVED",
           deletedAt: null,
         },
-        select: { id: true, vehicleId: true, title: true },
+        select: { id: true, vehicleId: true, title: true, executionStatus: true, lifecycleStage: true },
       });
       if (!request) throw new Error("Request not found, not yours, or not yet approved.");
+      if (request.lifecycleStage === "CLOSED") {
+        throw new Error("Cannot submit completion for a maintenance request that is already CLOSED.");
+      }
+
+      const confirmedFinish = await tx.maintenanceExecutionEvent.findFirst({
+        where: {
+          organizationId: auth.organizationId,
+          maintenanceRequestId: requestId,
+          eventType: "FINISHED",
+          confirmationStatus: "CONFIRMED",
+        },
+        select: { id: true },
+      });
+      if (!confirmedFinish) {
+        throw new Error(
+          "Corrective maintenance completion requires a confirmed Maintenance Started and Maintenance Finished event before final submission.",
+        );
+      }
 
       // Prevent duplicate completion
       const existingReport = await tx.maintenanceCostReport.findFirst({
@@ -618,17 +656,26 @@ export async function submitCorrectiveCompletionAction(
         },
       });
 
-      // Update request to COMPLETED and link record
-      await tx.maintenanceRequest.update({
-        where: { id: requestId },
+      // Update request lifecycle consistently with execution-event service (Task 3 ready)
+      const reqUpdated = await tx.maintenanceRequest.updateMany({
+        where: {
+          id: requestId,
+          organizationId: auth.organizationId,
+          deletedAt: null,
+          OR: [{ lifecycleStage: null }, { lifecycleStage: { not: "CLOSED" } }],
+        },
         data: {
-          status: "COMPLETED",
+          status: "APPROVED",
           executionStatus: "COMPLETED",
+          lifecycleStage: "AWAITING_EVIDENCE",
           linkedRecordId: record.id,
         },
       });
+      if (reqUpdated.count === 0) {
+        throw new Error("Cannot submit completion for a maintenance request that is already CLOSED.");
+      }
 
-      // Create cost report (PENDING verification)
+      // Create cost report as DRAFT (must be submitted with evidence via revision workflow)
       const costReport = await tx.maintenanceCostReport.create({
         data: {
           organizationId: auth.organizationId,
@@ -643,9 +690,10 @@ export async function submitCorrectiveCompletionAction(
           odometer: odometerDecimal,
           serviceProvider,
           description: completionNotes,
-          status: "SUBMITTED",
+          status: "DRAFT",
           submittedById: auth.userId,
           verificationStatus: "PENDING",
+          currentRevisionNumber: 0,
         },
       });
 
