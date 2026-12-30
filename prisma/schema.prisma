@@ -21,6 +21,7 @@ datasource db {
 enum OrganizationStatus {
   ACTIVE
   INACTIVE
+  SUSPENDED
 }
 
 enum DepartmentStatus {
@@ -749,16 +750,17 @@ model Organization {
   archiveAuditEvents              ArchiveAuditEvent[]
   mobileAuthSessions              MobileAuthSession[]
   mobileRefreshTokens             MobileRefreshToken[]
-  operationalResponsibilityConfigs OperationalResponsibilityConfig[]
-  maintenanceScheduleOccurrences  MaintenanceScheduleOccurrence[]
-  maintenanceExecutionEvents      MaintenanceExecutionEvent[]
-  expenditureReportRevisions      ExpenditureReportRevision[]
+  operationalResponsibilityConfigs  OperationalResponsibilityConfig[]
+  maintenanceScheduleOccurrences   MaintenanceScheduleOccurrence[]
+  maintenanceExecutionEvents       MaintenanceExecutionEvent[]
+  expenditureReportRevisions       ExpenditureReportRevision[]
   expenditureVerificationDecisions ExpenditureVerificationDecision[]
-  expenditureVerificationReports    ExpenditureVerificationReport[]
-  approvalCertificates              ApprovalCertificate[]
-  expenditureReportDistributions    ExpenditureReportDistribution[]
+  expenditureVerificationReports   ExpenditureVerificationReport[]
+  approvalCertificates             ApprovalCertificate[]
+  expenditureReportDistributions   ExpenditureReportDistribution[]
   expenditureReportDeliveryAttempts ExpenditureReportDeliveryAttempt[]
-  maintenanceCostReportParts        MaintenanceCostReportPartItem[]
+  maintenanceCostReportParts       MaintenanceCostReportPartItem[]
+  statusHistory                    OrganizationStatusHistory[]
 
   application OrganizationApplication?
 
@@ -766,15 +768,37 @@ model Organization {
 }
 
 // ============================================================
+// ORGANIZATION_STATUS_HISTORY (Append-Only Audit Log)
+// ============================================================
+
+model OrganizationStatusHistory {
+  id             String             @id @default(uuid()) @db.Uuid
+  organizationId String             @map("organization_id") @db.Uuid
+  previousStatus OrganizationStatus @map("previous_status")
+  newStatus      OrganizationStatus @map("new_status")
+  changedById    String             @map("changed_by_id") @db.Uuid
+  reason         String?            @db.Text
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  changedBy    User         @relation("OrganizationStatusChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, createdAt])
+  @@index([changedById, createdAt])
+  @@map("organization_status_history")
+}
+
+// ============================================================
 // ORGANIZATION_APPLICATION
 // ============================================================
 
 model OrganizationApplication {
-  id               String  @id @default(uuid()) @db.Uuid
-  organizationName String  @map("organization_name") @db.VarChar(150)
-  contactEmail     String  @map("contact_email") @db.VarChar(255)
-  phone            String? @db.VarChar(30)
-  description      String?
+  id                String  @id @default(uuid()) @db.Uuid
+  applicationNumber String  @unique @map("application_number") @db.VarChar(32)
+  organizationName  String  @map("organization_name") @db.VarChar(150)
+  contactEmail      String  @map("contact_email") @db.VarChar(255)
+  phone             String? @db.VarChar(30)
+  description       String?
 
   organizationType OrganizationType?
   website          String?           @db.VarChar(255)
@@ -791,19 +815,25 @@ model OrganizationApplication {
   officialDocumentFileName String? @db.VarChar(255)
   officialDocumentMimeType String? @db.VarChar(100)
   officialDocumentSize     Int?
+  officialDocumentHash     String? @map("official_document_hash") @db.VarChar(64)
 
   status        OrganizationApplicationStatus @default(PENDING)
   paymentStatus OrganizationPaymentStatus     @default(NOT_REQUIRED) @map("payment_status")
 
-  reviewNotes String? @map("review_notes")
+  rejectionReason String? @map("rejection_reason")
+  reviewNotes     String? @map("review_notes")
+
+  previousApplicationId String? @unique @map("previous_application_id") @db.Uuid
 
   reviewedById String?   @map("reviewed_by_id") @db.Uuid
   reviewedAt   DateTime? @map("reviewed_at") @db.Timestamptz(6)
 
   organizationId String? @unique @map("organization_id") @db.Uuid
 
-  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  reviewedBy   User?         @relation("ApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
+  previousApplication OrganizationApplication? @relation("ApplicationResubmission", fields: [previousApplicationId], references: [id], onDelete: SetNull)
+  resubmittedAs       OrganizationApplication? @relation("ApplicationResubmission")
+  organization        Organization?            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  reviewedBy          User?                    @relation("ApplicationReviewedBy", fields: [reviewedById], references: [id], onDelete: Restrict)
 
   submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1044,6 +1074,7 @@ model User {
   updatedEnergyUsage            EnergyUsageRecord[]         @relation("EnergyUsageUpdatedBy")
   energyAuditEvents             EnergyAuditEvent[]          @relation("EnergyAuditActor")
   fuelSettingsUpdates           Organization[]              @relation("FuelSettingsUpdatedBy")
+  changedOrganizationStatuses   OrganizationStatusHistory[] @relation("OrganizationStatusChangedBy")
   mobileAuthSessions            MobileAuthSession[]
   authorizedPreventiveOccurrences MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceAuthorizedBy")
   deferredPreventiveOccurrences   MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceDeferredBy")

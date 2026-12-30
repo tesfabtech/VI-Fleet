@@ -7,6 +7,7 @@ import {
   markApplicationUnderReview,
   rejectOrganizationApplication,
   reissueAdministratorInvitation,
+  remindAdministratorInvitation,
   type ApplicationActionState,
 } from "../actions";
 
@@ -64,9 +65,11 @@ function InvitationLink({
 export default function ApplicationActions({
   applicationId,
   status,
+  hasPendingInvitation = false,
 }: {
   applicationId: string;
   status: string;
+  hasPendingInvitation?: boolean;
 }) {
   const [reviewState, reviewAction, reviewPending] = useActionState(
     markApplicationUnderReview,
@@ -85,6 +88,9 @@ export default function ApplicationActions({
 
   const [invitationState, invitationAction, invitationPending] =
     useActionState(reissueAdministratorInvitation, initialState);
+
+  const [reminderState, reminderAction, reminderPending] =
+    useActionState(remindAdministratorInvitation, initialState);
 
   const actionable = status === "PENDING" || status === "UNDER_REVIEW";
   const alreadyApproved = status === "APPROVED";
@@ -151,6 +157,40 @@ export default function ApplicationActions({
                   )}
               </div>
             )}
+
+            {hasPendingInvitation && (
+              <div className="mt-5 border-t border-blue-100 pt-4">
+                <p className="text-xs leading-5 text-gray-600">
+                  An active unused administrator invitation is pending setup. You can send a reminder email without revoking the current token.
+                </p>
+                <form action={reminderAction} className="mt-3">
+                  <input
+                    type="hidden"
+                    name="applicationId"
+                    value={applicationId}
+                  />
+                  <button
+                    type="submit"
+                    disabled={reminderPending}
+                    className="rounded-lg border border-blue-300 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:cursor-wait disabled:opacity-60"
+                  >
+                    {reminderPending
+                      ? "Sending reminder..."
+                      : "Send setup reminder email"}
+                  </button>
+                </form>
+                {reminderState.message && (
+                  <p
+                    role="status"
+                    className={`mt-2 text-xs ${
+                      reminderState.success ? "text-green-700" : "text-red-700"
+                    }`}
+                  >
+                    {reminderState.message}
+                  </p>
+                )}
+              </div>
+            )}
           </section>
         )}
       </div>
@@ -200,8 +240,7 @@ export default function ApplicationActions({
       <section className="rounded-xl border border-red-200 p-5">
         <h2 className="font-semibold text-gray-900">Reject application</h2>
         <p className="mt-1 text-sm text-gray-500">
-          Record the reason for the decision. This is an internal review
-          note; it does not send an email to the applicant.
+          Enter only the concise rejection reason; the system automatically wraps it in the formal rejection email and displays it on the tracking page. Internal review notes remain private.
         </p>
 
         <form action={rejectAction} className="mt-4 space-y-4">
@@ -213,20 +252,38 @@ export default function ApplicationActions({
 
           <div>
             <label
-              htmlFor="rejection-notes"
-              className="mb-2 block text-sm font-medium text-gray-700"
+              htmlFor="rejection-reason"
+              className="mb-1.5 block text-sm font-medium text-gray-700"
             >
-              Rejection reason
+              Applicant rejection reason <span className="text-red-600">*</span>
+            </label>
+
+            <textarea
+              id="rejection-reason"
+              name="rejectionReason"
+              rows={3}
+              minLength={10}
+              maxLength={2000}
+              required
+              placeholder="Explain clearly why this application is being rejected (visible to applicant)..."
+              className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="rejection-notes"
+              className="mb-1.5 block text-sm font-medium text-gray-700"
+            >
+              Internal review notes (optional)
             </label>
 
             <textarea
               id="rejection-notes"
               name="reviewNotes"
-              rows={3}
-              minLength={10}
+              rows={2}
               maxLength={2000}
-              required
-              placeholder="Explain why this application is being rejected..."
+              placeholder="Private staff notes (never shown to applicants or included in emails)..."
               className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-red-500 focus:ring-2 focus:ring-red-100"
             />
           </div>

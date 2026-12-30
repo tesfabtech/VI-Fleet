@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { getOfficialDocumentSignedUrl } from "@/lib/organization-application/document-service";
+import { getAuthorizationContext } from "@/lib/rbac";
 import ApplicationActions from "./application-actions";
 
 function formatOrgType(type: string | null): string {
@@ -42,9 +42,9 @@ export default async function ApplicationDetailsPage({
     notFound();
   }
 
-  // Verify requester is a System Administrator before proceeding
-  const session = await auth();
-  if (!session?.user || session.user.role !== "SYSTEM_ADMINISTRATOR") {
+  // Verify requester is an active System Administrator before proceeding
+  const authContext = await getAuthorizationContext();
+  if (!authContext?.isSystemAdministrator) {
     notFound();
   }
 
@@ -52,6 +52,7 @@ export default async function ApplicationDetailsPage({
     where: { id },
     select: {
       id: true,
+      applicationNumber: true,
       organizationName: true,
       contactEmail: true,
       phone: true,
@@ -70,10 +71,25 @@ export default async function ApplicationDetailsPage({
       officialDocumentSize: true,
       status: true,
       paymentStatus: true,
+      rejectionReason: true,
       reviewNotes: true,
       submittedAt: true,
       reviewedAt: true,
       organizationId: true,
+      previousApplication: {
+        select: {
+          id: true,
+          applicationNumber: true,
+          status: true,
+        },
+      },
+      resubmittedAs: {
+        select: {
+          id: true,
+          applicationNumber: true,
+          status: true,
+        },
+      },
       organization: {
         select: {
           id: true,
@@ -87,23 +103,40 @@ export default async function ApplicationDetailsPage({
     notFound();
   }
 
-  // Generate short-lived signed URLs for the official document on the server
+  const hasPendingInvitation =
+    application.status === "APPROVED" && application.organizationId
+      ? Boolean(
+          await prisma.organizationInvitation.findFirst({
+            where: {
+              consumedAt: null,
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+              user: {
+                organizationId: application.organizationId,
+                role: "ORGANIZATION_ADMINISTRATOR",
+                status: "INACTIVE",
+                deletedAt: null,
+                passwordHash: null,
+                email: null,
+                pendingEmail: null,
+              },
+            },
+            select: { id: true },
+          }),
+        )
+      : false;
+
+  // Generate short-lived signed preview URL + use hardened authenticated download proxy
   let documentViewUrl: string | null = null;
-  let documentDownloadUrl: string | null = null;
+  const documentDownloadUrl = application.officialDocumentKey
+    ? `/api/admin/applications/${application.id}/document`
+    : null;
 
   if (application.officialDocumentKey) {
     try {
       documentViewUrl = await getOfficialDocumentSignedUrl(
         application.officialDocumentKey,
         { expiresIn: 900 },
-      );
-      documentDownloadUrl = await getOfficialDocumentSignedUrl(
-        application.officialDocumentKey,
-        {
-          expiresIn: 900,
-          download:
-            application.officialDocumentFileName || "official-document",
-        },
       );
     } catch (error) {
       console.error("Failed to generate official document signed URL:", error);
@@ -142,6 +175,37 @@ export default async function ApplicationDetailsPage({
             <h1 className="mt-1 text-2xl font-bold tracking-tight text-gray-950 sm:text-3xl">
               Application details
             </h1>
+
+            <p className="mt-1 font-mono text-xs font-semibold text-blue-700">
+              Reference: {application.applicationNumber}
+            </p>
+
+            {(application.previousApplication || application.resubmittedAs) && (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                {application.previousApplication ? (
+                  <Link
+                    href={`/admin/applications/${application.previousApplication.id}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 font-medium text-blue-800 hover:bg-blue-100"
+                  >
+                    Resubmitted from{" "}
+                    <span className="font-mono font-bold">
+                      {application.previousApplication.applicationNumber}
+                    </span>
+                  </Link>
+                ) : null}
+                {application.resubmittedAs ? (
+                  <Link
+                    href={`/admin/applications/${application.resubmittedAs.id}`}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 font-medium text-amber-900 hover:bg-amber-100"
+                  >
+                    Resubmitted as{" "}
+                    <span className="font-mono font-bold">
+                      {application.resubmittedAs.applicationNumber}
+                    </span>
+                  </Link>
+                ) : null}
+              </div>
+            )}
 
             <p className="mt-2 text-sm text-gray-500">
               Review the submitted organization information and official document before approval.
@@ -436,6 +500,31 @@ export default async function ApplicationDetailsPage({
             </div>
           </section>
 
+          {/* Applicant-facing rejection reason (when rejected) */}
+          {application.status === "REJECTED" && (
+            <section className="rounded-xl border border-red-200 bg-white shadow-sm">
+              <div className="border-b border-red-100 px-6 py-5">
+                <h2 className="font-semibold text-red-900">
+                  Applicant rejection reason
+                </h2>
+                <p className="mt-1 text-sm text-red-700">
+                  Visible to the applicant on the public tracking page and in the rejection email.
+                </p>
+              </div>
+              <div className="px-6 py-5">
+                {application.rejectionReason ? (
+                  <p className="whitespace-pre-wrap break-words text-sm leading-7 text-gray-800">
+                    {application.rejectionReason}
+                  </p>
+                ) : (
+                  <p className="text-sm text-gray-500">
+                    No public rejection reason recorded.
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* Review history and internal notes */}
           <section className="rounded-xl border border-gray-200 bg-white shadow-sm">
             <div className="border-b border-gray-100 px-6 py-5">
@@ -444,7 +533,7 @@ export default async function ApplicationDetailsPage({
               </h2>
 
               <p className="mt-1 text-sm text-gray-500">
-                Notes recorded by the System Administrator.
+                Internal notes recorded by the System Administrator. Never shared with applicants.
               </p>
             </div>
 
@@ -518,6 +607,7 @@ export default async function ApplicationDetailsPage({
               <ApplicationActions
                 applicationId={application.id}
                 status={application.status}
+                hasPendingInvitation={hasPendingInvitation}
               />
             </div>
           </div>

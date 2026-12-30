@@ -592,7 +592,7 @@ export async function rotateMobileSession(
       }
     | {
         ok: false;
-        error: UnauthorizedError | ConflictError;
+        error: UnauthorizedError | ForbiddenError | ConflictError;
       };
 
   const txResult: TxResult = await prisma.$transaction(async (tx) => {
@@ -633,6 +633,12 @@ export async function rotateMobileSession(
             expiresAt: true,
             revokedAt: true,
             revokedReason: true,
+            organization: {
+              select: {
+                status: true,
+                deletedAt: true,
+              },
+            },
           },
         },
         replacedByToken: {
@@ -750,6 +756,39 @@ export async function rotateMobileSession(
         error: new UnauthorizedError(
           "Refresh token has expired. Please sign in again.",
           "REFRESH_TOKEN_EXPIRED",
+        ),
+      };
+    }
+
+    // Block refresh and revoke session immediately when organization is restricted
+    // before minting any successor refresh token.
+    if (
+      !session.organization ||
+      session.organization.deletedAt !== null ||
+      session.organization.status !== "ACTIVE"
+    ) {
+      await tx.mobileAuthSession.updateMany({
+        where: { id: session.id, revokedAt: null },
+        data: { revokedAt: now, revokedReason: "ORGANIZATION_RESTRICTED" },
+      });
+      await tx.mobileRefreshToken.updateMany({
+        where: { sessionId: session.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      if (session.organization?.status === "SUSPENDED") {
+        return {
+          ok: false,
+          error: new ForbiddenError(
+            "Your organization has been suspended. Please contact your platform administrator.",
+            "ORGANIZATION_SUSPENDED",
+          ),
+        };
+      }
+      return {
+        ok: false,
+        error: new ForbiddenError(
+          "Your organization is inactive or not found.",
+          "ORGANIZATION_INACTIVE",
         ),
       };
     }
