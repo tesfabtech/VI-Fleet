@@ -1,6 +1,6 @@
 # Issue #87 — Final Implementation Report
 
-**Branch:** `feat/issue-87-fuel-maintenance-lifecycle`  
+**Branch:** `feat/issue-87-fuel-maintenance-lifecycle`
 **Base branch:** `main`
 
 ## 1. Commit History
