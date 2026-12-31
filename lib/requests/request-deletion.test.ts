@@ -295,6 +295,7 @@ test("1 & 2. Eligible un-acted requests (no workflow instance OR pending/cancell
   });
 
   // Confirm assigned eligible approver exists for Stage 1
+  assert.ok(started.firstStage);
   const stage1Approvers = await getEligibleApproverIdsForStage({
     organizationId: f.org.id,
     stageId: started.firstStage.id,

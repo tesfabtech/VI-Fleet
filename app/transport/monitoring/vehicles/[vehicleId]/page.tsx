@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { getAuthorizationContext } from "@/lib/rbac";
 import { getVehicleDetail } from "../../actions";
-import "../../transport-detail-pages.css";
+import "../../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

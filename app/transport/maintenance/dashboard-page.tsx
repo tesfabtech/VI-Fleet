@@ -57,26 +57,35 @@ export async function DashboardPage({ authContext, period, customFrom, customTo 
   };
 
   // Sample records for table (in real implementation, fetch from database with pagination)
+  // Transform sample records to match MaintenanceRecord interface
   const sampleRecords = [
     {
       id: "1",
-      reference: "MR-2024-001",
-      vehicleRegistration: "AA 31002",
-      maintenanceType: "PREVENTIVE",
-      description: "Regular service and oil change",
-      scheduledDate: new Date("2024-12-20"),
-      status: "COMPLETED",
-      verifiedCost: 15000,
+      title: "Regular service and oil change",
+      maintenanceType: "PREVENTIVE" as const,
+      maintenanceDate: new Date("2024-12-20"),
+      odometer: null,
+      cost: "15000",
+      serviceProvider: null,
+      status: "COMPLETED" as const,
+      vehicle: {
+        id: "v1",
+        registrationNumber: "AA 31002",
+      },
     },
     {
       id: "2",
-      reference: "MR-2024-002",
-      vehicleRegistration: "AA 32001",
-      maintenanceType: "CORRECTIVE",
-      description: "Brake system repair",
-      scheduledDate: new Date("2024-12-18"),
-      status: "IN_PROGRESS",
-      verifiedCost: null,
+      title: "Brake system repair",
+      maintenanceType: "CORRECTIVE" as const,
+      maintenanceDate: new Date("2024-12-18"),
+      odometer: null,
+      cost: null,
+      serviceProvider: null,
+      status: "IN_PROGRESS" as const,
+      vehicle: {
+        id: "v2",
+        registrationNumber: "AA 32001",
+      },
     },
   ];
 
@@ -106,7 +115,14 @@ export async function DashboardPage({ authContext, period, customFrom, customTo 
       </div>
 
       {/* KPI Cards */}
-      <MaintenanceKPICards data={kpisData} currency={currency} />
+      <MaintenanceKPICards
+        totalRecords={kpisData.totalRecords}
+        scheduled={kpisData.scheduled}
+        upcoming={kpisData.upcoming}
+        overdue={kpisData.overdue}
+        expenditure={formatCurrency(analytics?.kpis?.verifiedSpend ?? 0, currency)}
+        currency={currency}
+      />
 
       {/* Chart Section - 2 columns */}
       <div style={{

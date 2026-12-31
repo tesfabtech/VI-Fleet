@@ -2,11 +2,15 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { isFinalResponsibilityEligibleCategory } from "./categories";
 import {
   canCoverAllRolesWithDistinctApprovers,
   evaluateApproverEligibility,
+  evaluateFinalResponsibleEligibility,
+  evaluateRequesterStageEligibility,
   getEligibleApproverIdsForStage,
   getEligibleApproversWithRolesForStage,
+  getEligibleFinalResponsibleUserIds,
 } from "./eligibility";
 import {
   ApproverEligibilityError,
@@ -18,11 +22,15 @@ import {
   WorkflowNotFoundError,
   WorkflowValidationError,
 } from "./errors";
-import { getSystemDefaultWorkflow } from "./resolution";
+import {
+  getSystemDefaultWorkflow,
+  resolveDedicatedCategoryWorkflow,
+} from "./resolution";
 import type {
   ApprovalWorkflowWithVersion,
   CancelWorkflowInput,
   RecordDecisionInput,
+  RecordFinalResponsibilityDecisionInput,
   ResubmitWorkflowInput,
   SkipOptionalStageInput,
   StartWorkflowInstanceInput,
@@ -52,6 +60,46 @@ async function lockWorkflowInstance(
   if (!rows || rows.length === 0) {
     throw new WorkflowNotFoundError("Workflow instance not found.");
   }
+}
+
+/**
+ * Captures the actual approver display name and matched role name at decision
+ * time so future renames/deactivations do not corrupt historical approval chains.
+ */
+async function resolveApprovalDecisionIdentitySnapshots(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  approverId: string,
+  matchedRoleId: string | null,
+): Promise<{
+  approverNameSnapshot: string | null;
+  matchedRoleNameSnapshot: string | null;
+}> {
+  const approver = await tx.user.findFirst({
+    where: { id: approverId, organizationId },
+    select: { firstName: true, lastName: true, email: true },
+  });
+  const approverNameSnapshot = approver
+    ? `${approver.firstName} ${approver.lastName}`.trim() || approver.email
+    : null;
+
+  let matchedRoleNameSnapshot: string | null = null;
+  if (matchedRoleId) {
+    const role = await tx.organizationRole.findFirst({
+      where: { id: matchedRoleId, organizationId },
+      select: { name: true },
+    });
+    matchedRoleNameSnapshot = role?.name ?? null;
+  }
+
+  return {
+    approverNameSnapshot: approverNameSnapshot
+      ? approverNameSnapshot.slice(0, 200)
+      : null,
+    matchedRoleNameSnapshot: matchedRoleNameSnapshot
+      ? matchedRoleNameSnapshot.slice(0, 150)
+      : null,
+  };
 }
 
 /**
@@ -106,6 +154,15 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
     let workflow: ApprovalWorkflowWithVersion | null = null;
     if (resolvedWorkflow) {
       workflow = resolvedWorkflow;
+    } else if (
+      category === "FUEL_REQUEST" ||
+      category === "MAINTENANCE_REQUEST"
+    ) {
+      workflow = await resolveDedicatedCategoryWorkflow({
+        organizationId,
+        category,
+        tx,
+      });
     } else if (workflowType === "TRANSPORTATION_REQUEST") {
       const targetCategory = category ?? "NORMAL";
       const activeNormal = await tx.approvalWorkflow.findFirst({
@@ -205,13 +262,20 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
     }
 
     const activeStages = version.stages.filter((s) => s.deletedAt === null);
-    if (activeStages.length === 0) {
+    const resolvedCategory = category ?? workflow.category ?? null;
+    const isZeroStageEligible = isFinalResponsibilityEligibleCategory(resolvedCategory);
+
+    if (isZeroStageEligible && !version.finalResponsibleRoleId) {
+      throw new WorkflowValidationError(
+        `Published ${resolvedCategory} workflow version (v${version.versionNumber}) is missing a required final responsible role.`,
+      );
+    }
+
+    if (activeStages.length === 0 && !isZeroStageEligible) {
       throw new WorkflowValidationError(
         `Published workflow version (v${version.versionNumber}) has no active stages.`,
       );
     }
-
-    const firstStage = activeStages[0];
 
     const instance = await tx.approvalWorkflowInstance.create({
       data: {
@@ -224,7 +288,10 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         initiatingRoleId,
         departmentId: departmentId ?? null,
         requesterId,
-        currentStageId: firstStage.id,
+        evidenceVerificationRoleId: isZeroStageEligible
+          ? version.evidenceVerificationRoleId
+          : null,
+        currentStageId: null,
         currentCycleNumber: 1,
         status: "IN_PROGRESS",
       },
@@ -239,19 +306,6 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
         status: "IN_PROGRESS",
         startedById: requesterId,
         ...(requestSnapshot !== undefined ? { requestSnapshot } : {}),
-      },
-    });
-
-    const stageInstance = await tx.approvalStageInstance.create({
-      data: {
-        organizationId,
-        instanceId: instance.id,
-        cycleId: cycle.id,
-        cycleNumber: 1,
-        stageId: firstStage.id,
-        stageOrder: firstStage.stageOrder,
-        iteration: 1,
-        status: "IN_PROGRESS",
       },
     });
 
@@ -291,28 +345,39 @@ export async function startWorkflowInstance(input: StartWorkflowInstanceInput) {
       },
     });
 
-    await tx.approvalWorkflowEvent.create({
-      data: {
-        organizationId,
-        instanceId: instance.id,
-        stageInstanceId: stageInstance.id,
-        eventType: "STAGE_ENTERED",
-        actorId: requesterId,
-        toStatus: "IN_PROGRESS",
-        details: {
-          cycleNumber: 1,
-          stageId: firstStage.id,
-          stageName: firstStage.name,
-          stageOrder: firstStage.stageOrder,
-        },
-      },
+    const entryResult = await enterNextEligibleStageOrComplete({
+      tx,
+      organizationId,
+      instanceId: instance.id,
+      cycleId: cycle.id,
+      cycleNumber: 1,
+      stages: activeStages,
+      startIndex: 0,
+      requesterId,
+      departmentId: departmentId ?? null,
+      actorId: requesterId,
+      isWorkflowStart: true,
     });
 
     return {
-      instance,
-      cycle,
-      stageInstance,
-      firstStage,
+      outcome: entryResult.outcome,
+      instance: entryResult.instance,
+      cycle: entryResult.cycle ?? cycle,
+      stageInstance: entryResult.nextStageInstance,
+      firstStage: entryResult.activeStage,
+      skippedStageInstances: entryResult.skippedStageInstances,
+      finalResponsibleRoleId:
+        "finalResponsibleRoleId" in entryResult
+          ? entryResult.finalResponsibleRoleId
+          : null,
+      eligibleFinalUserIds:
+        "eligibleFinalUserIds" in entryResult
+          ? entryResult.eligibleFinalUserIds
+          : [],
+      missingEligibleUsers:
+        "missingEligibleUsers" in entryResult
+          ? entryResult.missingEligibleUsers
+          : false,
     };
   };
 
@@ -421,6 +486,16 @@ export async function getWorkflowInstanceState(params: {
       requesterId: instance.requesterId,
       departmentId: instance.departmentId,
     });
+  } else if (
+    instance.status === "FINAL_RESPONSIBILITY_PENDING" &&
+    instance.finalResponsibleRoleId
+  ) {
+    eligibleApproverIds = await getEligibleFinalResponsibleUserIds({
+      organizationId,
+      roleId: instance.finalResponsibleRoleId,
+      requesterId: instance.requesterId,
+      departmentId: instance.departmentId,
+    });
   }
 
   return {
@@ -431,7 +506,321 @@ export async function getWorkflowInstanceState(params: {
 }
 
 /**
- * Advances a workflow instance to the next stage within the active cycle, or completes
+ * Evaluates candidate workflow stages starting at `startIndex`. Any stage where the
+ * requester would otherwise qualify as an approver is automatically skipped (without
+ * creating any human ApprovalDecision or recording the requester as an approver).
+ * Enters the first non-conflicting stage, or completes the cycle and workflow as
+ * APPROVED if no remaining stage applies.
+ */
+async function enterNextEligibleStageOrComplete<
+  TStage extends { id: string; name: string; stageOrder: number },
+>(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  cycleId: string | null;
+  cycleNumber: number;
+  stages: TStage[];
+  startIndex: number;
+  requesterId: string;
+  departmentId: string | null;
+  actorId: string | null;
+  isWorkflowStart?: boolean;
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleId,
+    cycleNumber,
+    stages,
+    startIndex,
+    requesterId,
+    departmentId,
+    actorId,
+    isWorkflowStart = false,
+  } = params;
+
+  const now = new Date();
+  const skippedStageInstances = [];
+
+  for (let i = startIndex; i < stages.length; i++) {
+    const stage = stages[i];
+
+    const requesterEligibility = await evaluateRequesterStageEligibility({
+      organizationId,
+      stageId: stage.id,
+      requesterId,
+      departmentId,
+      tx,
+    });
+
+    if (requesterEligibility.eligible) {
+      const skippedStageInstance = await tx.approvalStageInstance.create({
+        data: {
+          organizationId,
+          instanceId,
+          cycleId,
+          cycleNumber,
+          stageId: stage.id,
+          stageOrder: stage.stageOrder,
+          iteration: cycleNumber,
+          status: "SKIPPED",
+          enteredAt: now,
+          completedAt: now,
+          decisionSummary:
+            "Automatically skipped to prevent requester self-approval",
+        },
+      });
+
+      await tx.approvalWorkflowEvent.create({
+        data: {
+          organizationId,
+          instanceId,
+          stageInstanceId: skippedStageInstance.id,
+          eventType: "STAGE_SKIPPED",
+          actorId: null,
+          fromStatus: "PENDING",
+          toStatus: "SKIPPED",
+          details: {
+            automatic: true,
+            skipType: "AUTO_SELF_APPROVAL_PREVENTION",
+            skipReason: "SELF_APPROVAL_PREVENTION",
+            reason:
+              "Stage automatically skipped to prevent requester self-approval because the requester is otherwise eligible to approve this stage.",
+            cycleNumber,
+            skippedStageId: stage.id,
+            stageName: stage.name,
+            stageOrder: stage.stageOrder,
+            requesterId,
+            matchedRoleIds: requesterEligibility.matchedRoleIds ?? [],
+          },
+        },
+      });
+
+      skippedStageInstances.push(skippedStageInstance);
+      continue;
+    }
+
+    const updatedInstance = await tx.approvalWorkflowInstance.update({
+      where: { id: instanceId },
+      data: {
+        currentStageId: stage.id,
+      },
+    });
+
+    const nextStageInstance = await tx.approvalStageInstance.create({
+      data: {
+        organizationId,
+        instanceId,
+        cycleId,
+        cycleNumber,
+        stageId: stage.id,
+        stageOrder: stage.stageOrder,
+        iteration: cycleNumber,
+        status: "IN_PROGRESS",
+        enteredAt: now,
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        stageInstanceId: nextStageInstance.id,
+        eventType: "STAGE_ENTERED",
+        actorId,
+        ...(isWorkflowStart ? {} : { fromStatus: "IN_PROGRESS" }),
+        toStatus: "IN_PROGRESS",
+        details: {
+          cycleNumber,
+          stageId: stage.id,
+          stageName: stage.name,
+          stageOrder: stage.stageOrder,
+        },
+      },
+    });
+
+    return {
+      outcome: "STAGE_ADVANCED" as const,
+      instance: updatedInstance,
+      cycle: null,
+      nextStageInstance,
+      activeStage: stage,
+      skippedStageInstances,
+    };
+  }
+
+  // All applicable intermediate stages are complete.
+  // For Fuel and Maintenance workflows whose pinned version configures a final
+  // responsible role, transition into explicit FINAL_RESPONSIBILITY_PENDING state.
+  // Transportation retains its fixed Transport Manager handover and is untouched.
+  const instanceMeta = await tx.approvalWorkflowInstance.findUniqueOrThrow({
+    where: { id: instanceId },
+    select: {
+      category: true,
+      workflowVersionId: true,
+      workflowVersion: {
+        select: {
+          versionNumber: true,
+          finalResponsibleRoleId: true,
+        },
+      },
+    },
+  });
+
+  const configuredFinalRoleId = instanceMeta.workflowVersion.finalResponsibleRoleId;
+  if (isFinalResponsibilityEligibleCategory(instanceMeta.category)) {
+    if (!configuredFinalRoleId) {
+      throw new WorkflowValidationError(
+        `This ${instanceMeta.category} workflow version (v${instanceMeta.workflowVersion.versionNumber}) is missing a configured final responsible role and cannot be automatically approved. Publish a valid workflow version with a final responsible role.`,
+      );
+    }
+
+    const eligibleFinalUserIds = await getEligibleFinalResponsibleUserIds({
+      organizationId,
+      roleId: configuredFinalRoleId,
+      requesterId,
+      departmentId,
+      tx,
+    });
+
+    const missingEligibleUsers = eligibleFinalUserIds.length === 0;
+    const blockedReason = missingEligibleUsers
+      ? "No eligible active users currently hold the configured final responsible role."
+      : null;
+
+    const updatedInstance = await tx.approvalWorkflowInstance.update({
+      where: { id: instanceId },
+      data: {
+        status: "FINAL_RESPONSIBILITY_PENDING",
+        currentStageId: null,
+        finalResponsibleRoleId: configuredFinalRoleId,
+        finalResponsibilityEnteredAt: now,
+        finalResponsibilityBlockedReason: blockedReason,
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        eventType: "FINAL_RESPONSIBILITY_ENTERED",
+        actorId: skippedStageInstances.length > 0 ? null : actorId,
+        fromStatus: "IN_PROGRESS",
+        toStatus: "FINAL_RESPONSIBILITY_PENDING",
+        details: {
+          cycleNumber,
+          category: instanceMeta.category,
+          workflowVersionId: instanceMeta.workflowVersionId,
+          versionNumber: instanceMeta.workflowVersion.versionNumber,
+          finalResponsibleRoleId: configuredFinalRoleId,
+          eligibleUserCount: eligibleFinalUserIds.length,
+          enteredAt: now.toISOString(),
+          ...(skippedStageInstances.length > 0
+            ? {
+                enteredViaAutoSkip: true,
+                skippedStageCount: skippedStageInstances.length,
+                skippedStageIds: skippedStageInstances.map((s) => s.stageId),
+              }
+            : {}),
+        },
+      },
+    });
+
+    if (missingEligibleUsers) {
+      await tx.approvalWorkflowEvent.create({
+        data: {
+          organizationId,
+          instanceId,
+          eventType: "FINAL_RESPONSIBILITY_NO_ELIGIBLE_USERS",
+          actorId: null,
+          fromStatus: "FINAL_RESPONSIBILITY_PENDING",
+          toStatus: "FINAL_RESPONSIBILITY_PENDING",
+          details: {
+            cycleNumber,
+            category: instanceMeta.category,
+            workflowVersionId: instanceMeta.workflowVersionId,
+            versionNumber: instanceMeta.workflowVersion.versionNumber,
+            finalResponsibleRoleId: configuredFinalRoleId,
+            problem: blockedReason,
+            detectedAt: now.toISOString(),
+          },
+        },
+      });
+    }
+
+    return {
+      outcome: "FINAL_RESPONSIBILITY_PENDING" as const,
+      instance: updatedInstance,
+      cycle: null,
+      nextStageInstance: null,
+      activeStage: null,
+      skippedStageInstances,
+      finalResponsibleRoleId: configuredFinalRoleId,
+      eligibleFinalUserIds,
+      missingEligibleUsers,
+    };
+  }
+
+  let updatedCycle = null;
+  if (cycleId) {
+    updatedCycle = await tx.approvalWorkflowCycle.update({
+      where: { id: cycleId },
+      data: {
+        status: "APPROVED",
+        completedAt: now,
+      },
+    });
+  }
+
+  const updatedInstance = await tx.approvalWorkflowInstance.update({
+    where: { id: instanceId },
+    data: {
+      status: "APPROVED",
+      completedAt: now,
+      currentStageId: null,
+    },
+  });
+
+  const autoCompleted = skippedStageInstances.length > 0;
+
+  await tx.approvalWorkflowEvent.create({
+    data: {
+      organizationId,
+      instanceId,
+      eventType: "INSTANCE_APPROVED",
+      actorId: autoCompleted ? null : actorId,
+      fromStatus: "IN_PROGRESS",
+      toStatus: "APPROVED",
+      details: {
+        cycleNumber,
+        completedAt: now.toISOString(),
+        ...(autoCompleted
+          ? {
+              autoCompleted: true,
+              completedViaAutoSkip: true,
+              skippedStageCount: skippedStageInstances.length,
+              skippedStageIds: skippedStageInstances.map((s) => s.stageId),
+            }
+          : {}),
+      },
+    },
+  });
+
+  return {
+    outcome: "WORKFLOW_APPROVED" as const,
+    instance: updatedInstance,
+    cycle: updatedCycle,
+    nextStageInstance: null,
+    activeStage: null,
+    skippedStageInstances,
+  };
+}
+
+/**
+ * Advances a workflow instance to the next eligible stage within the active cycle
+ * (automatically skipping any stage where the requester is eligible), or completes
  * both the cycle and workflow instance as APPROVED.
  */
 async function advanceWorkflowOrComplete(params: {
@@ -467,98 +856,22 @@ async function advanceWorkflowOrComplete(params: {
     },
   });
 
-  const nextStage = instance.workflowVersion.stages.find(
-    (s) => s.stageOrder > currentStageOrder,
-  );
+  const stages = instance.workflowVersion.stages;
+  const startIndex = stages.findIndex((s) => s.stageOrder > currentStageOrder);
 
-  const now = new Date();
-
-  if (!nextStage) {
-    if (cycleId) {
-      await tx.approvalWorkflowCycle.update({
-        where: { id: cycleId },
-        data: {
-          status: "APPROVED",
-          completedAt: now,
-        },
-      });
-    }
-
-    const updatedInstance = await tx.approvalWorkflowInstance.update({
-      where: { id: instanceId },
-      data: {
-        status: "APPROVED",
-        completedAt: now,
-        currentStageId: null,
-      },
-    });
-
-    await tx.approvalWorkflowEvent.create({
-      data: {
-        organizationId,
-        instanceId,
-        eventType: "INSTANCE_APPROVED",
-        actorId,
-        fromStatus: "IN_PROGRESS",
-        toStatus: "APPROVED",
-        details: {
-          cycleNumber,
-          completedAt: now.toISOString(),
-        },
-      },
-    });
-
-    return {
-      outcome: "WORKFLOW_APPROVED" as const,
-      instance: updatedInstance,
-      nextStageInstance: null,
-    };
-  }
-
-  const updatedInstance = await tx.approvalWorkflowInstance.update({
-    where: { id: instanceId },
-    data: {
-      currentStageId: nextStage.id,
-    },
+  return enterNextEligibleStageOrComplete({
+    tx,
+    organizationId,
+    instanceId,
+    cycleId,
+    cycleNumber,
+    stages,
+    startIndex: startIndex === -1 ? stages.length : startIndex,
+    requesterId: instance.requesterId,
+    departmentId: instance.departmentId,
+    actorId,
+    isWorkflowStart: false,
   });
-
-  const nextStageInstance = await tx.approvalStageInstance.create({
-    data: {
-      organizationId,
-      instanceId,
-      cycleId,
-      cycleNumber,
-      stageId: nextStage.id,
-      stageOrder: nextStage.stageOrder,
-      iteration: cycleNumber,
-      status: "IN_PROGRESS",
-      enteredAt: now,
-    },
-  });
-
-  await tx.approvalWorkflowEvent.create({
-    data: {
-      organizationId,
-      instanceId,
-      stageInstanceId: nextStageInstance.id,
-      eventType: "STAGE_ENTERED",
-      actorId,
-      fromStatus: "IN_PROGRESS",
-      toStatus: "IN_PROGRESS",
-      details: {
-        cycleNumber,
-        stageId: nextStage.id,
-        stageName: nextStage.name,
-        stageOrder: nextStage.stageOrder,
-      },
-    },
-  });
-
-  return {
-    outcome: "STAGE_ADVANCED" as const,
-    instance: updatedInstance,
-    nextStageInstance,
-  };
 }
 
 /**
@@ -664,6 +977,12 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
 
     const now = new Date();
     const matchedRoleId = eligibility.matchedRoleId ?? null;
+    const identitySnap = await resolveApprovalDecisionIdentitySnapshots(
+      tx,
+      organizationId,
+      approverId,
+      matchedRoleId,
+    );
 
     const decision = await tx.approvalDecision.create({
       data: {
@@ -673,6 +992,8 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
         cycleNumber: activeStageInstance.cycleNumber,
         approverId,
         matchedRoleId,
+        approverNameSnapshot: identitySnap.approverNameSnapshot,
+        matchedRoleNameSnapshot: identitySnap.matchedRoleNameSnapshot,
         decisionType,
         comment: comment?.trim() ?? null,
         decidedAt: now,
@@ -876,6 +1197,18 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
           stageInstance: activeStageInstance,
           instance: advanceResult.instance,
           nextStageInstance: advanceResult.nextStageInstance,
+          finalResponsibleRoleId:
+            "finalResponsibleRoleId" in advanceResult
+              ? advanceResult.finalResponsibleRoleId
+              : null,
+          eligibleFinalUserIds:
+            "eligibleFinalUserIds" in advanceResult
+              ? advanceResult.eligibleFinalUserIds
+              : [],
+          missingEligibleUsers:
+            "missingEligibleUsers" in advanceResult
+              ? advanceResult.missingEligibleUsers
+              : false,
         };
       }
 
@@ -1004,6 +1337,18 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
           stageInstance: activeStageInstance,
           instance: advanceResult.instance,
           nextStageInstance: advanceResult.nextStageInstance,
+          finalResponsibleRoleId:
+            "finalResponsibleRoleId" in advanceResult
+              ? advanceResult.finalResponsibleRoleId
+              : null,
+          eligibleFinalUserIds:
+            "eligibleFinalUserIds" in advanceResult
+              ? advanceResult.eligibleFinalUserIds
+              : [],
+          missingEligibleUsers:
+            "missingEligibleUsers" in advanceResult
+              ? advanceResult.missingEligibleUsers
+              : false,
         };
       }
     }
@@ -1011,6 +1356,229 @@ export async function recordApprovalDecision(input: RecordDecisionInput) {
     throw new WorkflowValidationError(
       `Unsupported decision type "${decisionType}".`,
     );
+  };
+
+  return callerTx ? run(callerTx) : prisma.$transaction(run);
+}
+
+/**
+ * Records the final responsibility decision (APPROVE or REJECT) on a Fuel or
+ * Maintenance workflow instance in FINAL_RESPONSIBILITY_PENDING status.
+ *
+ * Enforces:
+ * - Row-level locking (`FOR UPDATE`) and conditional status/null-decision update.
+ * - Revalidates acting user currently holds the configured active role in the org.
+ * - Self-approval prohibition.
+ * - Duplicate & concurrent decision prevention (at most one final decision per instance).
+ * - Preserves workflow version pinning & append-only audit history.
+ * - Never auto-fulfills Fuel or auto-completes Maintenance.
+ */
+export async function recordFinalResponsibilityDecision(
+  input: RecordFinalResponsibilityDecisionInput,
+) {
+  const {
+    organizationId,
+    instanceId,
+    approverId,
+    decisionType,
+    comment,
+    tx: callerTx,
+  } = input;
+
+  if (decisionType !== "APPROVE" && decisionType !== "REJECT") {
+    throw new WorkflowValidationError(
+      `Final responsibility only supports APPROVE or REJECT decisions (received "${decisionType}").`,
+    );
+  }
+
+  const trimmedComment = comment?.trim() || null;
+  if (decisionType === "REJECT" && (!trimmedComment || trimmedComment.length < 3)) {
+    throw new WorkflowValidationError(
+      "A rejection reason of at least 3 characters is required when rejecting at final responsibility.",
+    );
+  }
+
+  const run = async (tx: Prisma.TransactionClient) => {
+    await lockWorkflowInstance(tx, organizationId, instanceId);
+
+    const instance = await tx.approvalWorkflowInstance.findFirst({
+      where: { id: instanceId, organizationId },
+      include: {
+        workflowVersion: {
+          select: {
+            id: true,
+            versionNumber: true,
+            finalResponsibleRoleId: true,
+          },
+        },
+        cycles: {
+          orderBy: { cycleNumber: "desc" },
+          take: 1,
+        },
+      },
+    });
+
+    if (!instance) {
+      throw new WorkflowNotFoundError("Workflow instance not found.");
+    }
+
+    if (!isFinalResponsibilityEligibleCategory(instance.category)) {
+      throw new WorkflowValidationError(
+        "Final responsibility decisions are only supported for FUEL_REQUEST and MAINTENANCE_REQUEST workflows.",
+      );
+    }
+
+    if (instance.status !== "FINAL_RESPONSIBILITY_PENDING") {
+      if (instance.finalDecisionAt !== null) {
+        throw new DuplicateDecisionError(
+          "A final responsibility decision has already been recorded for this workflow instance.",
+        );
+      }
+      throw new StageNotActiveError(
+        `Cannot record final responsibility decision on a workflow with status "${instance.status}". Workflow must be in FINAL_RESPONSIBILITY_PENDING status.`,
+      );
+    }
+
+    if (instance.finalDecisionAt !== null) {
+      throw new DuplicateDecisionError(
+        "A final responsibility decision has already been recorded for this workflow instance.",
+      );
+    }
+
+    const requiredRoleId =
+      instance.finalResponsibleRoleId ??
+      instance.workflowVersion.finalResponsibleRoleId;
+
+    if (!requiredRoleId) {
+      throw new WorkflowValidationError(
+        "No final responsible role is configured on this workflow version.",
+      );
+    }
+
+    if (approverId === instance.requesterId) {
+      throw new SelfApprovalProhibitedError(
+        "Requesters are prohibited from making the final responsibility decision on their own requests.",
+      );
+    }
+
+    const eligibility = await evaluateFinalResponsibleEligibility({
+      organizationId,
+      roleId: requiredRoleId,
+      userId: approverId,
+      requesterId: instance.requesterId,
+      departmentId: instance.departmentId,
+      tx,
+    });
+
+    if (!eligibility.eligible) {
+      throw new ApproverEligibilityError(
+        eligibility.reason ??
+          "User is not authorized to make the final responsibility decision.",
+      );
+    }
+
+    const now = new Date();
+    const nextStatus = decisionType === "APPROVE" ? "APPROVED" : "REJECTED";
+
+    const affected = await tx.approvalWorkflowInstance.updateMany({
+      where: {
+        id: instanceId,
+        organizationId,
+        status: "FINAL_RESPONSIBILITY_PENDING",
+        finalDecisionAt: null,
+      },
+      data: {
+        status: nextStatus,
+        currentStageId: null,
+        completedAt: now,
+        finalResponsibleRoleId: requiredRoleId,
+        finalDecisionById: approverId,
+        finalDecisionType: decisionType,
+        finalDecisionComment: trimmedComment,
+        finalDecisionAt: now,
+        finalResponsibilityBlockedReason: null,
+      },
+    });
+
+    if (affected.count !== 1) {
+      throw new DuplicateDecisionError(
+        "A concurrent final responsibility decision was already recorded for this workflow instance.",
+      );
+    }
+
+    const latestCycle = instance.cycles[0] ?? null;
+    let updatedCycle = null;
+    if (latestCycle) {
+      updatedCycle = await tx.approvalWorkflowCycle.update({
+        where: { id: latestCycle.id },
+        data: {
+          status: nextStatus,
+          completedAt: now,
+        },
+      });
+    }
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        eventType: "FINAL_RESPONSIBILITY_DECISION_RECORDED",
+        actorId: approverId,
+        fromStatus: "FINAL_RESPONSIBILITY_PENDING",
+        toStatus: nextStatus,
+        details: {
+          decisionType,
+          comment: trimmedComment,
+          finalResponsibleRoleId: requiredRoleId,
+          finalResponsibleRoleName: eligibility.roleName ?? null,
+          workflowVersionId: instance.workflowVersionId,
+          versionNumber: instance.workflowVersion.versionNumber,
+          cycleNumber: instance.currentCycleNumber,
+          decidedAt: now.toISOString(),
+        },
+      },
+    });
+
+    await tx.approvalWorkflowEvent.create({
+      data: {
+        organizationId,
+        instanceId,
+        eventType:
+          decisionType === "APPROVE"
+            ? "FINAL_RESPONSIBILITY_APPROVED"
+            : "FINAL_RESPONSIBILITY_REJECTED",
+        actorId: approverId,
+        fromStatus: "FINAL_RESPONSIBILITY_PENDING",
+        toStatus: nextStatus,
+        details: {
+          cycleNumber: instance.currentCycleNumber,
+          finalResponsibleRoleId: requiredRoleId,
+          finalResponsibleRoleName: eligibility.roleName ?? null,
+          workflowVersionId: instance.workflowVersionId,
+          versionNumber: instance.workflowVersion.versionNumber,
+          ...(decisionType === "REJECT" ? { reason: trimmedComment } : {}),
+          ...(decisionType === "APPROVE" && trimmedComment
+            ? { comment: trimmedComment }
+            : {}),
+          completedAt: now.toISOString(),
+        },
+      },
+    });
+
+    const updatedInstance = await tx.approvalWorkflowInstance.findUniqueOrThrow({
+      where: { id: instanceId },
+    });
+
+    return {
+      outcome:
+        decisionType === "APPROVE"
+          ? ("WORKFLOW_APPROVED" as const)
+          : ("REJECTED" as const),
+      instance: updatedInstance,
+      cycle: updatedCycle,
+      finalResponsibleRoleId: requiredRoleId,
+      matchedRoleName: eligibility.roleName ?? null,
+    };
   };
 
   return callerTx ? run(callerTx) : prisma.$transaction(run);
@@ -1105,6 +1673,14 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
       throw new StageNotActiveError("Stage is no longer active.");
     }
 
+    const skipMatchedRoleId = eligibility.matchedRoleId ?? null;
+    const skipIdentitySnap = await resolveApprovalDecisionIdentitySnapshots(
+      tx,
+      organizationId,
+      actorId,
+      skipMatchedRoleId,
+    );
+
     const decision = await tx.approvalDecision.create({
       data: {
         organizationId,
@@ -1112,7 +1688,9 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
         stageInstanceId: activeStageInstance.id,
         cycleNumber: activeStageInstance.cycleNumber,
         approverId: actorId,
-        matchedRoleId: eligibility.matchedRoleId ?? null,
+        matchedRoleId: skipMatchedRoleId,
+        approverNameSnapshot: skipIdentitySnap.approverNameSnapshot,
+        matchedRoleNameSnapshot: skipIdentitySnap.matchedRoleNameSnapshot,
         decisionType: "SKIP",
         comment: reason.trim(),
         decidedAt: now,
@@ -1153,6 +1731,18 @@ export async function skipOptionalStage(input: SkipOptionalStageInput) {
       stage,
       instance: advanceResult.instance,
       nextStageInstance: advanceResult.nextStageInstance,
+      finalResponsibleRoleId:
+        "finalResponsibleRoleId" in advanceResult
+          ? advanceResult.finalResponsibleRoleId
+          : null,
+      eligibleFinalUserIds:
+        "eligibleFinalUserIds" in advanceResult
+          ? advanceResult.eligibleFinalUserIds
+          : [],
+      missingEligibleUsers:
+        "missingEligibleUsers" in advanceResult
+          ? advanceResult.missingEligibleUsers
+          : false,
     };
   };
 
@@ -1215,13 +1805,19 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
     }
 
     const stages = instance.workflowVersion.stages;
-    if (!stages || stages.length === 0) {
+    const isZeroStageEligible = isFinalResponsibilityEligibleCategory(instance.category);
+    if (isZeroStageEligible && !instance.workflowVersion.finalResponsibleRoleId) {
+      throw new WorkflowValidationError(
+        `Pinned ${instance.category} workflow version is missing a required final responsible role.`,
+      );
+    }
+    if ((!stages || stages.length === 0) && !isZeroStageEligible) {
       throw new StageNotActiveError(
         "No active workflow stages found on the pinned workflow version.",
       );
     }
 
-    const firstStage = stages[0];
+    const firstStage = stages[0] ?? null;
     const now = new Date();
     const nextCycleNumber = instance.currentCycleNumber + 1;
 
@@ -1229,7 +1825,7 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       where: { id: instanceId, status: "CHANGES_REQUESTED" },
       data: {
         status: "IN_PROGRESS",
-        currentStageId: firstStage.id,
+        currentStageId: null,
         currentCycleNumber: nextCycleNumber,
       },
     });
@@ -1254,29 +1850,10 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       },
     });
 
-    const newStageInstance = await tx.approvalStageInstance.create({
-      data: {
-        organizationId,
-        instanceId,
-        cycleId: newCycle.id,
-        cycleNumber: nextCycleNumber,
-        stageId: firstStage.id,
-        stageOrder: firstStage.stageOrder,
-        iteration: nextCycleNumber,
-        status: "IN_PROGRESS",
-        enteredAt: now,
-      },
-    });
-
-    const updatedInstance = await tx.approvalWorkflowInstance.findUniqueOrThrow({
-      where: { id: instanceId },
-    });
-
     await tx.approvalWorkflowEvent.create({
       data: {
         organizationId,
         instanceId,
-        stageInstanceId: newStageInstance.id,
         eventType: "REQUEST_RESUBMITTED",
         actorId: requesterId,
         fromStatus: "CHANGES_REQUESTED",
@@ -1285,8 +1862,9 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
           cycleNumber: nextCycleNumber,
           iteration: nextCycleNumber,
           comment: comment?.trim() ?? null,
-          restartedFromStageOrder: firstStage.stageOrder,
-          restartedFromStageName: firstStage.name,
+          restartedFromStageOrder: firstStage?.stageOrder ?? null,
+          restartedFromStageName: firstStage?.name ?? null,
+          directToFinalResponsibility: firstStage === null,
         },
       },
     });
@@ -1307,28 +1885,39 @@ export async function resubmitWorkflowInstance(input: ResubmitWorkflowInput) {
       },
     });
 
-    await tx.approvalWorkflowEvent.create({
-      data: {
-        organizationId,
-        instanceId,
-        stageInstanceId: newStageInstance.id,
-        eventType: "STAGE_ENTERED",
-        actorId: requesterId,
-        toStatus: "IN_PROGRESS",
-        details: {
-          cycleNumber: nextCycleNumber,
-          stageId: firstStage.id,
-          stageName: firstStage.name,
-          stageOrder: firstStage.stageOrder,
-        },
-      },
+    const entryResult = await enterNextEligibleStageOrComplete({
+      tx,
+      organizationId,
+      instanceId,
+      cycleId: newCycle.id,
+      cycleNumber: nextCycleNumber,
+      stages,
+      startIndex: 0,
+      requesterId: instance.requesterId,
+      departmentId: instance.departmentId,
+      actorId: requesterId,
+      isWorkflowStart: true,
     });
 
     return {
-      instance: updatedInstance,
-      cycle: newCycle,
-      stageInstance: newStageInstance,
-      firstStage,
+      outcome: entryResult.outcome,
+      instance: entryResult.instance,
+      cycle: entryResult.cycle ?? newCycle,
+      stageInstance: entryResult.nextStageInstance,
+      firstStage: entryResult.activeStage,
+      skippedStageInstances: entryResult.skippedStageInstances,
+      finalResponsibleRoleId:
+        "finalResponsibleRoleId" in entryResult
+          ? entryResult.finalResponsibleRoleId
+          : null,
+      eligibleFinalUserIds:
+        "eligibleFinalUserIds" in entryResult
+          ? entryResult.eligibleFinalUserIds
+          : [],
+      missingEligibleUsers:
+        "missingEligibleUsers" in entryResult
+          ? entryResult.missingEligibleUsers
+          : false,
     };
   };
 

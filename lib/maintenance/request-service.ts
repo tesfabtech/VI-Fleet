@@ -2,17 +2,31 @@ import "server-only";
 
 import { Prisma, type MaintenanceRequestStatus, type MaintenanceType, type MaintenanceUrgency } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { issueApprovalCertificateInTx } from "@/lib/workflow/approval-certificate-service";
 import {
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "@/lib/driver-trip/types";
 import { isPreventiveMaintenanceEligible } from "./business-logic";
+import { lockDriverRows, lockVehicleRows } from "@/lib/trips/scheduling-service";
 import {
   PERMISSIONS,
   requireAuthorizationContext,
 } from "@/lib/rbac";
-import { createIdempotentAlert } from "@/lib/workflow/notifications";
+import {
+  createIdempotentAlert,
+  notifyFinalResponsibilityEntered,
+  notifyFinalResponsibilityMissingUsers,
+  notifyOperationalWorkflowApproved,
+  notifyStageEntered,
+  notifyWorkflowRejected,
+  recordApprovalDecision,
+  resolveDedicatedCategoryWorkflow,
+  resubmitWorkflowInstance,
+  startWorkflowInstance,
+} from "@/lib/workflow";
 
 export interface MaintenanceActor {
   userId: string;
@@ -112,6 +126,538 @@ async function lockMaintenanceRequestRow(
 }
 
 /**
+ * Shared helper that atomically starts the dedicated MAINTENANCE_REQUEST approval
+ * workflow for a corrective maintenance request inside the caller's transaction.
+ * Rejects creation if no active dedicated MAINTENANCE_REQUEST workflow exists.
+ */
+export async function startCorrectiveMaintenanceWorkflowInTx(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  requesterId: string;
+  requestId: string;
+  title: string;
+  description?: string | null;
+  vehicleId: string;
+  vehicleRegistration?: string | null;
+  issueCategory?: string | null;
+  urgency?: string | null;
+  estimatedCost?: Prisma.Decimal | null;
+  odometer?: Prisma.Decimal | null;
+  preferredServiceDate?: Date | null;
+  driverId?: string | null;
+  beneficiaryId?: string | null;
+  requestedDate: Date;
+}) {
+  const {
+    tx,
+    organizationId,
+    requesterId,
+    requestId,
+    title,
+    description,
+    vehicleId,
+    vehicleRegistration,
+    issueCategory,
+    urgency,
+    estimatedCost,
+    odometer,
+    preferredServiceDate,
+    driverId,
+    beneficiaryId,
+    requestedDate,
+  } = params;
+
+  const dedicatedWorkflow = await resolveDedicatedCategoryWorkflow({
+    organizationId,
+    category: "MAINTENANCE_REQUEST",
+    tx,
+  });
+
+  const requestSnapshot: Prisma.InputJsonValue = {
+    vehicleId,
+    vehicleRegistration: vehicleRegistration ?? null,
+    maintenanceType: "CORRECTIVE",
+    title,
+    description: description ?? null,
+    issueCategory: issueCategory ?? null,
+    urgency: urgency ?? "MEDIUM",
+    estimatedCost: estimatedCost ? estimatedCost.toString() : null,
+    odometer: odometer ? odometer.toString() : null,
+    preferredServiceDate: preferredServiceDate
+      ? preferredServiceDate.toISOString()
+      : null,
+    requestedDate: requestedDate.toISOString(),
+    driverId: driverId ?? null,
+    beneficiaryId: beneficiaryId ?? null,
+  };
+
+  const started = await startWorkflowInstance({
+    organizationId,
+    workflowType: "TRANSPORTATION_REQUEST",
+    category: "MAINTENANCE_REQUEST",
+    entityType: "MAINTENANCE_REQUEST",
+    entityId: requestId,
+    requesterId,
+    departmentId: null,
+    requestSnapshot,
+    tx,
+    resolvedWorkflow: dedicatedWorkflow,
+  });
+
+  if (started.stageInstance && started.firstStage) {
+    await notifyStageEntered({
+      tx,
+      organizationId,
+      instanceId: started.instance.id,
+      stageInstanceId: started.stageInstance.id,
+      stageId: started.firstStage.id,
+      stageName: started.firstStage.name,
+      stageOrder: started.firstStage.stageOrder,
+      cycleNumber: started.cycle.cycleNumber,
+      requesterId,
+      departmentId: null,
+      requestPurpose: title,
+      requestEntityId: requestId,
+      entityType: "MAINTENANCE_REQUEST",
+      isResubmission: false,
+    });
+    return { workflowInstance: started.instance, autoApproved: false };
+  }
+
+  if (
+    started.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+    started.finalResponsibleRoleId
+  ) {
+    if (started.missingEligibleUsers) {
+      await notifyFinalResponsibilityMissingUsers({
+        tx,
+        organizationId,
+        instanceId: started.instance.id,
+        workflowId: started.instance.workflowId,
+        cycleNumber: started.cycle.cycleNumber,
+        finalResponsibleRoleId: started.finalResponsibleRoleId,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: requestId,
+        requestTitle: title,
+      });
+    } else {
+      await notifyFinalResponsibilityEntered({
+        tx,
+        organizationId,
+        instanceId: started.instance.id,
+        cycleNumber: started.cycle.cycleNumber,
+        finalResponsibleRoleId: started.finalResponsibleRoleId,
+        requesterId,
+        departmentId: null,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: requestId,
+        requestTitle: title,
+        eligibleUserIds: started.eligibleFinalUserIds,
+      });
+    }
+    return { workflowInstance: started.instance, autoApproved: false };
+  }
+
+  if (started.outcome === "WORKFLOW_APPROVED") {
+    // Phase 1 all-stage automatic skip: never fabricate a human approver.
+    const approved = await tx.maintenanceRequest.update({
+      where: { id: requestId },
+      data: {
+        status: "APPROVED",
+        approvedById: null,
+        approvedAt: started.instance.completedAt ?? new Date(),
+        rejectionReason: null,
+      },
+    });
+
+    await issueApprovalCertificateInTx({
+      tx,
+      organizationId,
+      domain: "MAINTENANCE_REQUEST",
+      requestId,
+      workflowInstanceId: started.instance.id,
+      cycleNumber: started.cycle.cycleNumber,
+      issuedById: null,
+      approvalMode: "AUTO_APPROVED",
+      issuedAt: approved.approvedAt ?? new Date(),
+      issuerNote: "Automatic approval (all stages skipped / self-approval prevention)",
+    });
+
+    await notifyOperationalWorkflowApproved({
+      tx,
+      organizationId,
+      instanceId: started.instance.id,
+      cycleNumber: started.cycle.cycleNumber,
+      actorName: "System (automatic self-approval prevention)",
+      requesterId,
+      entityType: "MAINTENANCE_REQUEST",
+      requestEntityId: requestId,
+      requestTitle: title,
+      actionUrl: `/transport/maintenance/requests/${requestId}`,
+    });
+
+    return { workflowInstance: started.instance, autoApproved: true, updatedRequest: approved };
+  }
+
+  return { workflowInstance: started.instance, autoApproved: false };
+}
+
+export interface ResubmitCorrectiveMaintenanceRequestInput {
+  requestId: string;
+  title?: string;
+  description?: string | null;
+  issueCategory?: string | null;
+  urgency?: MaintenanceUrgency;
+  estimatedCost?: number | string | null;
+  odometer?: number | string | null;
+  preferredServiceDate?: Date | string | null;
+  comment?: string | null;
+}
+
+/**
+ * Shared atomic helper to resubmit a CHANGES_REQUESTED corrective maintenance request.
+ * Reuses the existing workflow instance and pinned published version, starts a new
+ * approval cycle, preserves prior cycle history, and handles Phase 1 auto-skip completion.
+ */
+export async function resubmitCorrectiveMaintenanceRequestInTx(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  requesterId: string;
+  input: ResubmitCorrectiveMaintenanceRequestInput;
+}) {
+  const { tx, organizationId, requesterId, input } = params;
+
+  await lockMaintenanceRequestRow(tx, organizationId, input.requestId);
+
+  const existing = await tx.maintenanceRequest.findFirst({
+    where: {
+      id: input.requestId,
+      organizationId,
+      deletedAt: null,
+    },
+    include: {
+      vehicle: { select: { id: true, registrationNumber: true, currentOdometer: true } },
+    },
+  });
+
+  if (!existing) {
+    throw new NotFoundError(
+      "Maintenance request not found or does not belong to your organization.",
+    );
+  }
+
+  if (existing.maintenanceType !== "CORRECTIVE") {
+    throw new ValidationError(
+      "Only corrective maintenance requests use this workflow resubmission path.",
+    );
+  }
+
+  if (existing.requestedById !== requesterId) {
+    throw new ValidationError(
+      "Only the original requester may resubmit this maintenance request.",
+    );
+  }
+
+  if (existing.status !== "CHANGES_REQUESTED") {
+    throw new ConflictError(
+      `Only CHANGES_REQUESTED corrective maintenance requests can be resubmitted (current status: ${existing.status}).`,
+    );
+  }
+
+  if (existing.linkedRecordId) {
+    throw new ConflictError(
+      "Cannot resubmit a maintenance request after execution work has been recorded.",
+    );
+  }
+
+  const nextTitle = input.title !== undefined ? input.title.trim() : existing.title;
+  if (!nextTitle || nextTitle.length < 3) {
+    throw new ValidationError("Title must be at least 3 characters.");
+  }
+
+  const nextDescription =
+    input.description !== undefined ? input.description : existing.description;
+  const nextIssueCategory =
+    input.issueCategory !== undefined ? input.issueCategory : existing.issueCategory;
+  const nextUrgency = input.urgency ?? existing.urgency;
+
+  let nextEstimatedCost = existing.estimatedCost;
+  if (input.estimatedCost !== undefined) {
+    if (input.estimatedCost === null) {
+      nextEstimatedCost = null;
+    } else {
+      const numericCost = Number(input.estimatedCost);
+      if (!Number.isFinite(numericCost) || numericCost < 0) {
+        throw new ValidationError(
+          "Estimated cost must be a finite non-negative number.",
+        );
+      }
+      nextEstimatedCost = new Prisma.Decimal(input.estimatedCost);
+    }
+  }
+
+  let nextOdometer = existing.odometer;
+  if (input.odometer !== undefined) {
+    if (input.odometer === null) {
+      nextOdometer = null;
+    } else {
+      const numericOdo = Number(input.odometer);
+      if (!Number.isFinite(numericOdo) || numericOdo <= 0) {
+        throw new ValidationError(
+          "Odometer reading must be a finite positive number.",
+        );
+      }
+      nextOdometer = new Prisma.Decimal(input.odometer);
+    }
+  }
+
+  let nextPreferredServiceDate = existing.preferredServiceDate;
+  if (input.preferredServiceDate !== undefined) {
+    if (input.preferredServiceDate === null) {
+      nextPreferredServiceDate = null;
+    } else {
+      const parsedDate =
+        input.preferredServiceDate instanceof Date
+          ? input.preferredServiceDate
+          : new Date(input.preferredServiceDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new ValidationError("Invalid preferred service date.");
+      }
+      nextPreferredServiceDate = parsedDate;
+    }
+  }
+
+  const wfInstance = await tx.approvalWorkflowInstance.findFirst({
+    where: {
+      organizationId,
+      entityType: "MAINTENANCE_REQUEST",
+      entityId: existing.id,
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  if (!wfInstance) {
+    throw new ConflictError(
+      "This corrective maintenance request has no associated approval workflow instance and cannot be resubmitted.",
+    );
+  }
+
+  const requestSnapshot: Prisma.InputJsonValue = {
+    vehicleId: existing.vehicleId,
+    vehicleRegistration: existing.vehicle.registrationNumber,
+    maintenanceType: "CORRECTIVE",
+    title: nextTitle,
+    description: nextDescription ?? null,
+    issueCategory: nextIssueCategory ?? null,
+    urgency: nextUrgency,
+    estimatedCost: nextEstimatedCost ? nextEstimatedCost.toString() : null,
+    odometer: nextOdometer ? nextOdometer.toString() : null,
+    preferredServiceDate: nextPreferredServiceDate
+      ? nextPreferredServiceDate.toISOString()
+      : null,
+    requestedDate: existing.requestedDate.toISOString(),
+    driverId: existing.driverId ?? null,
+    beneficiaryId: existing.beneficiaryId ?? null,
+  };
+
+  const resubmitted = await resubmitWorkflowInstance({
+    organizationId,
+    instanceId: wfInstance.id,
+    requesterId,
+    comment: input.comment?.trim() || undefined,
+    requestSnapshot,
+    tx,
+  });
+
+  if (resubmitted.stageInstance && resubmitted.firstStage) {
+    const updated = await tx.maintenanceRequest.update({
+      where: { id: existing.id },
+      data: {
+        title: nextTitle,
+        description: nextDescription,
+        issueCategory: nextIssueCategory,
+        urgency: nextUrgency,
+        estimatedCost: nextEstimatedCost,
+        odometer: nextOdometer,
+        preferredServiceDate: nextPreferredServiceDate,
+        status: "PENDING",
+        rejectionReason: null,
+      },
+    });
+
+    await notifyStageEntered({
+      tx,
+      organizationId,
+      instanceId: wfInstance.id,
+      stageInstanceId: resubmitted.stageInstance.id,
+      stageId: resubmitted.firstStage.id,
+      stageName: resubmitted.firstStage.name,
+      stageOrder: resubmitted.firstStage.stageOrder,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      requesterId,
+      departmentId: wfInstance.departmentId,
+      requestPurpose: nextTitle,
+      requestEntityId: existing.id,
+      entityType: "MAINTENANCE_REQUEST",
+      isResubmission: true,
+    });
+
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: false,
+    };
+  }
+
+  if (
+    resubmitted.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+    resubmitted.finalResponsibleRoleId
+  ) {
+    const updated = await tx.maintenanceRequest.update({
+      where: { id: existing.id },
+      data: {
+        title: nextTitle,
+        description: nextDescription,
+        issueCategory: nextIssueCategory,
+        urgency: nextUrgency,
+        estimatedCost: nextEstimatedCost,
+        odometer: nextOdometer,
+        preferredServiceDate: nextPreferredServiceDate,
+        status: "PENDING",
+        rejectionReason: null,
+      },
+    });
+
+    if (resubmitted.missingEligibleUsers) {
+      await notifyFinalResponsibilityMissingUsers({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        workflowId: wfInstance.workflowId,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        finalResponsibleRoleId: resubmitted.finalResponsibleRoleId,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: nextTitle,
+      });
+    } else {
+      await notifyFinalResponsibilityEntered({
+        tx,
+        organizationId,
+        instanceId: wfInstance.id,
+        cycleNumber: resubmitted.cycle.cycleNumber,
+        finalResponsibleRoleId: resubmitted.finalResponsibleRoleId,
+        requesterId,
+        departmentId: wfInstance.departmentId,
+        entityType: "MAINTENANCE_REQUEST",
+        requestEntityId: existing.id,
+        requestTitle: nextTitle,
+        eligibleUserIds: resubmitted.eligibleFinalUserIds,
+      });
+    }
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: false,
+    };
+  }
+
+  if (resubmitted.outcome === "WORKFLOW_APPROVED") {
+    const updated = await tx.maintenanceRequest.update({
+      where: { id: existing.id },
+      data: {
+        title: nextTitle,
+        description: nextDescription,
+        issueCategory: nextIssueCategory,
+        urgency: nextUrgency,
+        estimatedCost: nextEstimatedCost,
+        odometer: nextOdometer,
+        preferredServiceDate: nextPreferredServiceDate,
+        status: "APPROVED",
+        approvedById: null,
+        approvedAt: resubmitted.instance.completedAt ?? new Date(),
+        rejectionReason: null,
+      },
+    });
+
+    await issueApprovalCertificateInTx({
+      tx,
+      organizationId,
+      domain: "MAINTENANCE_REQUEST",
+      requestId: existing.id,
+      workflowInstanceId: resubmitted.instance.id,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      issuedById: null,
+      approvalMode: "AUTO_APPROVED",
+      issuedAt: updated.approvedAt ?? new Date(),
+      issuerNote: "Automatic approval on resubmission",
+    });
+
+    await notifyOperationalWorkflowApproved({
+      tx,
+      organizationId,
+      instanceId: wfInstance.id,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      actorName: "System (automatic self-approval prevention)",
+      requesterId,
+      entityType: "MAINTENANCE_REQUEST",
+      requestEntityId: existing.id,
+      requestTitle: nextTitle,
+      actionUrl: `/transport/maintenance/requests/${existing.id}`,
+    });
+
+    return {
+      request: updated,
+      workflowInstance: resubmitted.instance,
+      cycle: resubmitted.cycle,
+      autoApproved: true,
+    };
+  }
+
+  throw new ConflictError(
+    `Unexpected workflow outcome "${resubmitted.outcome}" when resubmitting maintenance request.`,
+  );
+}
+
+/**
+ * Resubmit a CHANGES_REQUESTED corrective maintenance request into a new approval cycle
+ * on its existing workflow instance.
+ */
+export async function resubmitCorrectiveMaintenanceRequest(
+  organizationId: string,
+  actor: MaintenanceActor,
+  input: ResubmitCorrectiveMaintenanceRequestInput,
+) {
+  const context = await requireAuthorizationContext();
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ForbiddenError(
+      "Organization context does not match the authenticated user.",
+    );
+  }
+  if (actor.userId !== context.userId) {
+    throw new ForbiddenError(
+      "Actor identity does not match the authenticated user.",
+    );
+  }
+  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_CREATE, {
+    organizationId,
+  });
+
+  return prisma.$transaction(
+    (tx) =>
+      resubmitCorrectiveMaintenanceRequestInTx({
+        tx,
+        organizationId,
+        requesterId: actor.userId,
+        input,
+      }),
+    { timeout: 15000, maxWait: 10000 },
+  );
+}
+
+/**
  * Create a maintenance request. Can link to an existing MaintenanceSchedule
  * or MaintenanceRecord. Request remains distinct from both.
  */
@@ -139,6 +685,12 @@ export async function createMaintenanceRequest(
       if (existing) {
         return { request: existing, deduplicated: true };
       }
+    }
+
+    // Acquire shared row locks in global order (vehicles → drivers) before reading/validating
+    await lockVehicleRows(tx, organizationId, [input.vehicleId]);
+    if (input.driverId) {
+      await lockDriverRows(tx, organizationId, [input.driverId]);
     }
 
     // Validate vehicle exists and belongs to organization
@@ -350,6 +902,34 @@ export async function createMaintenanceRequest(
       idempotencyKey: `mr:${created.id}:submitted:${actor.userId}`,
     });
 
+    // Only CORRECTIVE maintenance requests enter the dedicated approval workflow.
+    if (input.maintenanceType === "CORRECTIVE") {
+      const wfResult = await startCorrectiveMaintenanceWorkflowInTx({
+        tx,
+        organizationId,
+        requesterId: actor.userId,
+        requestId: created.id,
+        title: requestTitle,
+        description: created.description,
+        vehicleId: vehicle.id,
+        vehicleRegistration: vehicle.registrationNumber,
+        issueCategory: input.issueCategory ?? null,
+        urgency: input.urgency ?? "MEDIUM",
+        estimatedCost,
+        odometer: created.odometer,
+        preferredServiceDate: created.preferredServiceDate,
+        driverId: created.driverId,
+        beneficiaryId: created.beneficiaryId,
+        requestedDate: created.requestedDate,
+      });
+
+      return {
+        request: wfResult.updatedRequest ?? created,
+        deduplicated: false,
+        workflowInstance: wfResult.workflowInstance,
+      };
+    }
+
     return { request: created, deduplicated: false };
   }, { timeout: 15000, maxWait: 10000 });
 }
@@ -407,43 +987,180 @@ export async function decideMaintenanceRequest(
       }
     }
 
-    const now = new Date();
-    const updated = await tx.maintenanceRequest.update({
-      where: { id: existing.id },
-      data: {
-        status: input.action === "APPROVE" ? "APPROVED" : "REJECTED",
-        approvedById: actor.userId,
-        approvedAt: now,
-        rejectionReason:
-          input.action === "REJECT" ? input.reason?.trim() ?? null : null,
-      },
-    });
+    // Corrective maintenance decisions must go through the workflow engine.
+    if (existing.maintenanceType === "CORRECTIVE") {
+      const wfInstance = await tx.approvalWorkflowInstance.findFirst({
+        where: {
+          organizationId,
+          entityType: "MAINTENANCE_REQUEST",
+          entityId: existing.id,
+        },
+        orderBy: { createdAt: "desc" },
+      });
 
-    // Notify the requester of the approval/rejection decision
-    await createIdempotentAlert({
-      tx,
-      organizationId,
-      recipientUserId: existing.requestedById,
-      alertType:
-        input.action === "APPROVE"
-          ? "MAINTENANCE_REQUEST_APPROVED"
-          : "MAINTENANCE_REQUEST_REJECTED",
-      severity: input.action === "APPROVE" ? "INFO" : "WARNING",
-      title:
-        input.action === "APPROVE"
-          ? `Maintenance Request Approved: ${existing.title}`
-          : `Maintenance Request Rejected: ${existing.title}`,
-      message:
-        input.action === "APPROVE"
-          ? `Your maintenance request "${existing.title}" has been approved.`
-          : `Your maintenance request "${existing.title}" was rejected. Reason: ${input.reason?.trim() ?? "No reason provided."}`,
-      entityType: "MAINTENANCE_REQUEST",
-      entityId: existing.id,
-      actionUrl: `/transport/maintenance/requests/${existing.id}`,
-      idempotencyKey: `mr:${existing.id}:decided:${actor.userId}`,
-    });
+      if (!wfInstance) {
+        throw new ConflictError(
+          "This corrective maintenance request has no associated approval workflow instance and cannot be decided directly.",
+        );
+      }
 
-    return updated;
+      if (wfInstance.status === "FINAL_RESPONSIBILITY_PENDING") {
+        throw new ConflictError(
+          `This corrective maintenance request has completed all intermediate approval stages and is pending a final responsibility decision. Use the final responsibility ${input.action.toLowerCase()} action instead.`,
+        );
+      }
+
+      const trimmedReason = input.reason?.trim() ?? null;
+      const decisionResult = await recordApprovalDecision({
+        organizationId,
+        instanceId: wfInstance.id,
+        approverId: actor.userId,
+        decisionType: input.action,
+        comment: trimmedReason,
+        tx,
+      });
+
+      if (
+        decisionResult.outcome === "STAGE_ADVANCED" &&
+        decisionResult.nextStageInstance
+      ) {
+        const nextStage = await tx.approvalWorkflowStage.findUnique({
+          where: { id: decisionResult.nextStageInstance.stageId },
+          select: { id: true, name: true, stageOrder: true },
+        });
+        if (nextStage) {
+          await notifyStageEntered({
+            tx,
+            organizationId,
+            instanceId: wfInstance.id,
+            stageInstanceId: decisionResult.nextStageInstance.id,
+            stageId: nextStage.id,
+            stageName: nextStage.name,
+            stageOrder: nextStage.stageOrder,
+            cycleNumber: decisionResult.nextStageInstance.cycleNumber,
+            requesterId: existing.requestedById,
+            departmentId: wfInstance.departmentId,
+            requestPurpose: existing.title,
+            requestEntityId: existing.id,
+            entityType: "MAINTENANCE_REQUEST",
+            isResubmission: false,
+          });
+        }
+        return existing;
+      }
+
+      if (
+        decisionResult.outcome === "FINAL_RESPONSIBILITY_PENDING" &&
+        decisionResult.finalResponsibleRoleId
+      ) {
+        if (decisionResult.missingEligibleUsers) {
+          await notifyFinalResponsibilityMissingUsers({
+            tx,
+            organizationId,
+            instanceId: wfInstance.id,
+            workflowId: wfInstance.workflowId,
+            cycleNumber: decisionResult.stageInstance.cycleNumber,
+            finalResponsibleRoleId: decisionResult.finalResponsibleRoleId,
+            entityType: "MAINTENANCE_REQUEST",
+            requestEntityId: existing.id,
+            requestTitle: existing.title,
+          });
+        } else {
+          await notifyFinalResponsibilityEntered({
+            tx,
+            organizationId,
+            instanceId: wfInstance.id,
+            cycleNumber: decisionResult.stageInstance.cycleNumber,
+            finalResponsibleRoleId: decisionResult.finalResponsibleRoleId,
+            requesterId: existing.requestedById,
+            departmentId: wfInstance.departmentId,
+            entityType: "MAINTENANCE_REQUEST",
+            requestEntityId: existing.id,
+            requestTitle: existing.title,
+            eligibleUserIds: decisionResult.eligibleFinalUserIds,
+          });
+        }
+        return existing;
+      }
+
+      if (decisionResult.outcome === "WORKFLOW_APPROVED") {
+        const now = new Date();
+        const updated = await tx.maintenanceRequest.update({
+          where: { id: existing.id },
+          data: {
+            status: "APPROVED",
+            approvedById: actor.userId,
+            approvedAt: now,
+            rejectionReason: null,
+          },
+        });
+
+        await issueApprovalCertificateInTx({
+          tx,
+          organizationId,
+          domain: "MAINTENANCE_REQUEST",
+          requestId: existing.id,
+          workflowInstanceId: wfInstance.id,
+          cycleNumber: decisionResult.stageInstance.cycleNumber,
+          issuedById: actor.userId,
+          approvalMode: "HUMAN_APPROVAL",
+          issuedAt: now,
+        });
+
+        await notifyOperationalWorkflowApproved({
+          tx,
+          organizationId,
+          instanceId: wfInstance.id,
+          cycleNumber: decisionResult.stageInstance.cycleNumber,
+          actorName: actor.actorLabel,
+          requesterId: existing.requestedById,
+          entityType: "MAINTENANCE_REQUEST",
+          requestEntityId: existing.id,
+          requestTitle: existing.title,
+          actionUrl: `/transport/maintenance/requests/${existing.id}`,
+        });
+
+        return updated;
+      }
+
+      if (decisionResult.outcome === "REJECTED") {
+        const now = new Date();
+        const updated = await tx.maintenanceRequest.update({
+          where: { id: existing.id },
+          data: {
+            status: "REJECTED",
+            approvedById: actor.userId,
+            approvedAt: now,
+            rejectionReason: trimmedReason,
+          },
+        });
+
+        await notifyWorkflowRejected({
+          tx,
+          organizationId,
+          instanceId: wfInstance.id,
+          stageInstanceId: decisionResult.stageInstance.id,
+          stageName: decisionResult.stage.name,
+          cycleNumber: decisionResult.stageInstance.cycleNumber,
+          actorId: actor.userId,
+          actorName: actor.actorLabel,
+          requesterId: existing.requestedById,
+          requestPurpose: existing.title,
+          requestEntityId: existing.id,
+          reason: trimmedReason ?? "No reason provided.",
+          entityType: "MAINTENANCE_REQUEST",
+          requesterActionUrl: `/transport/maintenance/requests/${existing.id}`,
+        });
+
+        return updated;
+      }
+
+      return existing;
+    }
+
+    throw new ConflictError(
+      "This maintenance request has no associated approval workflow instance and cannot be decided directly.",
+    );
   }, { timeout: 15000, maxWait: 10000 });
 }
 
@@ -458,7 +1175,7 @@ export async function completeMaintenanceRequest(
   linkedRecordId?: string | null,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+  context.requirePermission(PERMISSIONS.MAINTENANCE_UPDATE, {
     organizationId,
   });
 
@@ -476,6 +1193,12 @@ export async function completeMaintenanceRequest(
     if (!existing) {
       throw new NotFoundError(
         "Maintenance request not found or does not belong to your organization.",
+      );
+    }
+
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot complete a maintenance request that is already CLOSED.",
       );
     }
 
@@ -729,7 +1452,7 @@ export async function scheduleMaintenanceRequest(
   schedulingNotes?: string | null,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+  context.requirePermission(PERMISSIONS.MAINTENANCE_UPDATE, {
     organizationId,
   });
 
@@ -767,6 +1490,12 @@ export async function scheduleMaintenanceRequest(
       );
     }
 
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot schedule a maintenance request that is already CLOSED.",
+      );
+    }
+
     if (existing.status !== "APPROVED") {
       throw new ConflictError(
         `Only APPROVED maintenance requests can be scheduled (current status: ${existing.status}).`,
@@ -801,9 +1530,22 @@ export async function cancelMaintenanceRequest(
   requestId: string,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_CREATE, {
+  const canManageOrApprove =
+    context.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+      organizationId,
+    }) ||
+    context.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_REJECT, {
+      organizationId,
+    });
+  const canCreate = context.hasPermission(PERMISSIONS.MAINTENANCE_REQUEST_CREATE, {
     organizationId,
   });
+
+  if (!canManageOrApprove && !canCreate) {
+    throw new ForbiddenError(
+      "You do not have permission to cancel this maintenance request.",
+    );
+  }
 
   return prisma.$transaction(async (tx) => {
     await lockMaintenanceRequestRow(tx, organizationId, requestId);
@@ -819,6 +1561,19 @@ export async function cancelMaintenanceRequest(
     if (!existing) {
       throw new NotFoundError(
         "Maintenance request not found or does not belong to your organization.",
+      );
+    }
+
+    // Requesters may cancel only their own requests unless they hold managerial/approval authority
+    if (!canManageOrApprove && existing.requestedById !== actor.userId) {
+      throw new ForbiddenError(
+        "You can only cancel maintenance requests that you submitted.",
+      );
+    }
+
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot cancel a maintenance request that is already CLOSED.",
       );
     }
 
@@ -856,7 +1611,9 @@ export async function cancelMaintenanceRequest(
 
 /**
  * Start maintenance work on an approved/scheduled request.
- * Transitions executionStatus to IN_PROGRESS.
+ * Delegates to the centralized execution-event service so confirmation,
+ * official vehicle status transitions, availability recalculation, and audit
+ * history are enforced consistently.
  */
 export async function startMaintenanceWork(
   organizationId: string,
@@ -864,47 +1621,31 @@ export async function startMaintenanceWork(
   requestId: string,
 ) {
   const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_REQUEST_APPROVE, {
+  context.requirePermission(PERMISSIONS.MAINTENANCE_UPDATE, {
     organizationId,
   });
 
-  return prisma.$transaction(async (tx) => {
-    await lockMaintenanceRequestRow(tx, organizationId, requestId);
+  const { reportMaintenanceEvent } = await import("./execution-event-service");
+  await reportMaintenanceEvent({
+    organizationId,
+    maintenanceRequestId: requestId,
+    actorId: actor.userId,
+    eventType: "STARTED",
+  });
 
-    const existing = await tx.maintenanceRequest.findFirst({
-      where: {
-        id: requestId,
-        organizationId,
-        deletedAt: null,
-      },
-    });
-
-    if (!existing) {
-      throw new NotFoundError(
-        "Maintenance request not found or does not belong to your organization.",
-      );
-    }
-
-    if (existing.status !== "APPROVED" && existing.executionStatus !== "SCHEDULED") {
-      throw new ConflictError(
-        `Cannot start work on a maintenance request with status ${existing.status} and execution status ${existing.executionStatus}.`,
-      );
-    }
-
-    const updated = await tx.maintenanceRequest.update({
-      where: { id: existing.id },
-      data: {
-        executionStatus: "IN_PROGRESS",
-      },
-    });
-
-    return updated;
-  }, { timeout: 15000, maxWait: 10000 });
+  return prisma.maintenanceRequest.findFirstOrThrow({
+    where: {
+      id: requestId,
+      organizationId,
+      deletedAt: null,
+    },
+  });
 }
 
 /**
  * Report maintenance completion.
- * Transitions executionStatus to COMPLETED and creates a cost report draft.
+ * Requires confirmed IN_PROGRESS execution via the centralized execution-event
+ * service so no caller can silently skip start/finish confirmation.
  */
 export async function reportMaintenanceCompletion(
   organizationId: string,
@@ -930,34 +1671,31 @@ export async function reportMaintenanceCompletion(
     organizationId,
   });
 
+  const { reportMaintenanceEvent } = await import("./execution-event-service");
+  const { event } = await reportMaintenanceEvent({
+    organizationId,
+    maintenanceRequestId: requestId,
+    actorId: actor.userId,
+    eventType: "FINISHED",
+    odometer: completionData.odometer ?? null,
+    notes: completionData.description ?? completionData.notes ?? null,
+  });
+
+  const request = await prisma.maintenanceRequest.findFirstOrThrow({
+    where: {
+      id: requestId,
+      organizationId,
+      deletedAt: null,
+    },
+  });
+
+  // If the event is still PENDING_CONFIRMATION, do NOT mark completed or create cost report prematurely.
+  if (event.confirmationStatus !== "CONFIRMED") {
+    return { request, costReport: null, event };
+  }
+
   return prisma.$transaction(async (tx) => {
-    await lockMaintenanceRequestRow(tx, organizationId, requestId);
-
-    const existing = await tx.maintenanceRequest.findFirst({
-      where: {
-        id: requestId,
-        organizationId,
-        deletedAt: null,
-      },
-      include: {
-        vehicle: { select: { id: true, registrationNumber: true } },
-      },
-    });
-
-    if (!existing) {
-      throw new NotFoundError(
-        "Maintenance request not found or does not belong to your organization.",
-      );
-    }
-
-    if (existing.executionStatus !== "IN_PROGRESS") {
-      throw new ConflictError(
-        `Cannot report completion for a request that is not IN_PROGRESS (current: ${existing.executionStatus}).`,
-      );
-    }
-
     const costValue = completionData.actualCost ?? completionData.cost;
-
     const actualCost =
       costValue == null
         ? new Prisma.Decimal(0)
@@ -977,47 +1715,37 @@ export async function reportMaintenanceCompletion(
               ? new Date(completionData.maintenanceDate)
               : new Date();
 
-    // Update request execution status
-    const updated = await tx.maintenanceRequest.update({
-      where: { id: existing.id },
-      data: {
-        executionStatus: "COMPLETED",
-      },
-    });
-
-    // Create a cost report
     const costReport = await tx.maintenanceCostReport.create({
       data: {
         organizationId,
-        vehicleId: existing.vehicleId,
-        maintenanceRequestId: existing.id,
+        vehicleId: request.vehicleId,
+        maintenanceRequestId: request.id,
         actualCost,
         odometer,
         serviceDate,
         serviceProvider: completionData.serviceProvider ?? null,
         description: completionData.description ?? null,
-        status: "SUBMITTED",
+        status: "DRAFT",
         verificationStatus: "PENDING",
         submittedById: actor.userId,
-        submittedAt: new Date(),
+        currentRevisionNumber: 0,
       },
     });
 
-    // Notify the approver that completion was reported
     await createIdempotentAlert({
       tx,
       organizationId,
-      recipientUserId: existing.approvedById ?? existing.requestedById,
+      recipientUserId: request.approvedById ?? request.requestedById,
       alertType: "MAINTENANCE_COMPLETION_REPORTED",
       severity: "INFO",
-      title: `Maintenance Completion Reported: ${existing.title}`,
-      message: `Completion reported for vehicle ${existing.vehicle?.registrationNumber}. Awaiting verification.`,
+      title: `Maintenance Completion Reported: ${request.title}`,
+      message: `Completion confirmed for request "${request.title}".`,
       entityType: "MAINTENANCE_COST_REPORT",
       entityId: costReport.id,
       actionUrl: `/transport/maintenance/cost-reports/${costReport.id}`,
-      idempotencyKey: `mr:${existing.id}:completion:${actor.userId}`,
+      idempotencyKey: `mr:${request.id}:completion:${actor.userId}`,
     });
 
-    return { request: updated, costReport };
+    return { request, costReport, event };
   }, { timeout: 15000, maxWait: 10000 });
 }

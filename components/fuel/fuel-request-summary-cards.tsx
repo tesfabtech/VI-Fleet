@@ -4,15 +4,17 @@ import '@/app/transport/fuel/fuel-pages.css';
 
 type FuelRequestSummaryCardsProps = {
   total: number;
-  pending: number;
+  pendingApproval: number; // Changed from 'pending' to match main backend
   approved: number;
+  purchased: number; // Added to match main backend
   rejected: number;
 };
 
 export function FuelRequestSummaryCards({
   total,
-  pending,
+  pendingApproval,
   approved,
+  purchased,
   rejected,
 }: FuelRequestSummaryCardsProps) {
   const cards = [
@@ -32,7 +34,7 @@ export function FuelRequestSummaryCards({
     },
     {
       label: 'Pending Approval',
-      value: pending,
+      value: pendingApproval,
       description: 'Awaiting review',
       colorClass: 'fuel-kpi-value-amber',
       icon: (
@@ -51,6 +53,18 @@ export function FuelRequestSummaryCards({
         <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
           <polyline points="22 4 12 14.01 9 11.01" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Purchased',
+      value: purchased,
+      description: 'Fuel acquired',
+      colorClass: 'fuel-kpi-value-teal',
+      icon: (
+        <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#10B981" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M9 11l3 3L22 4" />
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
         </svg>
       ),
     },

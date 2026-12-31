@@ -1,5 +1,13 @@
 
 import nodemailer from "nodemailer";
+import {
+  buildAdministratorInvitationReminderEmailContent,
+  buildApplicationApprovedEmailContent,
+  buildApplicationRejectedEmailContent,
+  buildApplicationSubmittedEmailContent,
+  buildApplicationUnderReviewEmailContent,
+  escapeEmailHtml,
+} from "@/lib/organization-application/email-templates";
 
 function getGmailConfig() {
   const user = process.env.GMAIL_SMTP_USER;
@@ -53,17 +61,7 @@ export function getAppUrl(path: string): string {
 }
 
 function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (character) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-
-    return entities[character];
-  });
+  return escapeEmailHtml(value);
 }
 
 async function sendEmail(input: {
@@ -121,50 +119,75 @@ async function sendEmail(input: {
   }
 }
 
-export async function sendAdministratorInvitationEmail(
-  input: {
-    to: string;
-    organizationName: string;
-    invitationUrl: string;
-  }
-): Promise<void> {
-  const organizationName = escapeHtml(
-    input.organizationName
-  );
-
-  const invitationUrl = escapeHtml(
-    input.invitationUrl
-  );
+export async function sendAdministratorInvitationEmail(input: {
+  to: string;
+  organizationName: string;
+  invitationUrl: string;
+  applicationNumber?: string;
+  trackingUrl?: string;
+}): Promise<void> {
+  const content = buildApplicationApprovedEmailContent(input);
 
   await sendEmail({
     to: input.to,
-    subject: "Set up your VI-Fleet administrator account",
-    text: [
-      `Your organization, ${input.organizationName}, has been approved for VI-Fleet.`,
-      "",
-      "Use this link to set up your administrator account:",
-      input.invitationUrl,
-      "",
-      "This invitation expires in 48 hours and can only be used once.",
-      "If you were not expecting this email, you can ignore it.",
-    ].join("\n"),
-    html: `
-      <div style="font-family:Arial,sans-serif;line-height:1.6;max-width:600px;margin:auto">
-        <h2>Welcome to VI-Fleet</h2>
-        <p>Your organization, <strong>${organizationName}</strong>, has been approved.</p>
-        <p>Use the button below to set up your administrator account.</p>
-        <p>
-          <a
-            href="${invitationUrl}"
-            style="display:inline-block;padding:12px 20px;background:#1d4ed8;color:#fff;text-decoration:none;border-radius:6px"
-          >
-            Set up administrator account
-          </a>
-        </p>
-        <p>This invitation expires in 48 hours and can only be used once.</p>
-        <p>If you were not expecting this email, you can ignore it.</p>
-      </div>
-    `,
+    ...content,
+  });
+}
+
+export async function sendOrganizationApplicationSubmittedEmail(input: {
+  to: string;
+  organizationName: string;
+  applicationNumber: string;
+  trackingUrl: string;
+}): Promise<void> {
+  const content = buildApplicationSubmittedEmailContent(input);
+
+  await sendEmail({
+    to: input.to,
+    ...content,
+  });
+}
+
+export async function sendOrganizationApplicationUnderReviewEmail(input: {
+  to: string;
+  organizationName: string;
+  applicationNumber: string;
+  trackingUrl: string;
+}): Promise<void> {
+  const content = buildApplicationUnderReviewEmailContent(input);
+
+  await sendEmail({
+    to: input.to,
+    ...content,
+  });
+}
+
+export async function sendOrganizationApplicationRejectedEmail(input: {
+  to: string;
+  organizationName: string;
+  applicationNumber: string;
+  rejectionReason: string;
+  trackingUrl: string;
+}): Promise<void> {
+  const content = buildApplicationRejectedEmailContent(input);
+
+  await sendEmail({
+    to: input.to,
+    ...content,
+  });
+}
+
+export async function sendAdministratorInvitationReminderEmail(input: {
+  to: string;
+  organizationName: string;
+  applicationNumber: string;
+  trackingUrl: string;
+}): Promise<void> {
+  const content = buildAdministratorInvitationReminderEmailContent(input);
+
+  await sendEmail({
+    to: input.to,
+    ...content,
   });
 }
 

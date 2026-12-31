@@ -5,6 +5,11 @@ const nextConfig: NextConfig = {
     "@prisma/client",
     "@prisma/adapter-pg",
   ],
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "12mb",
+    },
+  },
 };
 
 export default nextConfig;

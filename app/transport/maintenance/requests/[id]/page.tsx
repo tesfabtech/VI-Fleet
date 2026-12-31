@@ -1,10 +1,16 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import EnergyContextPanel from "@/components/energy/energy-context-panel";
+import VerificationReportsSummaryPanel from "@/components/evidence/verification-reports-summary-panel";
+import {
+  getVerificationReportSummariesForRequest,
+  isActiveOrganizationAdministrator,
+} from "@/lib/evidence/verification-report-queries";
+import { getApprovalCertificatesForRequest } from "@/lib/workflow/approval-certificate-service";
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatCurrencyAmount } from "@/components/energy/energy-badges";
 import { prisma } from "@/lib/prisma";
-import "../../transport-detail-pages.css";
+import "../../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 
@@ -153,6 +159,42 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
     // Personnel dropdown will be empty on error — non-critical
   }
 
+  const isOrganizationAdministrator = isActiveOrganizationAdministrator(
+    context.assignments,
+  );
+  const hasFuelViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VIEW, {
+      organizationId,
+    });
+  const hasMaintenanceViewPermission =
+    isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VIEW, {
+      organizationId,
+    });
+
+  const [verificationReports, maintLifecycleRow, approvalCertificates] = await Promise.all([
+    getVerificationReportSummariesForRequest({
+      organizationId,
+      domain: "MAINTENANCE_COST_REPORT",
+      requestId: id,
+      userId: context.userId,
+      isSystemAdministrator,
+      isOrganizationAdministrator,
+      hasFuelViewPermission,
+      hasMaintenanceViewPermission,
+    }),
+    prisma.maintenanceRequest.findFirst({
+      where: { id, organizationId, deletedAt: null },
+      select: { lifecycleStage: true, status: true, executionStatus: true },
+    }),
+    getApprovalCertificatesForRequest({
+      organizationId,
+      domain: "MAINTENANCE_REQUEST",
+      requestId: id,
+    }),
+  ]);
+
   // ── Back link: preserve tab context when coming from the requests list ────
   const backHref = isCorrective
     ? "/transport/maintenance/requests?tab=corrective"
@@ -242,6 +284,49 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
           )}
         </div>
       </header>
+
+      {approvalCertificates.length > 0 && (
+        <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm space-y-2">
+          <h2 className="text-sm font-bold text-slate-900">
+            Official Approval Certificates
+          </h2>
+          <ul className="divide-y divide-slate-100 rounded-md border border-slate-200">
+            {approvalCertificates.map((cert) => (
+              <li
+                key={cert.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs"
+              >
+                <div>
+                  <span className="font-mono font-semibold text-slate-900">
+                    {cert.certificateNumber}
+                  </span>
+                  <span className="ml-2 rounded bg-indigo-50 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-800">
+                    V{cert.versionNumber}
+                  </span>
+                  <span className="ml-2 text-slate-500">
+                    Cycle #{cert.cycleNumber} · {cert.approvalMode}
+                  </span>
+                </div>
+                <Link
+                  href={`/transport/approval-certificates/${cert.id}`}
+                  className="font-semibold text-slate-800 underline hover:text-slate-600"
+                >
+                  View / Print
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {(maintLifecycleRow?.lifecycleStage || verificationReports.length > 0) && (
+        <VerificationReportsSummaryPanel
+          lifecycleStage={maintLifecycleRow?.lifecycleStage ?? null}
+          requestStatus={maintLifecycleRow?.status ?? request.status}
+          executionStatus={maintLifecycleRow?.executionStatus ?? null}
+          reports={verificationReports}
+        />
+      )}
 
       {/* ── Request details ───────────────────────────────────────────────────── */}
       <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">

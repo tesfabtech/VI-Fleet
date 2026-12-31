@@ -94,12 +94,14 @@ export async function verifyMaintenanceScheduleAction(
       },
     );
 
-    // If verified, mark the schedule as COMPLETED so it's removed from the active table
-    if (action === "VERIFY") {
+    // If verified and the schedule is one-time (NOT recurring), mark COMPLETED.
+    // Recurring schedules remain SCHEDULED on their advanced cycle managed by execution-event-service.
+    if (action === "VERIFY" && !schedule.isRecurring) {
       await prisma.maintenanceSchedule.updateMany({
         where: {
           id: scheduleId,
           organizationId: context.organizationId,
+          isRecurring: false,
         },
         data: { status: "COMPLETED" },
       });

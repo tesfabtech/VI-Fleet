@@ -29,9 +29,9 @@ aside[class*="bg-white"] {
 }
 
 /* Explicit overrides for both mobile and desktop */
-aside.md\\:flex,
-aside.md\\:h-full,
-aside.md\\:w-64 {
+aside[class*="md:flex"],
+aside[class*="md:h-full"],
+aside[class*="md:w-64"] {
   background: #152a45 !important;
   background-color: #152a45 !important;
 }

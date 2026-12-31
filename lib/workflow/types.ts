@@ -42,6 +42,30 @@ export interface CreateWorkflowDraftInput {
   createdById?: string | null;
   restrictToInitiatingRoles?: boolean;
   initiatingRoleIds?: string[];
+  finalResponsibleRoleId?: string | null;
+}
+
+export interface SetFinalResponsibleRoleInput {
+  organizationId: string;
+  versionId: string;
+  finalResponsibleRoleId: string | null;
+  actorId?: string | null;
+}
+
+export interface RecordFinalResponsibilityDecisionInput {
+  organizationId: string;
+  instanceId: string;
+  approverId: string;
+  decisionType: "APPROVE" | "REJECT";
+  comment?: string | null;
+  tx?: Prisma.TransactionClient;
+}
+
+export interface FinalResponsibleEligibilityResult {
+  eligible: boolean;
+  reason?: string;
+  roleId?: string;
+  roleName?: string;
 }
 
 export interface DuplicateWorkflowInput {

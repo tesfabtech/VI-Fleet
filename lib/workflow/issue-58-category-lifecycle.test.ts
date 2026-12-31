@@ -602,15 +602,16 @@ test("4. Multi-stage Changes Requested -> Edit Lock -> Full Cycle 2 restart from
   assert.equal(canDirectUpdateTransportationRequest("PENDING", null, true), false);
 
   // Trigger stage entered notification twice -> idempotent single alert
+  assert.ok(started.stageInstance && started.firstStage);
   await prisma.$transaction(async (tx) => {
     const p = {
       tx,
       organizationId: org.id,
       instanceId: started.instance.id,
-      stageInstanceId: started.stageInstance.id,
-      stageId: started.firstStage.id,
-      stageName: started.firstStage.name,
-      stageOrder: started.firstStage.stageOrder,
+      stageInstanceId: started.stageInstance!.id,
+      stageId: started.firstStage!.id,
+      stageName: started.firstStage!.name,
+      stageOrder: started.firstStage!.stageOrder,
       cycleNumber: 1,
       requesterId: requester.id,
       departmentId: dept.id,
@@ -687,6 +688,7 @@ test("4. Multi-stage Changes Requested -> Edit Lock -> Full Cycle 2 restart from
     requestSnapshot: { passengerCount: 3 },
   });
   assert.equal(resub.cycle.cycleNumber, 2);
+  assert.ok(resub.stageInstance);
   assert.equal(resub.stageInstance.cycleNumber, 2);
   assert.equal(resub.stageInstance.stageOrder, 1);
   assert.equal(resub.instance.currentCycleNumber, 2);

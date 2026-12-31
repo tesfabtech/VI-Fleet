@@ -1,6 +1,7 @@
 import type { DashboardNavItem } from "@/components/dashboard/dashboard-sidebar";
 import { isCustomRoleDashboardUser } from "@/lib/dashboard";
 import {
+  BUILT_IN_ROLES,
   hasGpsReportsAuthority,
   hasOperationalGpsAuthority,
   PERMISSIONS,
@@ -44,9 +45,50 @@ export function buildDepartmentNavigation(): DashboardNavItem[] {
   ];
 }
 
+export interface VerificationReportsNavOptions {
+  hasApproverDuties?: boolean;
+  hasVerificationReportRecipientDuties?: boolean;
+}
+
+/**
+ * Pure active-RBAC check for built-in organization administrator roles
+ * matching Task 4.4 F1 page authorization semantics. Never trusts `legacyRole`.
+ */
+export function hasActiveBuiltInOrgAdminAssignment(
+  authContext: AuthorizationContext,
+): boolean {
+  return authContext.assignments.some(
+    (a) =>
+      a.roleType === "BUILT_IN" &&
+      (a.roleSlug === BUILT_IN_ROLES.ORG_ADMIN ||
+        a.roleSlug === BUILT_IN_ROLES.VICE_ORG_ADMIN) &&
+      a.scope.type === "ORGANIZATION",
+  );
+}
+
+/**
+ * Determines whether the Verification Reports link should be visible in navigation.
+ * Does NOT grant domain-wide Fuel/Maintenance access; the listing and detail
+ * pages enforce strict report-level authorization independently.
+ */
+export function canAccessVerificationReportsNav(
+  authContext: AuthorizationContext,
+  options?: VerificationReportsNavOptions,
+): boolean {
+  if (authContext.isSystemAdministrator) return true;
+  if (hasActiveBuiltInOrgAdminAssignment(authContext)) return true;
+  if (authContext.hasPermission(PERMISSIONS.FUEL_PURCHASE_REPORT_VIEW)) {
+    return true;
+  }
+  if (authContext.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VIEW)) {
+    return true;
+  }
+  return Boolean(options?.hasVerificationReportRecipientDuties);
+}
+
 export function buildOrganizationNavigation(
   authContext: AuthorizationContext,
-  options?: { hasApproverDuties?: boolean },
+  options?: VerificationReportsNavOptions,
 ): DashboardNavItem[] {
   const canViewRequests = authContext.hasPermission(PERMISSIONS.REQUESTS_VIEW);
   const canManageDepartments = authContext.hasPermission(
@@ -70,6 +112,10 @@ export function buildOrganizationNavigation(
   const canManageSettings = authContext.hasPermission(PERMISSIONS.ORG_UPDATE);
   const canViewApprovals = canAccessApprovalsInbox(authContext, options);
   const canViewReports = hasGpsReportsAuthority(authContext);
+  const canViewVerificationReports = canAccessVerificationReportsNav(
+    authContext,
+    options,
+  );
 
   return [
     { label: "Overview", href: "/organization" },
@@ -96,7 +142,7 @@ export function buildOrganizationNavigation(
       ? [{ label: "Roles & Permissions", href: "/organization/roles" }]
       : []),
     ...(canAssignRoles
-      ? [{ label: "Role Assignments", href: "/organization/assignments" }]
+      ? [{ label: "User Access Management", href: "/organization/assignments" }]
       : []),
     ...(canManageWorkflows
       ? [{ label: "Approval Workflows", href: "/organization/workflows" }]
@@ -108,6 +154,14 @@ export function buildOrganizationNavigation(
       ? [{ label: "Archive", href: "/organization/archive" }]
       : []),
     { label: "Fleet" },
+    ...(canViewVerificationReports
+      ? [
+          {
+            label: "Verification Reports",
+            href: "/transport/verification-reports",
+          },
+        ]
+      : []),
     ...(canViewReports
       ? [{ label: "Trip History", href: "/transport/trip-history" }]
       : []),
@@ -122,7 +176,7 @@ export function buildOrganizationNavigation(
 
 export function buildTransportNavigation(
   authContext: AuthorizationContext,
-  options?: { hasApproverDuties?: boolean },
+  options?: VerificationReportsNavOptions,
 ): DashboardNavItem[] {
   const canViewApprovals = canAccessApprovalsInbox(authContext, options);
   const canViewTrips =
@@ -149,6 +203,10 @@ export function buildTransportNavigation(
     PERMISSIONS.GPS_VIEW,
   );
   const canViewReports = hasGpsReportsAuthority(authContext);
+  const canViewVerificationReports = canAccessVerificationReportsNav(
+    authContext,
+    options,
+  );
   const canViewMonitoring = canViewLiveTracking; // Same permission as live tracking
 
   const canViewMaintenanceRequests =
@@ -230,6 +288,14 @@ export function buildTransportNavigation(
                 },
               ]
             : []),
+        ]
+      : []),
+    ...(canViewVerificationReports
+      ? [
+          {
+            label: "Verification Reports",
+            href: "/transport/verification-reports",
+          },
         ]
       : []),
     ...(canViewReports

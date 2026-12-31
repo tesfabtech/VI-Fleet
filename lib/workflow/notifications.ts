@@ -1,13 +1,18 @@
 import "server-only";
 
 import type { AlertSeverity, Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
 import {
   hasOperationalGpsAuthority,
   hasTransportDispatchAuthority,
   PERMISSIONS,
   resolveAuthorizationContextForUser,
 } from "@/lib/rbac";
-import { getEligibleApproverIdsForStage } from "./eligibility";
+import {
+  evaluateFinalResponsibleEligibility,
+  getEligibleApproverIdsForStage,
+  getEligibleFinalResponsibleUserIds,
+} from "./eligibility";
 
 export interface CreateIdempotentAlertInput {
   tx: Prisma.TransactionClient;
@@ -255,6 +260,7 @@ export async function notifyStageEntered(params: {
   departmentId: string | null;
   requestPurpose: string;
   requestEntityId: string;
+  entityType?: string;
   isResubmission?: boolean;
 }) {
   const {
@@ -270,6 +276,7 @@ export async function notifyStageEntered(params: {
     departmentId,
     requestPurpose,
     requestEntityId,
+    entityType = "TRANSPORTATION_REQUEST",
     isResubmission = false,
   } = params;
 
@@ -295,7 +302,7 @@ export async function notifyStageEntered(params: {
       severity: "INFO",
       title: `${prefix}: ${requestPurpose}`,
       message: `Cycle ${cycleNumber} • Stage ${stageOrder} (${stageName}) is awaiting your review decision.`,
-      entityType: "TRANSPORTATION_REQUEST",
+      entityType,
       entityId: requestEntityId,
       actionUrl: `/approvals/${instanceId}`,
       idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:enter:${approverId}`,
@@ -319,6 +326,8 @@ export async function notifyChangesRequested(params: {
   requestPurpose: string;
   requestEntityId: string;
   comment: string;
+  entityType?: string;
+  requesterActionUrl?: string;
 }) {
   const {
     tx,
@@ -333,7 +342,12 @@ export async function notifyChangesRequested(params: {
     requestPurpose,
     requestEntityId,
     comment,
+    entityType = "TRANSPORTATION_REQUEST",
+    requesterActionUrl,
   } = params;
+
+  const resolvedRequesterUrl =
+    requesterActionUrl ?? `/department/requests/${requestEntityId}`;
 
   // 1. Notify requester
   await createIdempotentAlert({
@@ -344,9 +358,9 @@ export async function notifyChangesRequested(params: {
     severity: "WARNING",
     title: `Changes Requested: ${requestPurpose}`,
     message: `${actorName} requested changes at stage "${stageName}" (Cycle ${cycleNumber}): ${comment}`,
-    entityType: "TRANSPORTATION_REQUEST",
+    entityType,
     entityId: requestEntityId,
-    actionUrl: `/department/requests/${requestEntityId}`,
+    actionUrl: resolvedRequesterUrl,
     idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:changes:req:${requesterId}`,
   });
 
@@ -366,7 +380,7 @@ export async function notifyChangesRequested(params: {
       severity: "INFO",
       title: `Changes Requested on Reviewed Request: ${requestPurpose}`,
       message: `${actorName} requested changes at stage "${stageName}" (Cycle ${cycleNumber}). Reason: ${comment}`,
-      entityType: "TRANSPORTATION_REQUEST",
+      entityType,
       entityId: requestEntityId,
       actionUrl: `/approvals/${instanceId}`,
       idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:changes:prev:${prevApproverId}`,
@@ -390,6 +404,8 @@ export async function notifyWorkflowRejected(params: {
   requestPurpose: string;
   requestEntityId: string;
   reason: string;
+  entityType?: string;
+  requesterActionUrl?: string;
 }) {
   const {
     tx,
@@ -404,7 +420,12 @@ export async function notifyWorkflowRejected(params: {
     requestPurpose,
     requestEntityId,
     reason,
+    entityType = "TRANSPORTATION_REQUEST",
+    requesterActionUrl,
   } = params;
+
+  const resolvedRequesterUrl =
+    requesterActionUrl ?? `/department/requests/${requestEntityId}`;
 
   await createIdempotentAlert({
     tx,
@@ -414,9 +435,9 @@ export async function notifyWorkflowRejected(params: {
     severity: "WARNING",
     title: `Request Rejected: ${requestPurpose}`,
     message: `${actorName} rejected your request at stage "${stageName}" (Cycle ${cycleNumber}). Reason: ${reason}`,
-    entityType: "TRANSPORTATION_REQUEST",
+    entityType,
     entityId: requestEntityId,
-    actionUrl: `/department/requests/${requestEntityId}`,
+    actionUrl: resolvedRequesterUrl,
     idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:reject:req:${requesterId}`,
   });
 
@@ -435,12 +456,66 @@ export async function notifyWorkflowRejected(params: {
       severity: "INFO",
       title: `Previously Reviewed Request Rejected: ${requestPurpose}`,
       message: `${actorName} rejected the request at stage "${stageName}" (Cycle ${cycleNumber}). Reason: ${reason}`,
-      entityType: "TRANSPORTATION_REQUEST",
+      entityType,
       entityId: requestEntityId,
       actionUrl: `/approvals/${instanceId}`,
       idempotencyKey: `wf:${instanceId}:c${cycleNumber}:si:${stageInstanceId}:reject:prev:${prevApproverId}`,
     });
   }
+}
+
+/**
+ * Notifies the requester when a non-transportation operational workflow
+ * (FUEL_REQUEST, MAINTENANCE_REQUEST) completes approval.
+ */
+export async function notifyOperationalWorkflowApproved(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  cycleNumber: number;
+  actorName: string;
+  requesterId: string;
+  entityType: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  requestEntityId: string;
+  requestTitle: string;
+  actionUrl: string;
+  message?: string;
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleNumber,
+    actorName,
+    requesterId,
+    entityType,
+    requestEntityId,
+    requestTitle,
+    actionUrl,
+    message,
+  } = params;
+
+  const defaultMessage =
+    entityType === "FUEL_REQUEST"
+      ? `${actorName} completed approval (Cycle ${cycleNumber}). Fuel purchase is now authorized; please confirm purchase separately once completed.`
+      : `${actorName} completed approval (Cycle ${cycleNumber}). Your corrective maintenance request is now approved.`;
+
+  await createIdempotentAlert({
+    tx,
+    organizationId,
+    recipientUserId: requesterId,
+    alertType:
+      entityType === "FUEL_REQUEST"
+        ? "FUEL_REQUEST_APPROVED"
+        : "MAINTENANCE_REQUEST_APPROVED",
+    severity: "INFO",
+    title: `Request Approved: ${requestTitle}`,
+    message: message ?? defaultMessage,
+    entityType,
+    entityId: requestEntityId,
+    actionUrl,
+    idempotencyKey: `wf:${instanceId}:approved:req:${requesterId}`,
+  });
 }
 
 /**
@@ -811,4 +886,432 @@ export async function notifyRequestFlaggedUnfulfillable(params: {
       idempotencyKey: `tm:${requestId}:unfulfillable:admin:${adminId}:${eventKey}`,
     });
   }
+}
+
+/**
+ * Notifies eligible active users holding the configured final responsible role
+ * when a Fuel or Maintenance request completes intermediate stages and enters
+ * final responsibility pending.
+ */
+export async function notifyFinalResponsibilityEntered(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  cycleNumber: number;
+  finalResponsibleRoleId: string;
+  requesterId: string;
+  departmentId: string | null;
+  entityType: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  requestEntityId: string;
+  requestTitle: string;
+  eligibleUserIds?: string[];
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleNumber,
+    finalResponsibleRoleId,
+    requesterId,
+    departmentId,
+    entityType,
+    requestEntityId,
+    requestTitle,
+    eligibleUserIds,
+  } = params;
+
+  const recipientIds =
+    eligibleUserIds ??
+    (await getEligibleFinalResponsibleUserIds({
+      organizationId,
+      roleId: finalResponsibleRoleId,
+      requesterId,
+      departmentId,
+      tx,
+    }));
+
+  const label = entityType === "FUEL_REQUEST" ? "Fuel Request" : "Maintenance Request";
+
+  for (const userId of recipientIds) {
+    await createIdempotentAlert({
+      tx,
+      organizationId,
+      recipientUserId: userId,
+      alertType: "WORKFLOW_FINAL_RESPONSIBILITY_REQUIRED",
+      severity: "INFO",
+      title: `Final Responsibility Approval Required: ${requestTitle}`,
+      message: `All intermediate approval stages completed for this ${label} (Cycle ${cycleNumber}). Your final responsibility decision (Approve or Reject) is required.`,
+      entityType,
+      entityId: requestEntityId,
+      actionUrl: `/approvals/${instanceId}`,
+      idempotencyKey: `wf:${instanceId}:c${cycleNumber}:final:enter:${userId}`,
+    });
+  }
+}
+
+/**
+ * Notifies authorized organization administrators when a request enters final
+ * responsibility pending but no eligible active user holds the configured role.
+ */
+export async function notifyFinalResponsibilityMissingUsers(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  workflowId: string;
+  cycleNumber: number;
+  finalResponsibleRoleId: string;
+  entityType: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  requestEntityId: string;
+  requestTitle: string;
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    workflowId,
+    cycleNumber,
+    finalResponsibleRoleId,
+    entityType,
+    requestEntityId,
+    requestTitle,
+  } = params;
+
+  const role = await tx.organizationRole.findFirst({
+    where: { id: finalResponsibleRoleId, organizationId },
+    select: { name: true },
+  });
+  const roleName = role?.name ?? finalResponsibleRoleId;
+
+  const adminCandidates = await tx.userRoleAssignment.findMany({
+    where: {
+      organizationId,
+      status: "ACTIVE",
+      role: {
+        status: "ACTIVE",
+        deletedAt: null,
+        rolePermissions: {
+          some: {
+            permission: {
+              code: PERMISSIONS.ORG_ROLES_MANAGE,
+              isPlatformOnly: false,
+            },
+          },
+        },
+      },
+      user: {
+        status: "ACTIVE",
+        deletedAt: null,
+        role: { not: "SYSTEM_ADMINISTRATOR" },
+      },
+    },
+    select: { userId: true },
+  });
+
+  const uniqueAdminIds = Array.from(new Set(adminCandidates.map((c) => c.userId)));
+  const verifiedAdminIds: string[] = [];
+  for (const adminId of uniqueAdminIds) {
+    const ctx = await resolveAuthorizationContextForUser(adminId, tx);
+    if (
+      ctx &&
+      ctx.organizationId === organizationId &&
+      ctx.hasPermission(PERMISSIONS.ORG_ROLES_MANAGE, { organizationId })
+    ) {
+      verifiedAdminIds.push(adminId);
+    }
+  }
+
+  for (const adminId of verifiedAdminIds) {
+    await createIdempotentAlert({
+      tx,
+      organizationId,
+      recipientUserId: adminId,
+      alertType: "WORKFLOW_FINAL_RESPONSIBILITY_MISSING_USERS",
+      severity: "WARNING",
+      title: `Action Required: No Eligible Final Responsible User (${requestTitle})`,
+      message: `Request "${requestTitle}" (Cycle ${cycleNumber}) is pending final responsibility under role "${roleName}", but no eligible active user currently holds that role. The request remains pending until a valid role assignment is restored.`,
+      entityType,
+      entityId: requestEntityId,
+      actionUrl: `/organization/workflows/${workflowId}`,
+      idempotencyKey: `wf:${instanceId}:c${cycleNumber}:final:missing:${adminId}`,
+    });
+  }
+}
+
+/**
+ * Notifies requester and prior participating approvers when a request is
+ * rejected at the final responsibility step.
+ */
+export async function notifyFinalResponsibilityRejected(params: {
+  tx: Prisma.TransactionClient;
+  organizationId: string;
+  instanceId: string;
+  cycleNumber: number;
+  actorId: string;
+  actorName: string;
+  requesterId: string;
+  entityType: "FUEL_REQUEST" | "MAINTENANCE_REQUEST";
+  requestEntityId: string;
+  requestTitle: string;
+  reason: string;
+  requesterActionUrl: string;
+}) {
+  const {
+    tx,
+    organizationId,
+    instanceId,
+    cycleNumber,
+    actorId,
+    actorName,
+    requesterId,
+    entityType,
+    requestEntityId,
+    requestTitle,
+    reason,
+    requesterActionUrl,
+  } = params;
+
+  await createIdempotentAlert({
+    tx,
+    organizationId,
+    recipientUserId: requesterId,
+    alertType: "WORKFLOW_REQUEST_REJECTED",
+    severity: "WARNING",
+    title: `Request Rejected (Final Responsibility): ${requestTitle}`,
+    message: `${actorName} rejected your request at final responsibility review (Cycle ${cycleNumber}). Reason: ${reason}`,
+    entityType,
+    entityId: requestEntityId,
+    actionUrl: requesterActionUrl,
+    idempotencyKey: `wf:${instanceId}:c${cycleNumber}:final:reject:req:${requesterId}`,
+  });
+
+  const priorApprovers = await getPreviousParticipatingApprovers(
+    tx,
+    organizationId,
+    instanceId,
+    [actorId, requesterId],
+  );
+  for (const prevApproverId of priorApprovers) {
+    await createIdempotentAlert({
+      tx,
+      organizationId,
+      recipientUserId: prevApproverId,
+      alertType: "WORKFLOW_REQUEST_REJECTED",
+      severity: "INFO",
+      title: `Previously Reviewed Request Rejected (Final): ${requestTitle}`,
+      message: `${actorName} rejected the request at final responsibility review (Cycle ${cycleNumber}). Reason: ${reason}`,
+      entityType,
+      entityId: requestEntityId,
+      actionUrl: `/approvals/${instanceId}`,
+      idempotencyKey: `wf:${instanceId}:c${cycleNumber}:final:reject:prev:${prevApproverId}`,
+    });
+  }
+}
+
+const RECOVERY_BATCH_SIZE = 50;
+const MAX_RECOVERY_BATCHES = 100;
+const DEFAULT_ALERT_MAX_RETRIES = 2;
+
+/**
+ * Recovery notification helper invoked AFTER an active role assignment commits.
+ * Paginates reliably in batches of 50 using stable ordering + cursor pagination
+ * (`cursorId` / `nextCursorId`) so callers can continue beyond a single bounded
+ * sweep without silently abandoning pending instances.
+ *
+ * Guarantees:
+ * - Creates the idempotent alert FIRST (with bounded retries on transient failure).
+ * - Clears `finalResponsibilityBlockedReason` ONLY AFTER the alert succeeds so
+ *   a notification failure never silently marks an instance as recovered.
+ * - Individual instance failures are counted and reported in `failedInstanceIds`
+ *   without aborting the rest of the batch.
+ * - Never modifies workflow status (stays FINAL_RESPONSIBILITY_PENDING).
+ */
+export async function notifyFinalResponsibilityRecoveryForRole(params: {
+  tx?: Prisma.TransactionClient;
+  organizationId: string;
+  roleId: string;
+  userId: string;
+  departmentId?: string | null;
+  batchSize?: number;
+  maxBatches?: number;
+  cursorId?: string | null;
+  maxAlertRetries?: number;
+}): Promise<{
+  scannedCount: number;
+  recoveredCount: number;
+  notifiedCount: number;
+  failedCount: number;
+  failedInstanceIds: string[];
+  hasMore: boolean;
+  nextCursorId: string | null;
+}> {
+  const {
+    tx = prisma,
+    organizationId,
+    roleId,
+    userId,
+    departmentId = null,
+    batchSize = RECOVERY_BATCH_SIZE,
+    maxBatches = MAX_RECOVERY_BATCHES,
+    cursorId: initialCursorId = null,
+    maxAlertRetries = DEFAULT_ALERT_MAX_RETRIES,
+  } = params;
+
+  let scannedCount = 0;
+  let recoveredCount = 0;
+  let notifiedCount = 0;
+  let failedCount = 0;
+  const failedInstanceIds: string[] = [];
+  let cursorId: string | undefined = initialCursorId ?? undefined;
+  let hasMore = false;
+  let nextCursorId: string | null = null;
+
+  for (let batchIndex = 0; batchIndex < maxBatches; batchIndex++) {
+    const pendingInstances = await tx.approvalWorkflowInstance.findMany({
+      where: {
+        organizationId,
+        status: "FINAL_RESPONSIBILITY_PENDING",
+        finalResponsibleRoleId: roleId,
+        category: { in: ["FUEL_REQUEST", "MAINTENANCE_REQUEST"] },
+        requesterId: { not: userId },
+        ...(departmentId ? { departmentId } : {}),
+      },
+      orderBy: [{ finalResponsibilityEnteredAt: "asc" }, { id: "asc" }],
+      take: batchSize,
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      select: {
+        id: true,
+        entityType: true,
+        entityId: true,
+        requesterId: true,
+        departmentId: true,
+        currentCycleNumber: true,
+        finalResponsibilityBlockedReason: true,
+      },
+    });
+
+    if (pendingInstances.length === 0) {
+      break;
+    }
+
+    scannedCount += pendingInstances.length;
+
+    for (const inst of pendingInstances) {
+      try {
+        const eligibility = await evaluateFinalResponsibleEligibility({
+          organizationId,
+          roleId,
+          userId,
+          requesterId: inst.requesterId,
+          departmentId: inst.departmentId,
+          tx,
+        });
+
+        if (!eligibility.eligible) continue;
+
+        if (
+          inst.entityType !== "FUEL_REQUEST" &&
+          inst.entityType !== "MAINTENANCE_REQUEST"
+        ) {
+          continue;
+        }
+
+        let requestTitle =
+          inst.entityType === "FUEL_REQUEST" ? "Fuel Request" : "Maintenance Request";
+        if (inst.entityType === "FUEL_REQUEST") {
+          const fr = await tx.fuelRequest.findFirst({
+            where: { id: inst.entityId, organizationId, deletedAt: null },
+            select: { purpose: true },
+          });
+          if (!fr) continue;
+          requestTitle = fr.purpose;
+        } else {
+          const mr = await tx.maintenanceRequest.findFirst({
+            where: { id: inst.entityId, organizationId, deletedAt: null },
+            select: { title: true },
+          });
+          if (!mr) continue;
+          requestTitle = mr.title;
+        }
+
+        // Send idempotent notification FIRST with bounded retry so a transient failure
+        // neither duplicates alerts nor falsely clears finalResponsibilityBlockedReason
+        let lastError: unknown = null;
+        let sent = false;
+        const attempts = Math.max(1, maxAlertRetries + 1);
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          try {
+            await createIdempotentAlert({
+              tx,
+              organizationId,
+              recipientUserId: userId,
+              alertType: "WORKFLOW_FINAL_RESPONSIBILITY_REQUIRED",
+              severity: "INFO",
+              title: `Final Responsibility Approval Required: ${requestTitle}`,
+              message: `You were assigned the "${eligibility.roleName ?? "Final Responsible"}" role. This request (Cycle ${inst.currentCycleNumber}) is awaiting your final Approve or Reject decision.`,
+              entityType: inst.entityType,
+              entityId: inst.entityId,
+              actionUrl: `/approvals/${inst.id}`,
+              idempotencyKey: `wf:${inst.id}:c${inst.currentCycleNumber}:final:recover:${roleId}:${userId}`,
+            });
+            sent = true;
+            break;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+
+        if (!sent) {
+          throw lastError ?? new Error("Recovery alert dispatch failed.");
+        }
+
+        notifiedCount++;
+
+        // Clear blocked reason ONLY after notification dispatch succeeded
+        if (inst.finalResponsibilityBlockedReason !== null) {
+          await tx.approvalWorkflowInstance.updateMany({
+            where: {
+              id: inst.id,
+              organizationId,
+              status: "FINAL_RESPONSIBILITY_PENDING",
+              finalResponsibleRoleId: roleId,
+              finalResponsibilityBlockedReason: { not: null },
+            },
+            data: {
+              finalResponsibilityBlockedReason: null,
+            },
+          });
+          recoveredCount++;
+        }
+      } catch (err) {
+        failedCount++;
+        failedInstanceIds.push(inst.id);
+        console.error(
+          `Final responsibility recovery failed for instance ${inst.id}:`,
+          err,
+        );
+      }
+    }
+
+    if (pendingInstances.length < batchSize) {
+      hasMore = false;
+      nextCursorId = null;
+      break;
+    }
+
+    cursorId = pendingInstances[pendingInstances.length - 1].id;
+    if (batchIndex === maxBatches - 1) {
+      hasMore = true;
+      nextCursorId = cursorId;
+    }
+  }
+
+  return {
+    scannedCount,
+    recoveredCount,
+    notifiedCount,
+    failedCount,
+    failedInstanceIds,
+    hasMore,
+    nextCursorId,
+  };
 }

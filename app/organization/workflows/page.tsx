@@ -5,9 +5,13 @@ import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import {
   ensureSystemDefaultWorkflow,
+  FUEL_MAINTENANCE_CATEGORY_GROUP,
+  TRANSPORTATION_CATEGORY_GROUP,
   TRANSPORTATION_REQUEST_CATEGORIES,
   TRANSPORTATION_REQUEST_CATEGORY_VALUES,
+  type WorkflowCategoryGroup,
 } from "@/lib/workflow";
+import { WorkflowCategoryToggle } from "./workflow-category-toggle";
 import {
   DuplicateWorkflowModal,
   OwnershipBadge,
@@ -20,6 +24,7 @@ type WorkflowsPageProps = {
   searchParams: Promise<{
     error?: string;
     success?: string;
+    group?: string;
   }>;
 };
 
@@ -145,6 +150,12 @@ export default async function WorkflowsDirectoryPage({
   }));
 
   const params = await searchParams;
+  const activeGroup: WorkflowCategoryGroup =
+    params.group === "fuel-maintenance" ? "fuel-maintenance" : "transportation";
+  const visibleCategories =
+    activeGroup === "fuel-maintenance"
+      ? FUEL_MAINTENANCE_CATEGORY_GROUP
+      : TRANSPORTATION_CATEGORY_GROUP;
   const errorMessage = params.error
     ? errorMessages[params.error] || decodeURIComponent(params.error)
     : null;
@@ -235,7 +246,7 @@ export default async function WorkflowsDirectoryPage({
           <div className="flex items-center gap-4 text-xs">
             <div className="rounded-lg bg-slate-50 px-3 py-2 text-center border border-slate-200">
               <div className="font-bold text-slate-900 text-base">
-                {orgWorkflowsByCategory.size} / 5
+                {orgWorkflowsByCategory.size} / {TRANSPORTATION_REQUEST_CATEGORY_VALUES.length}
               </div>
               <div className="text-slate-500">Categories Configured</div>
             </div>
@@ -302,19 +313,42 @@ export default async function WorkflowsDirectoryPage({
         </section>
       )}
 
-      {/* 5 Predefined Category Slots */}
+      {/* Predefined Operational Request Category Slots (Two-Group Toggle) */}
       <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-900">
-            Transportation Request Categories (Max 5)
-          </h2>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-lg font-bold text-slate-900">
+              {activeGroup === "fuel-maintenance"
+                ? "Fuel & Maintenance Workflows"
+                : "Transportation Request Workflows"}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {activeGroup === "fuel-maintenance"
+                ? "Dedicated operational workflows with optional configurable final responsible role."
+                : "Transportation request workflows retain their fixed Transport Manager handover."}
+            </p>
+          </div>
           <span className="text-xs text-slate-500">
             Categories and workflow names are centrally controlled by VI-Fleet
           </span>
         </div>
 
-        <div className="grid gap-4">
-          {TRANSPORTATION_REQUEST_CATEGORY_VALUES.map((cat) => {
+        <WorkflowCategoryToggle
+          activeGroup={activeGroup}
+          transportationCount={TRANSPORTATION_CATEGORY_GROUP.length}
+          fuelMaintenanceCount={FUEL_MAINTENANCE_CATEGORY_GROUP.length}
+        />
+
+        <div
+          role="tabpanel"
+          aria-label={
+            activeGroup === "fuel-maintenance"
+              ? "Fuel & Maintenance categories"
+              : "Transportation categories"
+          }
+          className="grid gap-4"
+        >
+          {visibleCategories.map((cat) => {
             const def = TRANSPORTATION_REQUEST_CATEGORIES[cat];
             const wf = orgWorkflowsByCategory.get(cat) ?? null;
             const latestDraft = wf?.versions.find((v) => v.status === "DRAFT");

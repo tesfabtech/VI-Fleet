@@ -6,6 +6,7 @@ import {
 } from '@/services/token-storage';
 import {
   ApiError,
+  ORGANIZATION_RESTRICTED_CODES,
   UNRECOVERABLE_AUTH_CODES,
   type ApiEnvelope,
   type ApiErrorEnvelope,
@@ -312,8 +313,8 @@ export async function authenticatedRequest<T>(
   } catch (err) {
     if (
       err instanceof ApiError &&
-      err.status === 401 &&
-      UNRECOVERABLE_AUTH_CODES.has(err.code)
+      ((err.status === 401 && UNRECOVERABLE_AUTH_CODES.has(err.code)) ||
+        (err.status === 403 && ORGANIZATION_RESTRICTED_CODES.has(err.code)))
     ) {
       await invalidateSession(err.message, currentEpoch);
     }
@@ -392,8 +393,8 @@ export async function authenticatedStatusAwareRequest<T>(
     }
     if (
       err instanceof ApiError &&
-      err.status === 401 &&
-      UNRECOVERABLE_AUTH_CODES.has(err.code)
+      ((err.status === 401 && UNRECOVERABLE_AUTH_CODES.has(err.code)) ||
+        (err.status === 403 && ORGANIZATION_RESTRICTED_CODES.has(err.code)))
     ) {
       await invalidateSession(err.message, currentEpoch);
     }

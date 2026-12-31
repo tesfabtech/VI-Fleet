@@ -140,8 +140,17 @@ async function cleanupTestOrg(organizationId: string) {
   await prisma.tripInterruptionReport.deleteMany({ where: { organizationId } });
   await prisma.tripCompletionReportRevision.deleteMany({ where: { organizationId } });
   await prisma.tripCompletionReport.deleteMany({ where: { organizationId } });
+  // Respect database-level ApprovalDecision immutability (Issue #87 Task 4.1):
+  // when an isolated test organization has recorded approval decisions, leave
+  // the org and its immutable audit/decision records intact rather than cascading.
+  const decisionCount = await prisma.approvalDecision.count({
+    where: { organizationId },
+  });
+  if (decisionCount > 0) {
+    return;
+  }
+
   await prisma.trip.deleteMany({ where: { organizationId } });
-  await prisma.approvalDecision.deleteMany({ where: { organizationId } });
   await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId } });
   await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId } });
   await prisma.approvalStageApprover.deleteMany({
@@ -358,12 +367,16 @@ test("A1. User soft delete blocks authentication & RBAC, revokes invitations/tok
     assert.equal(postRestoreRevoked.status, "REVOKED");
     void secondAdmin;
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+    }
     await cleanupTestOrg(org.id);
   }
 });
@@ -499,12 +512,16 @@ test("A2. Suspended users remain SUSPENDED on restore and expired pending invita
     );
     assert.equal(verifyAfterRestore.success, false);
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+    }
     await cleanupTestOrg(org.id);
   }
 });
@@ -676,12 +693,16 @@ test("A3. User protection guards (System Admin, Self, Last Org Admin) and hard-d
       await prisma.transportationRequest.findUnique({ where: { id: requestRow.id } }),
     );
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+    }
     await cleanupTestOrg(org.id);
   }
 });
@@ -823,12 +844,16 @@ test("B1. Department lifecycle enforces active workflow guards, retains history,
     assert.equal(hardDeletedDept.action, "HARD_DELETE");
     assert.equal(await prisma.department.findUnique({ where: { id: colliding.id } }), null);
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+    }
     await cleanupTestOrg(org.id);
   }
 });
@@ -945,12 +970,16 @@ test("C1. Built-in role protection and custom role assignment-blocking, safe res
       null,
     );
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+    }
     await cleanupTestOrg(org.id);
   }
 });
@@ -1362,12 +1391,16 @@ test("Issue #62 — Department User archive visibility, workflow cycle dependenc
       null,
     );
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+    }
     await cleanupTestOrg(org.id);
   }
 });

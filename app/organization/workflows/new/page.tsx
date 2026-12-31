@@ -87,7 +87,7 @@ export default async function NewWorkflowPage({
           Configure Category Approval Workflow
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Choose one of the 5 predefined transportation request categories. Workflow names are automatically generated from the category to maintain consistency across the organization.
+          Choose one of the {TRANSPORTATION_REQUEST_CATEGORY_VALUES.length} predefined operational request categories. Workflow names are automatically generated from the category to maintain consistency across the organization.
         </p>
       </div>
 
@@ -103,7 +103,7 @@ export default async function NewWorkflowPage({
       {!isNormalActive && !existingCats.has("NORMAL") && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-950">
           <strong>Primary Workflow Required:</strong> Create, publish, and activate the{" "}
-          <strong>Normal Request</strong> workflow first. Additional categories (Emergency, Executive, Field Operation, Logistics) unlock once Normal Request is active.
+          <strong>Normal Request</strong> workflow first. Additional categories (Emergency, Executive, Field Operation, Logistics, Fuel Request, Corrective Maintenance Request) unlock once Normal Request is active.
         </div>
       )}
 
@@ -113,8 +113,8 @@ export default async function NewWorkflowPage({
             No additional categories are currently available to create.
           </p>
           <p className="text-xs text-slate-600">
-            {existingCats.size >= 5
-              ? "All 5 transportation request categories are already configured for your organization."
+            {existingCats.size >= TRANSPORTATION_REQUEST_CATEGORY_VALUES.length
+              ? `All ${TRANSPORTATION_REQUEST_CATEGORY_VALUES.length} operational request categories are already configured for your organization.`
               : "Publish and activate your Normal Request workflow first to unlock additional category workflows."}
           </p>
           <Link
@@ -132,7 +132,7 @@ export default async function NewWorkflowPage({
                 htmlFor="category"
                 className="mb-1 block text-sm font-semibold text-slate-900"
               >
-                Transportation Request Category <span className="text-red-600">*</span>
+                Operational Request Category <span className="text-red-600">*</span>
               </label>
               <select
                 id="category"

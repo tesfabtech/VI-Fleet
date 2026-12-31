@@ -13,6 +13,7 @@ export default async function ApplicationsPage() {
     orderBy: { submittedAt: "desc" },
     select: {
       id: true,
+      applicationNumber: true,
       organizationName: true,
       contactEmail: true,
       status: true,
@@ -58,6 +59,7 @@ export default async function ApplicationsPage() {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-gray-200 bg-gray-50 text-gray-600">
                   <tr>
+                    <th className="px-6 py-4 font-semibold">Reference</th>
                     <th className="px-6 py-4 font-semibold">
                       Organization
                     </th>
@@ -73,6 +75,10 @@ export default async function ApplicationsPage() {
                 <tbody className="divide-y divide-gray-100">
                   {applications.map((application) => (
                     <tr key={application.id} className="hover:bg-gray-50">
+                      <td className="whitespace-nowrap px-6 py-4 font-mono text-xs font-semibold text-gray-700">
+                        {application.applicationNumber}
+                      </td>
+
                       <td className="px-6 py-4 font-medium text-gray-900">
                         {application.organizationName}
                       </td>

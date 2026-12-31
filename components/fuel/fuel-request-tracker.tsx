@@ -63,6 +63,7 @@ export default function FuelRequestTracker({
 }: FuelRequestTrackerProps) {
   const completedCount = completedStageCount(status);
   const isRejected = status === "REJECTED";
+  const isChangesRequested = status === "CHANGES_REQUESTED";
   const isCancelled = status === "CANCELLED";
 
   // Dates per stage
@@ -254,6 +255,16 @@ export default function FuelRequestTracker({
               </p>
             )}
           </div>
+        </div>
+      )}
+
+      {/* ── Changes requested banner ──────────────────────────────────────── */}
+      {isChangesRequested && (
+        <div className="mt-5 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+          <p className="font-semibold">Changes Requested</p>
+          <p className="mt-0.5 text-xs text-amber-700">
+            An approver requested updates before approval can continue. Edit and resubmit this request to start a new review cycle.
+          </p>
         </div>
       )}
 

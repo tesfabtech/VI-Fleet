@@ -6,6 +6,7 @@ import {
 import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
 import { PERMISSIONS, requireAuthorizationContext } from "@/lib/rbac";
 import MaintenanceStatusBadge from "@/components/maintenance/maintenance-status";
+import { TmOccurrencesPanel } from "@/components/maintenance/tm-occurrences-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -190,6 +191,8 @@ export default async function ActiveScheduledMaintenancePage({
           )}
         </div>
       </header>
+
+      <TmOccurrencesPanel organizationId={organizationId} />
 
       {fetchError && (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4">

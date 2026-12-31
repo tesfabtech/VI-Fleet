@@ -1,14 +1,17 @@
 import "server-only";
 
+import { ValidationError } from "@/lib/driver-trip/types";
 import { prisma } from "@/lib/prisma";
 import {
   computeDeviceFreshness,
   computeVehicleTrackingStatus,
 } from "./failover-service";
+import { isValidUuid } from "./history-helpers";
 import type {
   LiveDeviceSummaryDTO,
   LiveTrackingFilters,
   LiveVehicleDTO,
+  TripLiveLocationQueryResult,
 } from "./types";
 
 function toNum(val: unknown): number | null {
@@ -449,5 +452,110 @@ export async function getSystemAdminGpsDiagnostics(organizationId: string) {
       reason: a.reason,
       createdAt: a.createdAt.toISOString(),
     })),
+  };
+}
+
+/**
+ * Retrieves the latest accepted SMARTPHONE GPSLocation for a specific trip
+ * within the authenticated organization.
+ *
+ * - Strictly scoped by `organizationId` and exact `tripId` association.
+ * - Filters exclusively to `sourceType: "SMARTPHONE"` records.
+ * - Orders by `recordedAt DESC, id DESC` (latest recorded position, not latest received).
+ * - Does not query or return GPS positions when the trip is not `IN_PROGRESS`.
+ * - Does not read from `VehicleTrackingState` or apply arbitrary accuracy filtering.
+ */
+export async function getLatestTripSmartphoneLocation(
+  organizationId: string,
+  tripId: string,
+): Promise<TripLiveLocationQueryResult | null> {
+  if (!isValidUuid(tripId)) {
+    throw new ValidationError("Invalid tripId UUID.");
+  }
+
+  const trip = await prisma.trip.findFirst({
+    where: {
+      id: tripId,
+      organizationId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      organizationId: true,
+      status: true,
+      transportationRequest: {
+        select: {
+          departmentId: true,
+        },
+      },
+    },
+  });
+
+  if (!trip) {
+    return null;
+  }
+
+  if (trip.status !== "IN_PROGRESS") {
+    return {
+      trip: {
+        id: trip.id,
+        organizationId: trip.organizationId,
+        departmentId: trip.transportationRequest.departmentId,
+        status: trip.status,
+      },
+      location: null,
+    };
+  }
+
+  const latest = await prisma.gPSLocation.findFirst({
+    where: {
+      organizationId,
+      tripId: trip.id,
+      sourceType: "SMARTPHONE",
+    },
+    orderBy: [{ recordedAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      tripId: true,
+      sourceType: true,
+      latitude: true,
+      longitude: true,
+      recordedAt: true,
+      receivedAt: true,
+      accuracy: true,
+      speed: true,
+      heading: true,
+      altitude: true,
+      isMoving: true,
+    },
+  });
+
+  const latitude = latest ? toNum(latest.latitude) : null;
+  const longitude = latest ? toNum(latest.longitude) : null;
+
+  return {
+    trip: {
+      id: trip.id,
+      organizationId: trip.organizationId,
+      departmentId: trip.transportationRequest.departmentId,
+      status: trip.status,
+    },
+    location:
+      latest && latitude !== null && longitude !== null
+        ? {
+            id: latest.id.toString(),
+            tripId: latest.tripId ?? trip.id,
+            sourceType: "SMARTPHONE",
+            latitude,
+            longitude,
+            recordedAt: latest.recordedAt.toISOString(),
+            receivedAt: latest.receivedAt.toISOString(),
+            accuracyM: toNum(latest.accuracy),
+            speedKmh: toNum(latest.speed),
+            headingDeg: toNum(latest.heading),
+            altitudeM: toNum(latest.altitude),
+            isMoving: latest.isMoving ?? null,
+          }
+        : null,
   };
 }

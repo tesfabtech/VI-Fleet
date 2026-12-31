@@ -111,7 +111,25 @@ export default async function MaintenanceCostReportsPage({
     }
   };
 
-  const { kpis, previousPeriod, monthlyTrend, typeDistribution, categoryDistribution, vehicleRankings, financialSummary } = analytics;
+  const { kpis, previousPeriod, monthlyTrend: rawMonthlyTrend, typeDistribution, categoryDistribution: rawCategoryDistribution, vehicleRankings, financialSummary } = analytics;
+
+  // Transform monthlyTrend to match component interface
+  const monthlyTrend = rawMonthlyTrend.map(item => ({
+    month: item.month,
+    monthName: item.month, // Use month as monthName (format: YYYY-MM)
+    totalCost: item.total,
+    preventiveCost: item.preventive,
+    correctiveCost: item.corrective,
+  }));
+
+  // Transform categoryDistribution to include percentage
+  const totalCategoryCost = rawCategoryDistribution.reduce((sum, item) => sum + item.cost, 0);
+  const categoryDistribution = rawCategoryDistribution.map(item => ({
+    category: item.category,
+    cost: item.cost,
+    count: item.count,
+    percentage: totalCategoryCost > 0 ? (item.cost / totalCategoryCost) * 100 : 0,
+  }));
 
   // Calculate KPI changes
   const totalChange = calculateChange(kpis.totalVerified, previousPeriod?.totalVerified);

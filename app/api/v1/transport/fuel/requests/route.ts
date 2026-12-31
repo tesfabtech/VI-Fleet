@@ -22,6 +22,7 @@ function isValidUuid(value: string | undefined): value is string {
 
 const STATUSES: readonly FuelRequestStatus[] = [
   "PENDING",
+  "CHANGES_REQUESTED",
   "APPROVED",
   "PURCHASED",
   "REJECTED",

@@ -29,25 +29,39 @@ export async function hasActiveWorkflowApproverDuties(
   const activeRoleIds = authContext.assignments.map((a) => a.roleId);
   if (activeRoleIds.length === 0) return false;
 
-  const approverCount = await prisma.approvalStageApprover.count({
-    where: {
-      organizationId: authContext.organizationId,
-      approverType: "ROLE",
-      roleId: { in: activeRoleIds },
-      stage: {
-        deletedAt: null,
-        version: {
-          status: "PUBLISHED",
-          workflow: {
-            deletedAt: null,
-            status: "ACTIVE",
+  const [approverCount, finalResponsibleCount] = await Promise.all([
+    prisma.approvalStageApprover.count({
+      where: {
+        organizationId: authContext.organizationId,
+        approverType: "ROLE",
+        roleId: { in: activeRoleIds },
+        stage: {
+          deletedAt: null,
+          version: {
+            status: "PUBLISHED",
+            workflow: {
+              deletedAt: null,
+              status: "ACTIVE",
+            },
           },
         },
       },
-    },
-  });
+    }),
+    prisma.approvalWorkflowVersion.count({
+      where: {
+        organizationId: authContext.organizationId,
+        status: "PUBLISHED",
+        finalResponsibleRoleId: { in: activeRoleIds },
+        workflow: {
+          deletedAt: null,
+          status: "ACTIVE",
+          category: { in: ["FUEL_REQUEST", "MAINTENANCE_REQUEST"] },
+        },
+      },
+    }),
+  ]);
 
-  return approverCount > 0;
+  return approverCount > 0 || finalResponsibleCount > 0;
 }
 
 /**

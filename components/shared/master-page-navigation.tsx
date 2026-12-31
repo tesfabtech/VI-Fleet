@@ -16,6 +16,7 @@ export interface MasterPageNavigationProps {
   description?: string;
   organizationName?: string;
   breadcrumbs?: { label: string; href?: string }[];
+  eyebrow?: string; // Optional category label above title
   actionButton?: {
     label: string;
     href: string;
@@ -37,6 +38,7 @@ export function MasterPageNavigation({
   description,
   organizationName,
   breadcrumbs,
+  eyebrow,
   actionButton,
   decorativeIcon,
 }: MasterPageNavigationProps) {
@@ -69,9 +71,9 @@ export function MasterPageNavigation({
       {/* Page Title Section */}
       <div className="master-page-nav-header">
         <div className="master-page-nav-title-section">
-          {organizationName && (
+          {(eyebrow || organizationName) && (
             <p className="master-page-nav-eyebrow">
-              {organizationName} • Fleet Operations
+              {eyebrow || `${organizationName} • Fleet Operations`}
             </p>
           )}
           <h1 className="master-page-nav-title">{title}</h1>

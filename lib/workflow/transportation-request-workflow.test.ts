@@ -753,6 +753,7 @@ test("5. Request changes and resubmission: Approver requests changes, requester 
       tx,
     });
 
+    assert.ok(res.stageInstance);
     assert.equal(res.stageInstance.iteration, 2);
     assert.equal(res.stageInstance.status, "IN_PROGRESS");
     assert.equal(res.instance.status, "IN_PROGRESS");

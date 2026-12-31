@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import {
   cancelWorkflowInstance,
   evaluateInitiatorEligibility,
+  notifyApprovalCompletedAndTransportHandover,
   notifyStageEntered,
   resolveWorkflowForTransportationRequestSubmission,
   resubmitWorkflowInstance,
@@ -385,21 +386,53 @@ export async function createTransportationRequest(
         resolvedWorkflow: resolution.workflow,
       });
 
-      await notifyStageEntered({
-        tx,
-        organizationId: ctx.organizationId,
-        instanceId: started.instance.id,
-        stageInstanceId: started.stageInstance.id,
-        stageId: started.firstStage.id,
-        stageName: started.firstStage.name,
-        stageOrder: started.firstStage.stageOrder,
-        cycleNumber: started.cycle.cycleNumber,
-        requesterId: ctx.userId,
-        departmentId: ctx.departmentId,
-        requestPurpose: data.purpose,
-        requestEntityId: req.id,
-        isResubmission: false,
-      });
+      if (started.stageInstance && started.firstStage) {
+        await notifyStageEntered({
+          tx,
+          organizationId: ctx.organizationId,
+          instanceId: started.instance.id,
+          stageInstanceId: started.stageInstance.id,
+          stageId: started.firstStage.id,
+          stageName: started.firstStage.name,
+          stageOrder: started.firstStage.stageOrder,
+          cycleNumber: started.cycle.cycleNumber,
+          requesterId: ctx.userId,
+          departmentId: ctx.departmentId,
+          requestPurpose: data.purpose,
+          requestEntityId: req.id,
+          isResubmission: false,
+        });
+      } else if (started.outcome === "WORKFLOW_APPROVED") {
+        await tx.transportationRequest.update({
+          where: { id: req.id },
+          data: {
+            status: "APPROVED",
+            reviewedById: null,
+            reviewedAt: started.instance.completedAt ?? new Date(),
+            rejectionReason: null,
+          },
+        });
+
+        const currentMeta = decodeSpecialRequirements(data.specialRequirements);
+        await notifyApprovalCompletedAndTransportHandover({
+          tx,
+          organizationId: ctx.organizationId,
+          instanceId: started.instance.id,
+          cycleNumber: started.cycle.cycleNumber,
+          actorName: "System (automatic self-approval prevention)",
+          requesterId: ctx.userId,
+          departmentId: ctx.departmentId,
+          departmentName: ctx.departmentName,
+          requestPurpose: data.purpose,
+          origin: data.origin,
+          destination: data.destination,
+          passengerCount: data.passengerCount,
+          isUrgent: currentMeta.priority === "URGENT",
+          requestEntityId: req.id,
+          comment:
+            "All workflow stages were automatically skipped to prevent requester self-approval.",
+        });
+      }
 
       return req;
     });
@@ -872,21 +905,57 @@ export async function resubmitTransportationRequest(
         tx,
       });
 
-      await notifyStageEntered({
-        tx,
-        organizationId: ctx.organizationId,
-        instanceId: workflowInstance.id,
-        stageInstanceId: resubmitted.stageInstance.id,
-        stageId: resubmitted.firstStage.id,
-        stageName: resubmitted.firstStage.name,
-        stageOrder: resubmitted.firstStage.stageOrder,
-        cycleNumber: resubmitted.cycle.cycleNumber,
-        requesterId: ctx.userId,
-        departmentId: existing.departmentId,
-        requestPurpose: data.purpose,
-        requestEntityId: requestId,
-        isResubmission: true,
-      });
+      if (resubmitted.stageInstance && resubmitted.firstStage) {
+        await notifyStageEntered({
+          tx,
+          organizationId: ctx.organizationId,
+          instanceId: workflowInstance.id,
+          stageInstanceId: resubmitted.stageInstance.id,
+          stageId: resubmitted.firstStage.id,
+          stageName: resubmitted.firstStage.name,
+          stageOrder: resubmitted.firstStage.stageOrder,
+          cycleNumber: resubmitted.cycle.cycleNumber,
+          requesterId: ctx.userId,
+          departmentId: existing.departmentId,
+          requestPurpose: data.purpose,
+          requestEntityId: requestId,
+          isResubmission: true,
+        });
+      } else if (resubmitted.outcome === "WORKFLOW_APPROVED") {
+        await tx.transportationRequest.update({
+          where: { id: requestId },
+          data: {
+            status: "APPROVED",
+            reviewedById: null,
+            reviewedAt: resubmitted.instance.completedAt ?? new Date(),
+            rejectionReason: null,
+          },
+        });
+
+        const dept = await tx.department.findUnique({
+          where: { id: existing.departmentId },
+          select: { name: true },
+        });
+        const currentMeta = decodeSpecialRequirements(mergedSpecialRequirements);
+        await notifyApprovalCompletedAndTransportHandover({
+          tx,
+          organizationId: ctx.organizationId,
+          instanceId: workflowInstance.id,
+          cycleNumber: resubmitted.cycle.cycleNumber,
+          actorName: "System (automatic self-approval prevention)",
+          requesterId: ctx.userId,
+          departmentId: existing.departmentId,
+          departmentName: dept?.name ?? "Department",
+          requestPurpose: data.purpose,
+          origin: data.origin,
+          destination: data.destination,
+          passengerCount: data.passengerCount,
+          isUrgent: currentMeta.priority === "URGENT",
+          requestEntityId: requestId,
+          comment:
+            "All workflow stages were automatically skipped to prevent requester self-approval.",
+        });
+      }
 
       return { ok: true as const };
     });

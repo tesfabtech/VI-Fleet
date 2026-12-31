@@ -275,21 +275,17 @@ export async function createMaintenanceCostReport(
 }
 
 /**
- * Submit verification decision on a maintenance cost report.
- * Requester cannot verify their own report.
- * VerificationStatus only has PENDING, VERIFIED, RETURNED - REJECTED maps to RETURNED.
+ * Core transactional body of maintenance cost report verification.
+ * Extracted so callers and PostgreSQL integration tests can execute the exact
+ * production verification logic inside a real database transaction after
+ * verifying `MAINTENANCE_COST_REPORT_VERIFY` permission.
  */
-export async function verifyMaintenanceCostReport(
+export async function verifyMaintenanceCostReportInTx(
+  tx: Prisma.TransactionClient,
   organizationId: string,
   actor: MaintenanceActor,
   input: SubmitVerificationInput,
 ) {
-  const context = await requireAuthorizationContext();
-  context.requirePermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VERIFY, {
-    organizationId,
-  });
-
-  return prisma.$transaction(async (tx) => {
     await lockCostReportRow(tx, organizationId, input.reportId);
 
     const existing = await tx.maintenanceCostReport.findFirst({
@@ -306,6 +302,12 @@ export async function verifyMaintenanceCostReport(
     if (!existing) {
       throw new NotFoundError(
         "Maintenance cost report not found or does not belong to your organization.",
+      );
+    }
+
+    if (existing.currentRevisionNumber > 0) {
+      throw new ConflictError(
+        "Revision-managed maintenance cost reports must be verified through decideExpenditureRevision.",
       );
     }
 
@@ -333,9 +335,8 @@ export async function verifyMaintenanceCostReport(
       newStatus = "SUBMITTED";
       newVerificationStatus = "RETURNED";
     } else {
-      // REJECT - VerificationStatus doesn't have REJECTED, use RETURNED as closest
       newStatus = "REJECTED";
-      newVerificationStatus = "RETURNED";
+      newVerificationStatus = "REJECTED";
     }
 
     const updated = await tx.maintenanceCostReport.update({
@@ -383,7 +384,7 @@ export async function verifyMaintenanceCostReport(
             organizationId,
             deletedAt: null,
           },
-          select: { id: true, status: true, maintenanceType: true },
+          select: { id: true, status: true, maintenanceType: true, isRecurring: true },
         });
 
         if (vehicle && schedule && schedule.maintenanceType === "PREVENTIVE") {
@@ -429,17 +430,16 @@ export async function verifyMaintenanceCostReport(
             },
           });
 
-          // Mark schedule as COMPLETED
-          await tx.maintenanceSchedule.updateMany({
-            where: { id: schedule.id, organizationId, deletedAt: null },
-            data: { status: "COMPLETED" },
-          });
-
-          // Mark request as COMPLETED
-          await tx.maintenanceRequest.updateMany({
-            where: { id: maintenanceRequest.id, organizationId, deletedAt: null },
-            data: { status: "COMPLETED", executionStatus: "COMPLETED" },
-          });
+          // Mark one-time schedule as COMPLETED; never overwrite a recurring schedule's
+          // next SCHEDULED cycle managed by the execution-event lifecycle.
+          if (!schedule.isRecurring) {
+            await tx.maintenanceSchedule.updateMany({
+              where: { id: schedule.id, organizationId, deletedAt: null },
+              data: { status: "COMPLETED" },
+            });
+          }
+          // Do NOT prematurely close MaintenanceRequest here; Task 3/4 own evidence acceptance
+          // and final closure (request stays in its approval status / AWAITING_EVIDENCE).
         }
       }
     }
@@ -466,7 +466,60 @@ export async function verifyMaintenanceCostReport(
     });
 
     return updated;
-  }, { timeout: 15000, maxWait: 10000 });
+}
+
+/**
+ * Submit verification decision on a maintenance cost report.
+ * Delegates strictly to the immutable revision decision service (`decideExpenditureRevision`)
+ * so no caller can bypass revision checks, configured verifier-role eligibility,
+ * independent verification permissions, non-self-verification, mandatory RETURN/REJECT reasons,
+ * lifecycle validation, or append-only `ExpenditureVerificationDecision` records.
+ */
+export async function verifyMaintenanceCostReport(
+  organizationId: string,
+  actor: MaintenanceActor,
+  input: SubmitVerificationInput,
+) {
+  const context = await requireAuthorizationContext();
+  if (!context.organizationId || context.organizationId !== organizationId) {
+    throw new ConflictError("Organization context does not match the authenticated user.");
+  }
+  context.requirePermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VERIFY, {
+    organizationId,
+  });
+
+  const latestRevision = await prisma.expenditureReportRevision.findFirst({
+    where: {
+      organizationId,
+      domain: "MAINTENANCE_COST_REPORT",
+      maintenanceCostReportId: input.reportId,
+    },
+    orderBy: { revisionNumber: "desc" },
+    select: { id: true },
+  });
+
+  if (!latestRevision) {
+    throw new ConflictError(
+      "This maintenance cost report has no submitted evidence revision. Submit an evidence draft revision before verification.",
+    );
+  }
+
+  const { decideExpenditureRevision } = await import(
+    "@/lib/evidence/report-revision-service"
+  );
+
+  await decideExpenditureRevision({
+    organizationId,
+    actorUserId: actor.userId,
+    actorOrganizationId: context.organizationId,
+    revisionId: latestRevision.id,
+    action: input.action,
+    reason: input.notes ?? null,
+  });
+
+  return prisma.maintenanceCostReport.findFirstOrThrow({
+    where: { id: input.reportId, organizationId, deletedAt: null },
+  });
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   getAuthorizationContext,
   InvitationError,
   inviteOrganizationUserWithRole,
+  LockoutProtectionError,
   PERMISSIONS,
   requirePermission,
   resendOrganizationUserInvitation,
@@ -153,7 +154,11 @@ export async function assignRolesAction(formData: FormData) {
     if (msg.includes("Target user not found")) {
       redirectWithError(targetBasePath, "user-not-found");
     }
-    if (msg.includes("already has an active assignment")) {
+    if (
+      msg.includes("already has an active assignment") ||
+      msg.includes("already has a pending verification assignment") ||
+      msg.includes("already has an inactive assignment")
+    ) {
       redirectWithError(targetBasePath, "duplicate-assignment");
     }
     if (msg.includes("Active Driver role assignment requires an active driver profile")) {
@@ -220,6 +225,9 @@ export async function activateAssignmentAction(formData: FormData) {
     await activateAssignment(organizationId, adminUserId, assignmentId);
     revalidateAssignmentViews(userId);
   } catch (err) {
+    if (err instanceof ForbiddenError) {
+      redirectWithError(targetBasePath, "unauthorized");
+    }
     const msg = err instanceof Error ? err.message : "";
 
     if (msg.includes("permanently revoked")) {
@@ -228,7 +236,11 @@ export async function activateAssignmentAction(formData: FormData) {
     if (msg.includes("active driver profile")) {
       redirectWithError(targetBasePath, "driver-profile-missing");
     }
-    if (msg.includes("already has an active assignment")) {
+    if (
+      msg.includes("already has an active assignment") ||
+      msg.includes("already has a pending verification assignment") ||
+      msg.includes("already has an inactive assignment")
+    ) {
       redirectWithError(targetBasePath, "duplicate-assignment");
     }
     if (msg.includes("inactive or deleted user")) {
@@ -286,6 +298,15 @@ export async function deactivateAssignmentAction(formData: FormData) {
     await deactivateAssignment(organizationId, adminUserId, assignmentId);
     revalidateAssignmentViews(userId);
   } catch (err) {
+    if (err instanceof ForbiddenError) {
+      redirectWithError(targetBasePath, "unauthorized");
+    }
+    if (err instanceof LockoutProtectionError) {
+      redirectWithError(
+        targetBasePath,
+        err.guard === "ADMIN_LOCKOUT" ? "last-admin-protected" : "last-dispatcher-protected",
+      );
+    }
     const msg = err instanceof Error ? err.message : "";
 
     if (msg.includes("permanently revoked")) {
@@ -346,6 +367,15 @@ export async function revokeAssignmentAction(formData: FormData) {
     await revokeAssignment(organizationId, adminUserId, assignmentId, reason);
     revalidateAssignmentViews(userId);
   } catch (err) {
+    if (err instanceof ForbiddenError) {
+      redirectWithError(targetBasePath, "unauthorized");
+    }
+    if (err instanceof LockoutProtectionError) {
+      redirectWithError(
+        targetBasePath,
+        err.guard === "ADMIN_LOCKOUT" ? "last-admin-protected" : "last-dispatcher-protected",
+      );
+    }
     const msg = err instanceof Error ? err.message : "";
 
     if (msg.includes("already been permanently revoked")) {
