@@ -313,12 +313,13 @@ html[data-vi-theme="dark"] .tracking-update-time {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   ACTION BUTTONS - PREMIUM DESIGN
+   ACTION BUTTONS - DESIGN SYSTEM COMPLIANT
    ═══════════════════════════════════════════════════════════════ */
 
-/* Primary button (Full Screen, etc) */
+/* Primary button (Full Screen, etc) - Blue gradient both themes */
 .tracking-fullscreen-btn {
   padding: 11px 17px;
+  height: 42px;
   border-radius: 9px;
   font-size: 13px;
   font-weight: 700;
@@ -330,40 +331,24 @@ html[data-vi-theme="dark"] .tracking-update-time {
   align-items: center;
   gap: 7px;
   border: none;
-}
-
-:root:not([data-vi-theme="dark"]) .tracking-fullscreen-btn {
   background: linear-gradient(135deg, #1d4ed8, #0f766e);
   box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
 }
 
-:root:not([data-vi-theme="dark"]) .tracking-fullscreen-btn:hover {
+.tracking-fullscreen-btn:hover {
   filter: brightness(1.12);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(29, 78, 216, 0.3);
 }
 
-html[data-vi-theme="dark"] .tracking-fullscreen-btn {
-  background: linear-gradient(135deg, #17385f, #102746);
-  border: 1px solid #25496f;
-  box-shadow: 0 4px 10px rgba(15, 35, 65, 0.12);
-}
-
-html[data-vi-theme="dark"] .tracking-fullscreen-btn:hover {
-  transform: translateY(-2px);
-  background: linear-gradient(135deg, #1d4472, #132d52);
-  box-shadow: 0 6px 16px rgba(15, 35, 65, 0.18),
-              0 2px 6px rgba(15, 35, 65, 0.1);
-  border-color: #2d5680;
-}
-
 .tracking-fullscreen-btn:active {
-  transform: translateY(-1px);
+  transform: translateY(0);
 }
 
-/* Secondary button (Refresh, etc) */
+/* Secondary button (Refresh) - Different per theme */
 .tracking-refresh-btn {
   padding: 11px 16px;
+  height: 42px;
   border-radius: 9px;
   font-size: 13px;
   font-weight: 600;
@@ -375,35 +360,37 @@ html[data-vi-theme="dark"] .tracking-fullscreen-btn:hover {
   gap: 7px;
 }
 
+/* Light mode secondary: Solid gray background, white text */
 :root:not([data-vi-theme="dark"]) .tracking-refresh-btn {
-  border: 1px solid color-mix(in srgb, #5f8cc4 36%, transparent);
-  background: #ffffff;
-  color: #0e2247;
-  box-shadow: 0 1px 3px rgba(14, 34, 71, 0.08);
+  background: #475569;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3);
 }
 
 :root:not([data-vi-theme="dark"]) .tracking-refresh-btn:hover {
-  transform: translateY(-1px);
-  background: #f4f8fe;
-  border-color: #2b7ff0;
-  box-shadow: 0 2px 8px rgba(43, 127, 240, 0.12);
+  transform: translateY(-2px);
+  background: #334155;
+  box-shadow: 0 4px 10px rgba(71, 85, 105, 0.4);
 }
 
+/* Dark mode secondary: Transparent with blue border */
 html[data-vi-theme="dark"] .tracking-refresh-btn {
-  background: var(--card);
-  border: 1px solid var(--border);
-  color: var(--text);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  background: transparent;
+  border: 2px solid #3B82F6;
+  color: #3B82F6;
+  box-shadow: none;
 }
 
 html[data-vi-theme="dark"] .tracking-refresh-btn:hover {
   transform: translateY(-2px);
-  background: var(--row);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  background: rgba(59, 130, 246, 0.1);
+  border-color: #60A5FA;
+  color: #60A5FA;
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
 }
 
-.tracking-refresh-btn:active,
-.tracking-fullscreen-btn:active {
+.tracking-refresh-btn:active {
   transform: translateY(0);
 }
 
@@ -825,6 +812,7 @@ html[data-vi-theme="dark"] .tracking-filter-select:focus {
 
 .tracking-toggle-btn {
   padding: 11px 16px;
+  height: 42px;
   border-radius: 9px;
   font-size: 13px;
   font-weight: 600;
@@ -833,28 +821,32 @@ html[data-vi-theme="dark"] .tracking-filter-select:focus {
   transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Light mode: Solid gray */
 :root:not([data-vi-theme="dark"]) .tracking-toggle-btn {
-  border: 2px solid #2b7ff0;
-  background: #ffffff;
-  color: #0e2247;
-  box-shadow: 0 1px 3px rgba(43, 127, 240, 0.1);
+  background: #475569;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3);
 }
 
 :root:not([data-vi-theme="dark"]) .tracking-toggle-btn:hover {
-  background: #f4f8fe;
-  border-color: #1d4ed8;
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(43, 127, 240, 0.2);
+  background: #334155;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(71, 85, 105, 0.4);
 }
 
+/* Dark mode: Transparent with blue border */
 html[data-vi-theme="dark"] .tracking-toggle-btn {
-  background: #172844;
-  border: 1px solid #223658;
-  color: #e8eefb;
+  background: transparent;
+  border: 2px solid #3B82F6;
+  color: #3B82F6;
 }
 
 html[data-vi-theme="dark"] .tracking-toggle-btn:hover {
-  background: #1a2942;
+  background: rgba(59, 130, 246, 0.1);
+  border-color: #60A5FA;
+  color: #60A5FA;
+  transform: translateY(-2px);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -973,30 +965,41 @@ html[data-vi-theme="dark"] .tracking-fullscreen-timestamp {
 
 .tracking-topbar-refresh-btn {
   padding: 8px 14px;
+  height: 36px;
   border-radius: 8px;
-  border: 1px solid #d5dfeb;
-  background: #ffffff;
   font-size: 12px;
   font-weight: 600;
   letter-spacing: -0.1px;
-  color: #17385f;
   cursor: pointer;
   transition: all 200ms ease;
 }
 
-.tracking-topbar-refresh-btn:hover {
-  background: #f0f7ff;
-  border-color: #93b4d8;
+/* Light mode: Solid gray */
+:root:not([data-vi-theme="dark"]) .tracking-topbar-refresh-btn {
+  background: #475569;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3);
 }
 
+:root:not([data-vi-theme="dark"]) .tracking-topbar-refresh-btn:hover {
+  background: #334155;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(71, 85, 105, 0.4);
+}
+
+/* Dark mode: Transparent with blue border */
 html[data-vi-theme="dark"] .tracking-topbar-refresh-btn {
-  background: var(--card);
-  border-color: var(--border);
-  color: var(--text);
+  background: transparent;
+  border: 2px solid #3B82F6;
+  color: #3B82F6;
 }
 
 html[data-vi-theme="dark"] .tracking-topbar-refresh-btn:hover {
-  background: #172844;
+  background: rgba(59, 130, 246, 0.1);
+  border-color: #60A5FA;
+  color: #60A5FA;
+  transform: translateY(-1px);
 }
 
 .tracking-topbar-exit-btn {
@@ -1004,22 +1007,23 @@ html[data-vi-theme="dark"] .tracking-topbar-refresh-btn:hover {
   align-items: center;
   gap: 8px;
   padding: 8px 14px;
+  height: 36px;
   border-radius: 8px;
-  background: linear-gradient(135deg, #17385f, #102746);
+  background: linear-gradient(135deg, #1d4ed8, #0f766e);
   font-size: 12px;
   font-weight: 650;
   letter-spacing: -0.1px;
   color: #ffffff;
   cursor: pointer;
   transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
-  border: 1px solid #25496f;
-  box-shadow: 0 2px 6px rgba(15, 35, 65, 0.1);
+  border: none;
+  box-shadow: 0 2px 6px rgba(29, 78, 216, 0.25);
 }
 
 .tracking-topbar-exit-btn:hover {
   transform: translateY(-1px);
-  background: linear-gradient(135deg, #1d4472, #132d52);
-  box-shadow: 0 4px 10px rgba(15, 35, 65, 0.15);
+  filter: brightness(1.12);
+  box-shadow: 0 4px 10px rgba(29, 78, 216, 0.3);
 }
 
 .tracking-topbar-esc-hint {
