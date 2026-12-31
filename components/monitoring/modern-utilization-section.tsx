@@ -29,15 +29,19 @@ interface ModernUtilizationSectionProps {
 export function ModernUtilizationSection({ utilization }: ModernUtilizationSectionProps) {
   if (!utilization) {
     return (
-      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-        <h2 className="text-lg font-bold text-slate-900">Fleet Utilization</h2>
-        <div className="mt-6 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
-            <svg className="h-6 w-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-            </svg>
+      <div className="modern-utilization-card">
+        <div className="utilization-header">
+          <h2 className="utilization-title">Fleet Utilization</h2>
+        </div>
+        <div className="utilization-content">
+          <div className="text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
+              <svg className="h-6 w-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              </svg>
+            </div>
+            <p className="text-sm text-slate-500">No utilization data available</p>
           </div>
-          <p className="text-sm text-slate-500">No utilization data available</p>
         </div>
       </div>
     );
@@ -56,9 +60,9 @@ export function ModernUtilizationSection({ utilization }: ModernUtilizationSecti
   const utilizationColor = getUtilizationColor(utilizationRate);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+    <div className="modern-utilization-card">
       {/* Header */}
-      <div className="border-b border-slate-200 p-6">
+      <div className="utilization-header">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-100">
             <svg className="h-5 w-5 text-blue-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -67,14 +71,14 @@ export function ModernUtilizationSection({ utilization }: ModernUtilizationSecti
             </svg>
           </div>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Fleet Utilization</h2>
-            <p className="text-xs text-slate-600">Current operational metrics</p>
+            <h2 className="utilization-title">Fleet Utilization</h2>
+            <p className="utilization-description">Current operational metrics</p>
           </div>
         </div>
       </div>
 
       {/* Utilization Rate Circle */}
-      <div className="p-6">
+      <div className="utilization-content">
         <div className="flex justify-center">
           <div className="relative">
             {/* Circle Progress */}

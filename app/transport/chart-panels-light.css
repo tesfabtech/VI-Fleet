@@ -1,0 +1,402 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET Chart Panels — shared CSS
+   Used by: Maintenance Dashboard, Fuel pages
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ── CSS Variables ──────────────────────────────────────────── */
+:root {
+  --bg:     #f6f7f9;
+  --card:   #ffffff;
+  --border: #e2e8f0;
+  --text:   #152943;
+  --muted:  #64748b;
+}
+
+html[data-vi-theme="dark"] {
+  --bg:     #0a1426;
+  --card:   #111f38;
+  --border: #223658;
+  --text:   #e8eefb;
+  --muted:  #8398b5;
+}
+
+/* ── Page background ─────────────────────────────────────────── */
+.chart-enhanced-page-bg {
+  background: var(--bg);
+}
+
+/* ── Navy chart panel (light + dark) ────────────────────────── */
+.chart-panel-navy {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.12), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.14), transparent),
+              linear-gradient(150deg, rgba(199, 220, 221, 0.4), rgba(199, 220, 221, 0.6));
+  border: 2px solid #b8d4d9;
+  border-radius: 14px;
+  padding: 24px;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+}
+
+.chart-panel-navy:hover {
+  transform: translateY(-2px);
+  border-color: #9ac4cc;
+  box-shadow: 0 4px 16px rgba(18,51,107,0.12);
+}
+
+html[data-vi-theme="dark"] .chart-panel-navy {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%);
+  border: 2px solid #2a4a6f;
+  box-shadow: 0 4px 20px rgba(10, 20, 45, 0.25);
+}
+
+html[data-vi-theme="dark"] .chart-panel-navy:hover {
+  border-color: #3d5a7f;
+  box-shadow: 0 6px 24px rgba(10, 20, 45, 0.35);
+}
+
+.chart-title-navy {
+  color: #152943;
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.chart-subtitle-navy {
+  color: #64748b;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+html[data-vi-theme="dark"] .chart-title-navy {
+  color: #ffffff;
+}
+
+html[data-vi-theme="dark"] .chart-subtitle-navy {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* Chart Layout Classes */
+.chart-min-height {
+  min-height: 300px;
+}
+
+.chart-flex-col {
+  display: flex;
+  flex-direction: column;
+}
+
+.chart-header {
+  margin-bottom: 20px;
+}
+
+.chart-content-flex {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  flex: 1;
+}
+
+.chart-donut-container {
+  flex: 0 0 auto;
+}
+
+/* Empty State */
+.chart-empty-icon {
+  font-size: 48px;
+  opacity: 0.3;
+  color: #64748b;
+}
+
+.chart-empty-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #152943;
+}
+
+.chart-empty-subtitle {
+  font-size: 13px;
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .chart-empty-icon {
+  color: #8398b5;
+}
+
+html[data-vi-theme="dark"] .chart-empty-title {
+  color: #f4f8ff;
+}
+
+html[data-vi-theme="dark"] .chart-empty-subtitle {
+  color: #8398b5;
+}
+
+/* Legend Container */
+.chart-legend-container {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 180px;
+}
+
+.chart-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  background-color: rgba(100, 116, 139, 0.08);
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+}
+
+html[data-vi-theme="dark"] .chart-legend-item {
+  background-color: #0b203d;
+  border-color: #24466e;
+}
+
+.chart-legend-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+}
+
+.chart-legend-text {
+  flex: 1;
+}
+
+.chart-legend-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #152943;
+  margin-bottom: 2px;
+}
+
+html[data-vi-theme="dark"] .chart-legend-name {
+  color: #f4f8ff;
+}
+
+.chart-legend-liters {
+  font-size: 11px;
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .chart-legend-liters {
+  color: #8398b5;
+}
+
+.chart-legend-value {
+  text-align: right;
+}
+
+.chart-legend-amount {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.chart-legend-percentage {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+html[data-vi-theme="dark"] .chart-legend-percentage {
+  color: #8398b5;
+}
+
+/* Tooltip */
+.chart-tooltip-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: #152943;
+}
+
+html[data-vi-theme="dark"] .chart-tooltip-content {
+  color: #f4f8ff;
+}
+
+/* ── Generic white/card panel ────────────────────────────────── */
+.chart-panel {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.12), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.14), transparent),
+              linear-gradient(150deg, rgba(199, 220, 221, 0.4), rgba(199, 220, 221, 0.6));
+  border: 2px solid #b8d4d9;
+  border-radius: 16px;
+  padding: 24px;
+  transition: all 0.3s ease;
+  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+}
+
+.chart-panel:hover {
+  border-color: #9ac4cc;
+  box-shadow: 0 4px 16px rgba(18,51,107,0.12);
+  transform: translateY(-2px);
+}
+
+html[data-vi-theme="dark"] .chart-panel {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%);
+  border: 2px solid #2a4a6f;
+  box-shadow: 0 4px 20px rgba(10, 20, 45, 0.25);
+}
+
+html[data-vi-theme="dark"] .chart-panel:hover {
+  border-color: #3d5a7f;
+  box-shadow: 0 6px 24px rgba(10, 20, 45, 0.35);
+}
+
+.chart-panel-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #152943;
+}
+
+.chart-panel-subtitle {
+  font-size: 0.875rem;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+html[data-vi-theme="dark"] .chart-panel-title {
+  color: #ffffff;
+}
+
+html[data-vi-theme="dark"] .chart-panel-subtitle {
+  color: rgba(255, 255, 255, 0.75);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CHART CONTENT STYLING - LIGHT MODE WITH DARK TEXT
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Light mode chart text - dark colors for light background */
+:root:not([data-vi-theme="dark"]) .recharts-text {
+  fill: #152943 !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-cartesian-axis-tick-value {
+  fill: #64748b !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-label {
+  fill: #152943 !important;
+  font-weight: 600 !important;
+}
+
+/* Grid lines - subtle */
+:root:not([data-vi-theme="dark"]) .recharts-cartesian-grid-horizontal line,
+:root:not([data-vi-theme="dark"]) .recharts-cartesian-grid-vertical line {
+  stroke: rgba(100, 116, 139, 0.2) !important;
+  opacity: 1 !important;
+}
+
+/* Legend text */
+:root:not([data-vi-theme="dark"]) .recharts-legend-item-text {
+  color: #152943 !important;
+}
+
+/* Tooltip styling */
+:root:not([data-vi-theme="dark"]) .recharts-tooltip-wrapper {
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.1)) !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-default-tooltip {
+  background: rgba(255, 255, 255, 0.98) !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 8px !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1) !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-tooltip-label {
+  color: #152943 !important;
+  font-weight: 600 !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-tooltip-item {
+  color: #64748b !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-tooltip-item-name {
+  color: #64748b !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-tooltip-item-value {
+  color: #152943 !important;
+  font-weight: 600 !important;
+}
+
+/* Chart lines and areas - normal brightness */
+:root:not([data-vi-theme="dark"]) .recharts-line-curve,
+:root:not([data-vi-theme="dark"]) .recharts-area-curve {
+  filter: none !important;
+}
+
+/* Bar charts - normal colors */
+:root:not([data-vi-theme="dark"]) .recharts-bar-rectangle {
+  filter: none !important;
+}
+
+/* Active dots */
+:root:not([data-vi-theme="dark"]) .recharts-dot {
+  filter: none !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-active-dot circle {
+  filter: drop-shadow(0 0 4px currentColor) !important;
+}
+
+/* Pie chart labels */
+:root:not([data-vi-theme="dark"]) .recharts-pie-label-text {
+  fill: #152943 !important;
+  font-weight: 600 !important;
+  text-shadow: none !important;
+}
+
+/* Reference lines */
+:root:not([data-vi-theme="dark"]) .recharts-reference-line-line {
+  stroke: rgba(100, 116, 139, 0.3) !important;
+}
+
+:root:not([data-vi-theme="dark"]) .recharts-reference-line-label {
+  fill: #64748b !important;
+}
+
+/* Chart container text elements */
+:root:not([data-vi-theme="dark"]) .chart-panel text,
+:root:not([data-vi-theme="dark"]) .chart-panel-navy text {
+  fill: #152943 !important;
+}
+
+/* Any tspan elements (sub-text in SVG) */
+:root:not([data-vi-theme="dark"]) .chart-panel tspan,
+:root:not([data-vi-theme="dark"]) .chart-panel-navy tspan {
+  fill: #152943 !important;
+}
+
+/* Ensure all recharts text is dark in light mode */
+:root:not([data-vi-theme="dark"]) .chart-panel-navy .recharts-text,
+:root:not([data-vi-theme="dark"]) .chart-panel .recharts-text {
+  fill: #152943 !important;
+}
+
+:root:not([data-vi-theme="dark"]) .chart-panel-navy .recharts-label,
+:root:not([data-vi-theme="dark"]) .chart-panel .recharts-label {
+  fill: #152943 !important;
+  font-weight: 600 !important;
+}
+
+/* Legend items */
+:root:not([data-vi-theme="dark"]) .chart-panel-navy .recharts-legend-item-text,
+:root:not([data-vi-theme="dark"]) .chart-panel .recharts-legend-item-text {
+  color: #152943 !important;
+  fill: #152943 !important;
+}
+
+/* Center text in donut charts */
+:root:not([data-vi-theme="dark"]) .chart-panel-navy text[text-anchor="middle"],
+:root:not([data-vi-theme="dark"]) .chart-panel text[text-anchor="middle"] {
+  fill: #152943 !important;
+  font-weight: 700 !important;
+}
+

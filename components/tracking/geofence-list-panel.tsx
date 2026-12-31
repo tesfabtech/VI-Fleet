@@ -104,13 +104,13 @@ export default function GeofenceListPanel({
   }
 
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="geofencing-side-panel">
+      <div className="geofencing-panel-header">
         <div>
-          <h2 className="text-base font-bold text-slate-950">
+          <h2 className="geofencing-panel-title">
             Operational & Restricted Geofences
           </h2>
-          <p className="text-xs text-slate-500">
+          <p className="geofencing-panel-description">
             Configure polygon boundaries, vehicle scopes, No-Entry/No-Exit enforcement rules, and alert routing.
           </p>
         </div>
@@ -119,29 +119,36 @@ export default function GeofenceListPanel({
           <button
             type="button"
             onClick={() => void onRefreshGeofences()}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            className="geofencing-secondary-btn"
           >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <polyline points="23 4 23 10 17 10" />
+              <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
             Refresh
           </button>
           {canManage ? (
             <button
               type="button"
               onClick={onStartCreate}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="geofencing-primary-btn"
             >
-              + Draw New Geofence
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
+              Draw New Geofence
             </button>
           ) : null}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search geofence name or description..."
-          className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-slate-900"
+          className="geofencing-input"
         />
         <select
           aria-label="Filter geofences by purpose"
@@ -149,7 +156,7 @@ export default function GeofenceListPanel({
           onChange={(e) =>
             setPurposeFilter(e.target.value as GeofencePurposeValue | "ALL")
           }
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+          className="geofencing-select"
         >
           <option value="ALL">All Purposes</option>
           <option value="OPERATIONAL">Operational</option>
@@ -161,7 +168,7 @@ export default function GeofenceListPanel({
           onChange={(e) =>
             setStatusFilter(e.target.value as GeofenceStatusValue | "ALL")
           }
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+          className="geofencing-select"
         >
           <option value="ALL">All Statuses</option>
           <option value="ACTIVE">Active</option>
@@ -176,13 +183,15 @@ export default function GeofenceListPanel({
       ) : null}
 
       {filteredGeofences.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
-          {geofences.length === 0
-            ? 'No geofences configured yet. Click "+ Draw New Geofence" to draw a polygon on the map.'
-            : "No geofences match your active filters."}
+        <div className="rounded-lg border border-dashed rgba(71, 85, 105, 0.5) bg-slate-50 p-6 text-center text-sm" style={{borderColor: 'rgba(71, 85, 105, 0.5)'}}>
+          <p className="geofencing-list-item-meta">
+            {geofences.length === 0
+              ? 'No geofences configured yet. Click "Draw New Geofence" to draw a polygon on the map.'
+              : "No geofences match your active filters."}
+          </p>
         </div>
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="geofencing-list-container" style={{maxHeight: '500px'}}>
           {filteredGeofences.map((gf) => {
             const isSelected = selectedGeofenceId === gf.id;
             const parsedGeom = validateGeofencePolygon(gf.geometry);
@@ -192,139 +201,46 @@ export default function GeofenceListPanel({
             const busy = busyId === gf.id;
 
             return (
-              <div
+              <button
                 key={gf.id}
+                type="button"
                 onClick={() => onSelectGeofence(gf.id)}
-                className={`cursor-pointer rounded-xl border p-3.5 text-xs transition ${
-                  isSelected
-                    ? "border-slate-900 bg-slate-50/70 ring-1 ring-slate-900/10"
-                    : "border-slate-200 bg-white hover:border-slate-300"
+                className={`geofencing-list-item ${
+                  isSelected ? "geofencing-list-item-selected" : ""
                 }`}
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-950">{gf.name}</h3>
+                <div className="flex items-start justify-between gap-3 w-full">
+                  <div className="flex-1 min-w-0 text-left">
+                    <h3 className="geofencing-list-item-name">{gf.name}</h3>
                     {gf.description ? (
-                      <p className="mt-0.5 text-[11px] text-slate-600">
+                      <p className="geofencing-list-item-meta mt-1">
                         {gf.description}
                       </p>
                     ) : null}
+                    <p className="geofencing-list-item-meta mt-1">
+                      {areaText} • {gf.eventCount} events
+                    </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
                     {gf.purpose === "RESTRICTED" ? (
-                      <span className="rounded-full border border-red-200 bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-800">
-                        RESTRICTED •{" "}
+                      <span className="geofencing-status-badge geofencing-status-restricted">
                         {gf.restrictionRule === "NO_ENTRY" ? "NO ENTRY" : "NO EXIT"}
                       </span>
                     ) : (
-                      <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
-                        OPERATIONAL
+                      <span className="geofencing-status-badge" style={{background: 'rgba(59, 130, 246, 0.25)', color: '#2563eb'}}>
+                        OPS
                       </span>
                     )}
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        gf.status === "ACTIVE"
-                          ? "bg-emerald-50 text-emerald-800"
-                          : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
+                    <span className={`geofencing-status-badge ${
+                      gf.status === "ACTIVE" 
+                        ? "geofencing-status-active" 
+                        : "geofencing-status-inactive"
+                    }`}>
                       {gf.status}
                     </span>
                   </div>
                 </div>
-
-                <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                  <span>
-                    Scope:{" "}
-                    <strong className="text-slate-800">
-                      {gf.vehicleScope === "ALL_ORGANIZATION_VEHICLES"
-                        ? "All Org Vehicles"
-                        : `${gf.assignedVehicles.length} Selected Vehicle(s)`}
-                    </strong>
-                  </span>
-                  <span>
-                    Inside Now:{" "}
-                    <strong className="text-slate-800">
-                      {gf.insideVehicleCount}
-                    </strong>
-                  </span>
-                  <span>
-                    Events:{" "}
-                    <strong className="text-slate-800">{gf.eventCount}</strong>
-                  </span>
-                  <span>
-                    Area: <strong className="text-slate-800">{areaText}</strong>
-                  </span>
-                </div>
-
-                {gf.vehicleScope === "SELECTED_VEHICLES" &&
-                gf.assignedVehicles.length > 0 ? (
-                  <p className="mt-1 truncate text-[11px] text-slate-500">
-                    Vehicles:{" "}
-                    {gf.assignedVehicles
-                      .map((v) => v.registrationNumber)
-                      .join(", ")}
-                  </p>
-                ) : null}
-
-                <div
-                  className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <span className="text-[11px] text-slate-500">
-                    {gf.purpose === "RESTRICTED"
-                      ? gf.violationAlertEnabled
-                        ? `Alerts: ${gf.violationAlertSeverity}`
-                        : "Violation alerts off"
-                      : `Alerts: ${
-                          [
-                            gf.alertOnEntry ? "Entry" : null,
-                            gf.alertOnExit ? "Exit" : null,
-                          ]
-                            .filter(Boolean)
-                            .join(" & ") || "Disabled"
-                        }`}
-                  </span>
-
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => onFocusGeofence(gf.id)}
-                      className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      Focus Map
-                    </button>
-                    {canManage ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => onStartEdit(gf)}
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleToggleStatus(gf)}
-                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                        >
-                          {gf.status === "ACTIVE" ? "Deactivate" : "Activate"}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void handleSoftDelete(gf)}
-                          className="rounded border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-medium text-red-700 hover:bg-red-100 disabled:opacity-50"
-                        >
-                          Archive
-                        </button>
-                      </>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
+              </button>
             );
           })}
         </div>

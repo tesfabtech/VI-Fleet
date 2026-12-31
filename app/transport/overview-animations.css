@@ -1,0 +1,751 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET OVERVIEW — PREMIUM ANIMATIONS & MICRO-INTERACTIONS
+   ═══════════════════════════════════════════════════════════════
+   
+   Professional dashboard animations following enterprise SaaS standards.
+   Smooth, purposeful, and performant.
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   0. REDUCED MOTION SUPPORT
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   1. KPI CARD ENTRANCE ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes kpi-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Default state - hidden until in view */
+.vf-kpi {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+/* Animated state when in viewport */
+.vf-kpi.is-visible {
+  animation: kpi-fade-up 0.5s ease-out forwards;
+}
+
+/* Stagger entrance when visible */
+.vf-kpi.is-visible:nth-child(1) { animation-delay: 0ms; }
+.vf-kpi.is-visible:nth-child(2) { animation-delay: 80ms; }
+.vf-kpi.is-visible:nth-child(3) { animation-delay: 160ms; }
+.vf-kpi.is-visible:nth-child(4) { animation-delay: 240ms; }
+
+/* ═══════════════════════════════════════════════════════════════
+   2. KPI CARD HOVER INTERACTIONS
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Normal cards hover */
+.vf-kpi:not(.is-selected):hover {
+  transform: translateY(-4px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4), 
+              0 0 0 1px rgba(76, 163, 255, 0.3),
+              0 0 20px rgba(76, 163, 255, 0.2);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-kpi:not(.is-selected):hover {
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12),
+              0 0 0 1px rgba(37, 99, 184, 0.3),
+              0 0 20px rgba(37, 99, 184, 0.15);
+}
+
+/* Selected card hover - brighter glow */
+.vf-kpi.is-selected:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 32px rgba(37, 99, 235, 0.6),
+              0 0 0 1px rgba(37, 99, 235, 0.5),
+              0 0 24px rgba(37, 99, 235, 0.4);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   3. KPI ICON MICRO-INTERACTIONS
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-kpi-icon {
+  transition: transform 0.25s ease, color 0.25s ease;
+  transform-origin: center;
+}
+
+.vf-kpi:hover .vf-kpi-icon {
+  transform: scale(1.1);
+}
+
+/* Icon hover animation - removed invalid :contains selector */
+
+/* ═══════════════════════════════════════════════════════════════
+   4. ANALYTICS PANEL TRANSITION (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes analytics-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Default state */
+.vf-analytics {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+/* Animated when visible or on selection change */
+.vf-analytics.is-visible {
+  animation: analytics-fade-in 0.35s ease-out forwards;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   5. CHART PANEL HOVER INTERACTIONS
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-panel {
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+html[data-vi-theme="dark"] .vf-panel:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5),
+              0 0 0 1px rgba(94, 234, 212, 0.3),
+              0 0 20px rgba(94, 234, 212, 0.15);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 32px rgba(26, 58, 92, 0.3),
+              0 0 0 1px rgba(76, 163, 255, 0.3),
+              0 0 20px rgba(76, 163, 255, 0.15);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid .vf-panel:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12),
+              0 0 0 1px rgba(37, 99, 184, 0.2);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   6. DISPATCH WORKFLOW ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes workflow-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Default state - hidden until visible */
+.vf-flow-step {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: transform 0.25s ease, background 0.25s ease, border-color 0.25s ease;
+}
+
+/* Animate when in viewport */
+.vf-flow-step.is-visible {
+  animation: workflow-fade-in 0.4s ease-out forwards;
+}
+
+/* Stagger workflow tiles when visible */
+.vf-flow-step.is-visible:nth-child(1) { animation-delay: 0ms; }
+.vf-flow-step.is-visible:nth-child(2) { animation-delay: 60ms; }
+.vf-flow-step.is-visible:nth-child(3) { animation-delay: 120ms; }
+.vf-flow-step.is-visible:nth-child(4) { animation-delay: 180ms; }
+.vf-flow-step.is-visible:nth-child(5) { animation-delay: 240ms; }
+
+/* Workflow hover */
+.vf-flow-step:hover {
+  transform: translateY(-3px);
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:hover {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step:hover {
+  background: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+}
+
+/* Count emphasis on hover */
+.vf-flow-step strong {
+  transition: transform 0.25s ease, color 0.25s ease;
+}
+
+.vf-flow-step:hover strong {
+  transform: scale(1.05);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   7. BAR CHART ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+/* Default state */
+.vf-bar-fill {
+  transform: scaleX(0);
+  opacity: 0;
+  transform-origin: left;
+  transition: filter 0.2s ease;
+}
+
+/* Animate when chart is visible */
+.vf-bars.is-visible .vf-bar-fill {
+  animation: bar-grow 0.6s ease-out forwards;
+}
+
+/* Stagger bars when visible */
+.vf-bars.is-visible .vf-bar-row:nth-child(1) .vf-bar-fill { animation-delay: 0ms; }
+.vf-bars.is-visible .vf-bar-row:nth-child(2) .vf-bar-fill { animation-delay: 80ms; }
+.vf-bars.is-visible .vf-bar-row:nth-child(3) .vf-bar-fill { animation-delay: 160ms; }
+.vf-bars.is-visible .vf-bar-row:nth-child(4) .vf-bar-fill { animation-delay: 240ms; }
+.vf-bars.is-visible .vf-bar-row:nth-child(5) .vf-bar-fill { animation-delay: 320ms; }
+
+/* Bar hover */
+.vf-bar-row {
+  transition: background 0.2s ease;
+}
+
+.vf-bar-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.vf-bar-row:hover .vf-bar-fill {
+  filter: brightness(1.15);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   8. DONUT CHART ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes donut-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: var(--final-offset);
+  }
+}
+
+/* Default state - segments hidden */
+.vf-donut-segment {
+  stroke-dashoffset: 100;
+  transition: filter 0.2s ease, stroke-width 0.2s ease;
+}
+
+/* Animate when chart is visible */
+.vf-donut.is-visible .vf-donut-segment {
+  animation: donut-draw 0.8s ease-out forwards;
+}
+
+/* Stagger segments when visible */
+.vf-donut.is-visible .vf-donut-segment:nth-child(1) { animation-delay: 0ms; }
+.vf-donut.is-visible .vf-donut-segment:nth-child(2) { animation-delay: 150ms; }
+.vf-donut.is-visible .vf-donut-segment:nth-child(3) { animation-delay: 300ms; }
+.vf-donut.is-visible .vf-donut-segment:nth-child(4) { animation-delay: 450ms; }
+
+/* Center text fade in */
+@keyframes donut-center-fade {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Default state - center hidden */
+.vf-donut-total,
+.vf-donut-caption {
+  opacity: 0;
+  transform: scale(0.8);
+}
+
+/* Animate when chart visible */
+.vf-donut.is-visible .vf-donut-total,
+.vf-donut.is-visible .vf-donut-caption {
+  animation: donut-center-fade 0.5s ease-out 0.4s forwards;
+}
+
+/* Legend fade in */
+@keyframes legend-fade {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Default state - legend hidden */
+.vf-legend-row {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+/* Animate when visible */
+.vf-donut-layout.is-visible .vf-legend-row {
+  animation: legend-fade 0.4s ease-out forwards;
+}
+
+.vf-donut-layout.is-visible .vf-legend-row:nth-child(1) { animation-delay: 400ms; }
+.vf-donut-layout.is-visible .vf-legend-row:nth-child(2) { animation-delay: 480ms; }
+.vf-donut-layout.is-visible .vf-legend-row:nth-child(3) { animation-delay: 560ms; }
+.vf-donut-layout.is-visible .vf-legend-row:nth-child(4) { animation-delay: 640ms; }
+
+/* Segment hover */
+.vf-donut-segment:hover {
+  filter: brightness(1.2);
+  stroke-width: 19;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   9. LINE/TREND CHART ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes line-draw {
+  from {
+    stroke-dashoffset: 2000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Default state - line hidden */
+.vf-line {
+  stroke-dasharray: 2000;
+  stroke-dashoffset: 2000;
+}
+
+/* Animate when chart visible */
+.vf-trend.is-visible .vf-line {
+  animation: line-draw 1.2s ease-out forwards;
+}
+
+/* Area gradient fade */
+@keyframes area-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Default state - area hidden */
+.vf-area {
+  opacity: 0;
+}
+
+/* Animate when visible */
+.vf-trend.is-visible .vf-area {
+  animation: area-fade 0.8s ease-out 0.4s forwards;
+}
+
+/* Data points pop in */
+@keyframes point-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Default state - points hidden */
+.vf-point {
+  opacity: 0;
+  transform: scale(0);
+  transition: r 0.2s ease, stroke-width 0.2s ease;
+}
+
+/* Animate when visible */
+.vf-trend.is-visible .vf-point {
+  animation: point-pop 0.3s ease-out forwards;
+}
+
+.vf-trend.is-visible .vf-point:nth-child(1) { animation-delay: 600ms; }
+.vf-trend.is-visible .vf-point:nth-child(2) { animation-delay: 650ms; }
+.vf-trend.is-visible .vf-point:nth-child(3) { animation-delay: 700ms; }
+.vf-trend.is-visible .vf-point:nth-child(4) { animation-delay: 750ms; }
+.vf-trend.is-visible .vf-point:nth-child(5) { animation-delay: 800ms; }
+
+.vf-point:hover {
+  r: 7;
+  stroke-width: 3;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   10. FUEL PROGRESS RING ANIMATION
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes progress-spin {
+  from {
+    --progress: 0deg;
+  }
+}
+
+.vf-progress-ring {
+  animation: progress-spin 1s ease-out;
+}
+
+/* Center text count-up handled by React component */
+
+/* ═══════════════════════════════════════════════════════════════
+   10b. FUEL GAUGE ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Arc draw animation */
+@keyframes gauge-arc-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+  to {
+    stroke-dashoffset: var(--final-offset);
+  }
+}
+
+/* Needle rotation animation */
+@keyframes needle-rotate {
+  from {
+    transform: rotate(-90deg);
+  }
+  to {
+    transform: rotate(var(--needle-angle));
+  }
+}
+
+/* Text fade in */
+@keyframes gauge-text-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Labels fade in */
+@keyframes gauge-label-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Default state - arc hidden */
+.vf-gauge-arc {
+  stroke-dashoffset: 100;
+}
+
+/* Default state - needle at empty */
+.vf-gauge-needle {
+  transform: rotate(-90deg);
+}
+
+/* Default state - hub hidden */
+.vf-gauge-hub {
+  opacity: 0;
+  transform: scale(0);
+}
+
+/* Default state - labels hidden */
+.vf-gauge-label {
+  opacity: 0;
+}
+
+/* Default state - text hidden */
+.vf-gauge-text {
+  opacity: 0;
+  transform: translateY(8px);
+}
+
+/* Animate when gauge is visible */
+.vf-fuel-gauge-container.is-visible .vf-gauge-arc {
+  animation: gauge-arc-draw 1.2s ease-out forwards;
+}
+
+.vf-fuel-gauge-container.is-visible .vf-gauge-needle {
+  animation: needle-rotate 1.2s ease-out forwards;
+  animation-delay: 0.2s;
+}
+
+.vf-fuel-gauge-container.is-visible .vf-gauge-hub {
+  animation: donut-center-fade 0.3s ease-out 0.5s forwards;
+}
+
+.vf-fuel-gauge-container.is-visible .vf-gauge-label {
+  animation: gauge-label-fade 0.4s ease-out forwards;
+}
+
+.vf-fuel-gauge-container.is-visible .vf-gauge-label:first-of-type {
+  animation-delay: 0.3s;
+}
+
+.vf-fuel-gauge-container.is-visible .vf-gauge-label:last-of-type {
+  animation-delay: 0.4s;
+}
+
+.vf-fuel-gauge-container.is-visible .vf-gauge-text {
+  animation: gauge-text-fade 0.5s ease-out 0.8s forwards;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   11. TOOLTIP ANIMATIONS
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes tooltip-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.vf-tooltip {
+  animation: tooltip-fade-up 0.2s ease-out;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   12. VEHICLE CARD ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes vehicle-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Default state - hidden */
+.vf-vehicle-card {
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+/* Animate when visible */
+.vf-yard.is-visible .vf-vehicle-card {
+  animation: vehicle-fade-in 0.3s ease-out forwards;
+}
+
+/* Stagger vehicle cards */
+.vf-yard.is-visible .vf-vehicle-card:nth-child(1) { animation-delay: 0ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(2) { animation-delay: 50ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(3) { animation-delay: 100ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(4) { animation-delay: 150ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(5) { animation-delay: 200ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(6) { animation-delay: 250ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(7) { animation-delay: 300ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(8) { animation-delay: 350ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(9) { animation-delay: 400ms; }
+.vf-yard.is-visible .vf-vehicle-card:nth-child(10) { animation-delay: 450ms; }
+
+/* ═══════════════════════════════════════════════════════════════
+   13. ATTENTION ITEMS ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes attention-fade-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Default state - hidden */
+.vf-attention-item,
+.vf-ready-row {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+/* Animate when visible */
+.vf-attention-list.is-visible .vf-attention-item,
+.vf-ready-list.is-visible .vf-ready-row {
+  animation: attention-fade-in 0.3s ease-out forwards;
+}
+
+.vf-attention-list.is-visible .vf-attention-item:nth-child(1),
+.vf-ready-list.is-visible .vf-ready-row:nth-child(1) { animation-delay: 0ms; }
+.vf-attention-list.is-visible .vf-attention-item:nth-child(2),
+.vf-ready-list.is-visible .vf-ready-row:nth-child(2) { animation-delay: 80ms; }
+.vf-attention-list.is-visible .vf-attention-item:nth-child(3),
+.vf-ready-list.is-visible .vf-ready-row:nth-child(3) { animation-delay: 160ms; }
+
+/* Attention dot pulse */
+@keyframes dot-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 0.8;
+  }
+}
+
+.attention-critical .vf-attention-dot {
+  animation: dot-pulse 2s ease-in-out infinite;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   14. JOURNEY ITEMS ANIMATIONS (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes journey-fade-in {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+/* Default state - hidden */
+.vf-journey {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+/* Animate when visible */
+.vf-journeys.is-visible .vf-journey {
+  animation: journey-fade-in 0.3s ease-out forwards;
+}
+
+.vf-journeys.is-visible .vf-journey:nth-child(1) { animation-delay: 0ms; }
+.vf-journeys.is-visible .vf-journey:nth-child(2) { animation-delay: 80ms; }
+.vf-journeys.is-visible .vf-journey:nth-child(3) { animation-delay: 160ms; }
+
+/* ═══════════════════════════════════════════════════════════════
+   15. CHART PANEL ENTRANCE (SCROLL-TRIGGERED)
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes panel-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Default state - panels hidden */
+.vf-panel {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+/* Animate when visible */
+.vf-panel.is-visible {
+  animation: panel-fade-up 0.4s ease-out forwards;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   15. PERFORMANCE OPTIMIZATIONS
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Force GPU acceleration for smooth animations */
+.vf-kpi.is-visible,
+.vf-panel.is-visible,
+.vf-flow-step.is-visible,
+.vf-vehicle-card {
+  will-change: transform, opacity;
+}
+
+/* Remove will-change after animation completes */
+@media (hover: hover) {
+  .vf-kpi:not(:hover),
+  .vf-panel:not(:hover),
+  .vf-flow-step:not(:hover) {
+    will-change: auto;
+  }
+}
+
+/* Instant visibility for reduced motion users */
+@media (prefers-reduced-motion: reduce) {
+  .vf-kpi,
+  .vf-panel,
+  .vf-flow-step,
+  .vf-vehicle-card,
+  .vf-attention-item,
+  .vf-ready-row,
+  .vf-journey,
+  .vf-bar-fill,
+  .vf-donut-segment,
+  .vf-donut-total,
+  .vf-donut-caption,
+  .vf-legend-row,
+  .vf-line,
+  .vf-area,
+  .vf-point,
+  .vf-analytics {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}

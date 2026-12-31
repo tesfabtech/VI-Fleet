@@ -9,6 +9,7 @@ import {
   listGpsDeviceAuditEvents,
 } from "@/lib/gps/query-service";
 import { hasGpsReportsAuthority, PERMISSIONS } from "@/lib/rbac";
+import "@/app/transport/tracking/tracking-page.css";
 
 export const dynamic = "force-dynamic";
 

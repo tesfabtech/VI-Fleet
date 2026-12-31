@@ -300,6 +300,27 @@ enum AlertSeverity {
   CRITICAL
 }
 
+enum VehicleEventType {
+  PROLONGED_IDLE
+  UNUSUAL_STOP
+  GPS_OFFLINE_ALERT
+  EXTENDED_INACTIVITY
+  EXCESSIVE_SPEED
+}
+
+enum VehicleEventStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+  DISMISSED
+}
+
+enum VehicleEventSeverity {
+  INFO
+  MEDIUM
+  CRITICAL
+}
+
 enum AlertStatus {
   OPEN
   ACKNOWLEDGED
@@ -484,6 +505,7 @@ enum ArchiveAction {
   RESTORE
   HARD_DELETE
 }
+
 enum PushDevicePlatform {
   ANDROID
   IOS
@@ -547,6 +569,7 @@ enum EnergyAuditAction {
   REQUEST_CANCELLED
   REQUEST_FULFILLED
 }
+
 // ============================================================
 // ORGANIZATION
 // ============================================================
@@ -644,6 +667,8 @@ model Organization {
   archiveAuditEvents              ArchiveAuditEvent[]
   mobileAuthSessions              MobileAuthSession[]
   mobileRefreshTokens             MobileRefreshToken[]
+  monitoringConfig                OrganizationMonitoringConfig?
+  vehicleEvents                   VehicleEvent[]
 
   application OrganizationApplication?
 
@@ -927,6 +952,8 @@ model User {
   energyAuditEvents             EnergyAuditEvent[]          @relation("EnergyAuditActor")
   fuelSettingsUpdates           Organization[]              @relation("FuelSettingsUpdatedBy")
   mobileAuthSessions            MobileAuthSession[]
+  acknowledgedVehicleEvents     VehicleEvent[]              @relation("VehicleEventAcknowledger")
+  dismissedVehicleEvents        VehicleEvent[]              @relation("VehicleEventDismisser")
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -1080,10 +1107,10 @@ model Vehicle {
   currentOdometer    Decimal?               @map("current_odometer") @db.Decimal(12, 2)
 
   // Preventive maintenance mileage tracking
-  lastServiceOdometer    Decimal?   @map("last_service_odometer") @db.Decimal(12, 2)
-  serviceMileage         Decimal?   @map("service_mileage") @db.Decimal(12, 2)
-  nextServiceOdometer    Decimal?   @map("next_service_odometer") @db.Decimal(12, 2)
-  remainingMileage       Decimal?   @map("remaining_mileage") @db.Decimal(12, 2)
+  lastServiceOdometer        Decimal? @map("last_service_odometer") @db.Decimal(12, 2)
+  serviceMileage             Decimal? @map("service_mileage") @db.Decimal(12, 2)
+  nextServiceOdometer        Decimal? @map("next_service_odometer") @db.Decimal(12, 2)
+  remainingMileage           Decimal? @map("remaining_mileage") @db.Decimal(12, 2)
   remainingMileagePercentage Decimal? @map("remaining_mileage_percentage") @db.Decimal(6, 2)
 
   // Expected consumption baselines for intelligence reporting
@@ -1118,6 +1145,7 @@ model Vehicle {
   maintenanceRequests        MaintenanceRequest[]
   maintenanceCostReports     MaintenanceCostReport[]
   alerts                     Alert[]
+  vehicleEvents              VehicleEvent[]
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -1333,6 +1361,7 @@ model Trip {
   energyUsageRecords         EnergyUsageRecord[]
   fuelRequests               FuelRequest[]
   routeSnapshots             RouteSnapshot[]
+  vehicleEvents              VehicleEvent[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, transportationRequestId])
@@ -1504,6 +1533,7 @@ model GPSDevice {
   activeInVehicleStates   VehicleTrackingState[] @relation("ActiveDeviceStates")
   overrideInVehicleStates VehicleTrackingState[] @relation("OverrideDeviceStates")
   auditEvents             GPSDeviceAuditEvent[]
+  vehicleEvents           VehicleEvent[]
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -2128,8 +2158,9 @@ model Alert {
 
   geofence Geofence? @relation(fields: [organizationId, geofenceId], references: [organizationId, id], onDelete: Restrict)
 
-  recipientUser User? @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  recipientUser  User?          @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
   pushDeliveries PushDelivery[]
+  vehicleEvents  VehicleEvent[]
 
   @@unique([organizationId, idempotencyKey])
   @@index([organizationId, status])
@@ -3052,8 +3083,8 @@ model MobileAuthSession {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  user          User                 @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
+  organization            Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user                    User                     @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
   refreshTokens           MobileRefreshToken[]
   pushDeviceRegistrations PushDeviceRegistration[]
 
@@ -3079,8 +3110,8 @@ model MobileRefreshToken {
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   session      MobileAuthSession @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
 
-  replacedByToken MobileRefreshToken?  @relation("MobileRefreshTokenRotation", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
-  replacesToken   MobileRefreshToken?  @relation("MobileRefreshTokenRotation")
+  replacedByToken MobileRefreshToken? @relation("MobileRefreshTokenRotation", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
+  replacesToken   MobileRefreshToken? @relation("MobileRefreshTokenRotation")
 
   @@index([sessionId, revokedAt])
   @@index([organizationId, sessionId])
@@ -3093,10 +3124,10 @@ model MobileRefreshToken {
 // ============================================================
 
 model PushDeviceRegistration {
-  id              String             @id @default(uuid()) @db.Uuid
-  organizationId  String             @map("organization_id") @db.Uuid
-  userId          String             @map("user_id") @db.Uuid
-  mobileSessionId String?            @map("mobile_session_id") @db.Uuid
+  id              String  @id @default(uuid()) @db.Uuid
+  organizationId  String  @map("organization_id") @db.Uuid
+  userId          String  @map("user_id") @db.Uuid
+  mobileSessionId String? @map("mobile_session_id") @db.Uuid
 
   expoPushToken String             @unique @map("expo_push_token") @db.VarChar(255)
   platform      PushDevicePlatform
@@ -3124,11 +3155,11 @@ model PushDeviceRegistration {
 }
 
 model PushDelivery {
-  id              String             @id @default(uuid()) @db.Uuid
-  organizationId  String             @map("organization_id") @db.Uuid
-  alertId         String             @map("alert_id") @db.Uuid
-  registrationId  String             @map("registration_id") @db.Uuid
-  recipientUserId String             @map("recipient_user_id") @db.Uuid
+  id              String @id @default(uuid()) @db.Uuid
+  organizationId  String @map("organization_id") @db.Uuid
+  alertId         String @map("alert_id") @db.Uuid
+  registrationId  String @map("registration_id") @db.Uuid
+  recipientUserId String @map("recipient_user_id") @db.Uuid
 
   status           PushDeliveryStatus @default(PENDING)
   expoTicketId     String?            @map("expo_ticket_id") @db.VarChar(255)
@@ -3154,4 +3185,107 @@ model PushDelivery {
   @@index([expoTicketId])
   @@index([organizationId, alertId])
   @@map("push_deliveries")
+}
+
+// ============================================================
+// FLEET MONITORING (Vehicle Events & Monitoring Config)
+// ============================================================
+
+model OrganizationMonitoringConfig {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @unique @map("organization_id") @db.Uuid
+
+  // Idle Detection Thresholds (minutes)
+  prolongedIdleThresholdMinutes      Int @default(15) @map("prolonged_idle_threshold_minutes")
+  maxIdleBeforeStopMinutes           Int @default(5) @map("max_idle_before_stop_minutes")
+  idleContinuityWindowMinutes        Int @default(10) @map("idle_continuity_window_minutes")
+  maxIdleDurationBeforeInactiveHours Int @default(2) @map("max_idle_duration_before_inactive_hours")
+
+  // Inactivity Detection (hours)
+  inactiveThresholdHours Int @default(24) @map("inactive_threshold_hours")
+
+  // Stop Detection (minutes)
+  stopDurationThresholdMinutes Int @default(10) @map("stop_duration_threshold_minutes")
+  unusualStopDurationMinutes   Int @default(60) @map("unusual_stop_duration_minutes")
+
+  // Offline Alerting (minutes)
+  offlineAlertThresholdMinutes Int @default(30) @map("offline_alert_threshold_minutes")
+
+  // State Classification (minutes)
+  minDataDurationForStateMinutes Int @default(5) @map("min_data_duration_for_state_minutes")
+
+  // Speed Events (optional, null = disabled)
+  speedThresholdKmh             Int? @map("speed_threshold_kmh")
+  speedViolationDurationSeconds Int  @default(10) @map("speed_violation_duration_seconds")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("organization_monitoring_configs")
+}
+
+model VehicleEvent {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @map("organization_id") @db.Uuid
+  vehicleId      String @map("vehicle_id") @db.Uuid
+
+  // Event Classification
+  eventType VehicleEventType     @map("event_type")
+  severity  VehicleEventSeverity
+  status    VehicleEventStatus   @default(ACTIVE)
+
+  // Timing
+  startedAt  DateTime  @map("started_at") @db.Timestamptz(6)
+  detectedAt DateTime  @map("detected_at") @db.Timestamptz(6)
+  endedAt    DateTime? @map("ended_at") @db.Timestamptz(6)
+
+  // Location (start of event)
+  startLatitude  Decimal? @map("start_latitude") @db.Decimal(10, 8)
+  startLongitude Decimal? @map("start_longitude") @db.Decimal(11, 8)
+
+  // Measurements
+  durationMinutes Decimal? @map("duration_minutes") @db.Decimal(10, 2)
+  maxIdleMinutes  Decimal? @map("max_idle_minutes") @db.Decimal(10, 2)
+  maxSpeedKmh     Decimal? @map("max_speed_kmh") @db.Decimal(6, 2)
+
+  // Associations
+  tripId      String?        @map("trip_id") @db.Uuid
+  gpsDeviceId String?        @map("gps_device_id") @db.Uuid
+  sourceType  GPSSourceType? @map("source_type")
+
+  // Evidence & Context
+  evidenceSummary String @map("evidence_summary") @db.VarChar(500)
+  metadata        Json? // Flexible storage for event-specific data
+  thresholdUsed   Json?  @map("threshold_used") // Thresholds active at detection time
+
+  // Alert Integration
+  alertId String? @map("alert_id") @db.Uuid
+
+  // Event Management
+  acknowledgedAt  DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  acknowledgedBy  String?   @map("acknowledged_by_id") @db.Uuid
+  dismissedAt     DateTime? @map("dismissed_at") @db.Timestamptz(6)
+  dismissedBy     String?   @map("dismissed_by_id") @db.Uuid
+  dismissalReason String?   @map("dismissed_reason")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle            Vehicle      @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  trip               Trip?        @relation(fields: [tripId], references: [id], onDelete: SetNull)
+  gpsDevice          GPSDevice?   @relation(fields: [gpsDeviceId], references: [id], onDelete: SetNull)
+  alert              Alert?       @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  acknowledgedByUser User?        @relation("VehicleEventAcknowledger", fields: [acknowledgedBy], references: [id], onDelete: SetNull)
+  dismissedByUser    User?        @relation("VehicleEventDismisser", fields: [dismissedBy], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, vehicleId, eventType, status])
+  @@index([organizationId, status, detectedAt])
+  @@index([vehicleId, status])
+  @@index([eventType, status, detectedAt])
+  @@index([status, startedAt])
+  @@index([alertId])
+  @@map("vehicle_events")
 }

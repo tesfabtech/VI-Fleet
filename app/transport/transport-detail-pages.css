@@ -1,0 +1,356 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   VI-FLEET TRANSPORT DETAIL PAGES - LIGHT MODE STYLING
+   ═══════════════════════════════════════════════════════════════════════════
+   
+   Applied to all detail pages in Transport Manager Workspace:
+   - /transport/vehicles/[id]
+   - /transport/drivers/[id]
+   - /transport/trips/[tripId]
+   - /transport/trips/schedule/[requestId]
+   - /transport/fuel/requests/[id]
+   - /transport/fuel/prices/[id]
+   - /transport/fuel/purchase-reports/[id]
+   - /transport/maintenance/records/[id]
+   - /transport/maintenance/requests/[id]
+   - /transport/maintenance/schedules/[id]
+   - /transport/maintenance/cost-reports/[id]
+   - /transport/monitoring/vehicles/[vehicleId]
+   
+   Design: Ice-blue background, dark gradient cards with white text
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────────────────────
+   PAGE BACKGROUND - Ice Blue
+   ─────────────────────────────────────────────────────────────────────────── */
+
+[data-vi-theme="light"] main.min-h-screen,
+[data-vi-theme="light"] main.space-y-6,
+[data-vi-theme="light"] main.mx-auto {
+  background: #c7dcdd !important;
+}
+
+/* Vehicle detail page specific gradient override */
+[data-vi-theme="light"] main.bg-gradient-to-br {
+  background: #c7dcdd !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   CARD CONTAINERS - Dark Gradient
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Main content cards */
+[data-vi-theme="light"] main section.rounded-xl.bg-white,
+[data-vi-theme="light"] main section.rounded-2xl.bg-white,
+[data-vi-theme="light"] main div.rounded-xl.bg-white,
+[data-vi-theme="light"] main div.rounded-2xl.bg-white {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
+  border: 2px solid #2a4a6f !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
+}
+
+/* Smaller cards (like info cards) */
+[data-vi-theme="light"] main .bg-white.rounded-2xl.border,
+[data-vi-theme="light"] main .bg-white.rounded-xl.border {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
+  border: 2px solid #2a4a6f !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   TEXT COLORS - White and Bright
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Headings */
+[data-vi-theme="light"] main .text-slate-900,
+[data-vi-theme="light"] main .text-slate-950 {
+  color: #ffffff !important;
+}
+
+/* Body text */
+[data-vi-theme="light"] main .text-slate-700 {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+
+/* Secondary text */
+[data-vi-theme="light"] main .text-slate-600 {
+  color: rgba(255, 255, 255, 0.75) !important;
+}
+
+/* Muted text */
+[data-vi-theme="light"] main .text-slate-500 {
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+
+/* Very muted text */
+[data-vi-theme="light"] main .text-slate-400 {
+  color: rgba(255, 255, 255, 0.6) !important;
+}
+
+/* Labels in definition lists */
+[data-vi-theme="light"] main dt.text-slate-500 {
+  color: rgba(255, 255, 255, 0.7) !important;
+}
+
+[data-vi-theme="light"] main dd.text-slate-900,
+[data-vi-theme="light"] main dd.text-slate-700 {
+  color: #ffffff !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   STATUS BADGES - Bright Colors with Borders
+   ─────────────────────────────────────────────────────────────────────────── */
+
+[data-vi-theme="light"] main .text-emerald-700 {
+  color: #10b981 !important;
+  font-weight: 600 !important;
+}
+
+[data-vi-theme="light"] main .text-emerald-800 {
+  color: #10b981 !important;
+}
+
+[data-vi-theme="light"] main .text-emerald-900 {
+  color: #10b981 !important;
+}
+
+[data-vi-theme="light"] main .text-amber-700 {
+  color: #fbbf24 !important;
+  font-weight: 600 !important;
+}
+
+[data-vi-theme="light"] main .text-amber-800 {
+  color: #fbbf24 !important;
+}
+
+[data-vi-theme="light"] main .text-red-700 {
+  color: #ef4444 !important;
+  font-weight: 600 !important;
+}
+
+[data-vi-theme="light"] main .text-red-800 {
+  color: #ef4444 !important;
+}
+
+[data-vi-theme="light"] main .text-blue-700 {
+  color: #4c97ff !important;
+  font-weight: 600 !important;
+}
+
+[data-vi-theme="light"] main .text-blue-600 {
+  color: #4c97ff !important;
+}
+
+[data-vi-theme="light"] main .text-violet-700 {
+  color: #a78bfa !important;
+  font-weight: 600 !important;
+}
+
+[data-vi-theme="light"] main .text-orange-700 {
+  color: #fb923c !important;
+  font-weight: 600 !important;
+}
+
+/* Badge backgrounds - semi-transparent on dark cards */
+[data-vi-theme="light"] main .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  border: 1px solid rgba(16, 185, 129, 0.4) !important;
+}
+
+[data-vi-theme="light"] main .bg-amber-50 {
+  background-color: rgba(251, 191, 36, 0.15) !important;
+  border: 1px solid rgba(251, 191, 36, 0.4) !important;
+}
+
+[data-vi-theme="light"] main .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+  border: 1px solid rgba(239, 68, 68, 0.4) !important;
+}
+
+[data-vi-theme="light"] main .bg-blue-50 {
+  background-color: rgba(76, 151, 255, 0.15) !important;
+  border: 1px solid rgba(76, 151, 255, 0.4) !important;
+}
+
+[data-vi-theme="light"] main .bg-violet-50 {
+  background-color: rgba(167, 139, 250, 0.15) !important;
+  border: 1px solid rgba(167, 139, 250, 0.4) !important;
+}
+
+[data-vi-theme="light"] main .bg-orange-50 {
+  background-color: rgba(251, 146, 60, 0.15) !important;
+  border: 1px solid rgba(251, 146, 60, 0.4) !important;
+}
+
+[data-vi-theme="light"] main .bg-slate-50 {
+  background-color: rgba(148, 163, 184, 0.15) !important;
+  border: 1px solid rgba(148, 163, 184, 0.4) !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   BUTTONS - Gradient Style
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Primary action buttons */
+[data-vi-theme="light"] main a.bg-blue-700,
+[data-vi-theme="light"] main button.bg-blue-700 {
+  background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
+  border: none !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+[data-vi-theme="light"] main a.bg-blue-700:hover,
+[data-vi-theme="light"] main button.bg-blue-700:hover {
+  background: linear-gradient(135deg, #1e40af, #0d9488) !important;
+  opacity: 0.95 !important;
+}
+
+/* Success buttons */
+[data-vi-theme="light"] main button.bg-emerald-600,
+[data-vi-theme="light"] main button.bg-emerald-700 {
+  background: linear-gradient(135deg, #059669, #047857) !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+/* Danger buttons */
+[data-vi-theme="light"] main button.bg-red-600,
+[data-vi-theme="light"] main button.bg-red-700 {
+  background: linear-gradient(135deg, #dc2626, #b91c1c) !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+/* Secondary/neutral buttons */
+[data-vi-theme="light"] main button.bg-slate-600,
+[data-vi-theme="light"] main button.bg-slate-700 {
+  background: linear-gradient(135deg, #64748b, #475569) !important;
+  border: none !important;
+  color: #ffffff !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   TOAST MESSAGES / ALERTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Success messages */
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 {
+  background: rgba(16, 185, 129, 0.15) !important;
+  border: 2px solid #10b981 !important;
+  color: #10b981 !important;
+}
+
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 p,
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 .text-emerald-900,
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 .text-emerald-800 {
+  color: #10b981 !important;
+}
+
+/* Error messages */
+[data-vi-theme="light"] main div.border-red-200.bg-red-50,
+[data-vi-theme="light"] main p.border-red-200.bg-red-50 {
+  background: rgba(239, 68, 68, 0.15) !important;
+  border: 2px solid #ef4444 !important;
+  color: #ef4444 !important;
+}
+
+[data-vi-theme="light"] main div.border-red-200.bg-red-50 p,
+[data-vi-theme="light"] main div.border-red-200.bg-red-50 .text-red-800 {
+  color: #ef4444 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   SPECIAL COMPONENTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Icons within cards */
+[data-vi-theme="light"] main .text-emerald-600 {
+  color: #10b981 !important;
+}
+
+[data-vi-theme="light"] main .text-red-600 {
+  color: #ef4444 !important;
+}
+
+[data-vi-theme="light"] main .text-amber-600 {
+  color: #fbbf24 !important;
+}
+
+/* Border colors on dark cards */
+[data-vi-theme="light"] main .border-slate-200 {
+  border-color: #2a4a6f !important;
+}
+
+[data-vi-theme="light"] main .border-slate-300 {
+  border-color: #2a4a6f !important;
+}
+
+/* Dividers */
+[data-vi-theme="light"] main .divide-slate-200 > * + * {
+  border-color: #2a4a6f !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   VEHICLE DETAIL HEADER COMPONENT
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Header cards in vehicle detail */
+[data-vi-theme="light"] .modern-vehicle-header {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
+  border: 2px solid #2a4a6f !important;
+}
+
+[data-vi-theme="light"] .modern-vehicle-header .text-slate-900,
+[data-vi-theme="light"] .modern-vehicle-header .text-slate-700 {
+  color: #ffffff !important;
+}
+
+[data-vi-theme="light"] .modern-vehicle-header .text-slate-600,
+[data-vi-theme="light"] .modern-vehicle-header .text-slate-500 {
+  color: rgba(255, 255, 255, 0.75) !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   GRID CARDS (Vehicle Info Cards, Driver Cards, etc.)
+   ─────────────────────────────────────────────────────────────────────────── */
+
+[data-vi-theme="light"] main .grid .rounded-2xl.bg-white,
+[data-vi-theme="light"] main .grid .rounded-xl.bg-white {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
+  border: 2px solid #2a4a6f !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   FORMS AND INPUTS (for edit pages)
+   ─────────────────────────────────────────────────────────────────────────── */
+
+[data-vi-theme="light"] main input.bg-white,
+[data-vi-theme="light"] main select.bg-white,
+[data-vi-theme="light"] main textarea.bg-white {
+  background: rgba(255, 255, 255, 0.1) !important;
+  border-color: #2a4a6f !important;
+  color: #ffffff !important;
+}
+
+[data-vi-theme="light"] main input::placeholder,
+[data-vi-theme="light"] main textarea::placeholder {
+  color: rgba(255, 255, 255, 0.5) !important;
+}
+
+[data-vi-theme="light"] main input:focus,
+[data-vi-theme="light"] main select:focus,
+[data-vi-theme="light"] main textarea:focus {
+  border-color: #4c97ff !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.2) !important;
+}
+
+[data-vi-theme="light"] main label {
+  color: rgba(255, 255, 255, 0.85) !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   DARK MODE - DO NOT MODIFY
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* All styles above only apply to light mode via [data-vi-theme="light"] selector */
+/* Dark mode remains completely untouched */

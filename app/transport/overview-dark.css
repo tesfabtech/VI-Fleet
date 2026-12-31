@@ -1,0 +1,715 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET Transport Manager Overview - DARK MODE ONLY
+   ═══════════════════════════════════════════════════════════════
+   
+   Complete dark-mode implementation following VI-Fleet-overview-dark-mode.md
+   
+   SCOPE: Transport Manager Overview page DARK MODE only
+   DO NOT affect light mode or other pages
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   1. PAGE BACKGROUND AND FOUNDATION
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-overview {
+  background: #0a1426;
+  color: #e8eefb;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   2. STANDARD CARDS (non-chart cards)
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-overview-title h1 {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-overview-title p,
+html[data-vi-theme="dark"] .vf-analytics-heading p {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .vf-eyebrow {
+  color: #94a6c6;
+}
+
+/* Range Control Dropdown */
+html[data-vi-theme="dark"] .vf-range-control {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .vf-range-control select {
+  background: #0a1426;
+  color: #f2f6ff;
+  border: 1px solid #4c97ff;
+  border-radius: 8px;
+}
+
+html[data-vi-theme="dark"] .vf-range-control select:hover {
+  border-color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .vf-range-control select:focus {
+  border-color: #4c97ff;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.2);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   3. KPI SUMMARY TILES
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Normal State */
+html[data-vi-theme="dark"] .vf-kpi {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-radius: 12px;
+  padding: 18px 20px;
+  min-height: 118px;
+  box-shadow: 0 1px 3px rgba(10, 20, 45, 0.08);
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+html[data-vi-theme="dark"] .vf-kpi:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0 22px -6px #4c97ff99;
+}
+
+html[data-vi-theme="dark"] .vf-kpi-label {
+  font-size: 14px;
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .vf-kpi-value {
+  font-size: 34px;
+  color: #e8eefb;
+  font-weight: 700;
+}
+
+html[data-vi-theme="dark"] .vf-kpi-note {
+  font-size: 13px;
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .vf-kpi-icon {
+  width: 38px;
+  height: 38px;
+  background: #4c97ff2b;
+  color: #4c97ff;
+}
+
+/* Selected State */
+html[data-vi-theme="dark"] .vf-kpi.is-selected {
+  background: linear-gradient(135deg, #17407a 0%, #2563b8 100%);
+  border-color: #2563b8;
+  box-shadow: 0 7px 18px rgba(37, 99, 184, 0.4);
+}
+
+html[data-vi-theme="dark"] .vf-kpi.is-selected .vf-kpi-label {
+  color: #c8d3e1;
+}
+
+html[data-vi-theme="dark"] .vf-kpi.is-selected .vf-kpi-value {
+  color: #ffffff;
+}
+
+html[data-vi-theme="dark"] .vf-kpi.is-selected .vf-kpi-note {
+  color: #d5e0f2;
+}
+
+html[data-vi-theme="dark"] .vf-kpi.is-selected .vf-kpi-icon {
+  background: rgba(255, 255, 255, 0.15);
+  color: #efae48;
+}
+
+/* Focus State */
+html[data-vi-theme="dark"] .vf-kpi:focus-visible {
+  outline: 2px solid #4c97ff;
+  outline-offset: 3px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   4. CHART CARDS - NAVY GRADIENT DESIGN
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-analytics {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-radius: 14px;
+  padding: 24px;
+  box-shadow: 0 1px 3px rgba(10, 20, 45, 0.08);
+}
+
+html[data-vi-theme="dark"] .vf-analytics-heading h2 {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-live-indicator {
+  background: rgba(76, 151, 255, 0.1);
+  border: 1px solid #223658;
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .vf-live-indicator i {
+  background: #2ee6c9;
+}
+
+/* Chart Panel - Navy Gradient */
+html[data-vi-theme="dark"] .vf-panel,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel {
+  color: #f2f6ff;
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 1px solid #7fb8ff1f;
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+html[data-vi-theme="dark"] .vf-panel:hover,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel:hover {
+  transform: translateY(-3px);
+  border-color: #5eead480;
+  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
+              0 0 24px -6px rgba(46, 230, 201, 0.4);
+}
+
+/* Chart Panel Typography */
+html[data-vi-theme="dark"] .vf-panel-head h3,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-panel-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-panel-head p,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-panel-head p {
+  font-size: 14px;
+  color: #b4c6e6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   5. DISPATCH WORKFLOW STEPS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-flow-step {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  padding: 18px;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:hover {
+  transform: translateY(-3px);
+  background: rgba(255, 255, 255, 0.11);
+}
+
+html[data-vi-theme="dark"] .vf-flow-step strong {
+  font-size: 30px;
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step span {
+  font-size: 14px;
+  color: #b4c6e6;
+}
+
+/* Top Border Colors by Status */
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(1) {
+  border-top: 4px solid #4da3ff; /* Pending */
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(2) {
+  border-top: 4px solid #8cc8ff; /* Approved */
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(3) {
+  border-top: 4px solid #a5b4fc; /* Scheduled */
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(4) {
+  border-top: 4px solid #e7a33c; /* In Progress */
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(5) {
+  border-top: 4px solid #2ee6c9; /* Completed */
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   6. BAR CHARTS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-bar-label,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-bar-label {
+  font-size: 12px;
+  color: #9fb4d8;
+}
+
+html[data-vi-theme="dark"] .vf-bar-track,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-bar-track {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+html[data-vi-theme="dark"] .vf-bar-fill,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-bar-fill {
+  background: #4da3ff;
+  box-shadow: none;
+  filter: drop-shadow(0 0 4px rgba(96, 165, 250, 0.4));
+}
+
+html[data-vi-theme="dark"] .vf-bar-value,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-bar-value {
+  font-size: 12px;
+  color: #9fb4d8;
+  font-weight: 600;
+}
+
+html[data-vi-theme="dark"] .vf-bar-row:hover .vf-bar-fill,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-bar-row:hover .vf-bar-fill {
+  filter: brightness(1.2) drop-shadow(0 0 9px rgba(94, 234, 212, 0.8));
+}
+
+/* Tooltip */
+html[data-vi-theme="dark"] .vf-tooltip {
+  background: #e8eefb;
+  color: #111f38;
+  font-size: 13px;
+  border-radius: 6px;
+}
+
+html[data-vi-theme="dark"] .vf-tooltip::after {
+  border-top-color: #e8eefb;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   7. TREND CHARTS (SVG LINE/AREA)
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-gridline,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-gridline {
+  stroke: rgba(255, 255, 255, 0.07);
+  stroke-dasharray: 2 6;
+  opacity: 1;
+}
+
+html[data-vi-theme="dark"] .vf-axis-label,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-axis-label {
+  fill: #9fb4d8;
+  font-size: 12px;
+}
+
+html[data-vi-theme="dark"] .vf-area,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-area {
+  fill: url(#dark-trend-gradient);
+  opacity: 0.3;
+}
+
+html[data-vi-theme="dark"] .vf-line,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-line {
+  stroke: url(#dark-line-gradient);
+  stroke-width: 3;
+  filter: drop-shadow(0 3px 5px rgba(20, 184, 166, 0.5));
+}
+
+html[data-vi-theme="dark"] .vf-point,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-point {
+  fill: #0a1a3c;
+  stroke: #2ee6c9;
+  stroke-width: 2;
+  r: 4;
+}
+
+html[data-vi-theme="dark"] .vf-point:hover,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-point:hover {
+  r: 6;
+}
+
+/* Highest points marker */
+html[data-vi-theme="dark"] .vf-point.is-peak,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-point.is-peak {
+  r: 6;
+  stroke: #2ee6c9;
+  stroke-width: 2;
+  fill: #2ee6c9;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   8. DONUT CHARTS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-donut-track,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-donut-track {
+  stroke: rgba(255, 255, 255, 0.07);
+}
+
+html[data-vi-theme="dark"] .vf-donut-segment:hover,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-donut-segment:hover {
+  filter: brightness(1.2) drop-shadow(0 0 9px rgba(94, 234, 212, 0.8));
+}
+
+html[data-vi-theme="dark"] .vf-donut-total,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-donut-total {
+  font-size: 30px;
+  fill: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-donut-caption,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-donut-caption {
+  font-size: 12px;
+  fill: #b4c6e6;
+}
+
+/* Fuel Stats (replacement for old vf-fuel-numbers) */
+.vf-fuel-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 8px;
+  min-width: 200px;
+}
+
+.vf-fuel-stat-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.vf-fuel-stat-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  flex-shrink: 0;
+  margin-top: 4px;
+}
+
+.vf-fuel-stat-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+}
+
+.vf-fuel-stat-label {
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.3;
+}
+
+.vf-fuel-stat-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: #0e2247;
+  line-height: 1;
+}
+
+html[data-vi-theme="dark"] .vf-fuel-stat-label {
+  color: #94a3b8;
+}
+
+html[data-vi-theme="dark"] .vf-fuel-stat-value {
+  color: #f2f6ff;
+}
+
+/* Legend */
+html[data-vi-theme="dark"] .vf-legend-row span,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-legend-row span {
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-legend-row strong,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-legend-row strong {
+  color: #f2f6ff;
+  font-weight: 700;
+}
+
+html[data-vi-theme="dark"] .vf-legend-row i {
+  border-radius: 3px;
+  width: 10px;
+  height: 10px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   9. FUEL PROGRESS RING
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-progress-ring {
+  background: conic-gradient(#2ee6c9 var(--progress), rgba(255, 255, 255, 0.07) 0);
+}
+
+html[data-vi-theme="dark"] .vf-progress-ring::before {
+  background: #0a1a3c;
+}
+
+html[data-vi-theme="dark"] .vf-progress-ring strong {
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-progress-ring span {
+  color: #9fb4d8;
+}
+
+html[data-vi-theme="dark"] .vf-fuel-numbers span {
+  color: #b4c6e6;
+}
+
+html[data-vi-theme="dark"] .vf-fuel-numbers strong {
+  color: #f2f6ff;
+}
+
+/* Override for fuel text in analytics panels */
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-progress-ring strong {
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-progress-ring span {
+  color: #b4c6e6;
+}
+
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-fuel-numbers span {
+  color: #b4c6e6;
+}
+
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-fuel-numbers strong {
+  color: #f2f6ff;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   10. JOURNEYS & LISTS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-journey,
+html[data-vi-theme="dark"] .vf-ready-row {
+  border-top: 1px solid #223658;
+}
+
+html[data-vi-theme="dark"] .vf-journey:hover,
+html[data-vi-theme="dark"] .vf-ready-row:hover {
+  background: #172844;
+}
+
+html[data-vi-theme="dark"] .vf-journey > div strong {
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-route-line {
+  border-top: 1px dashed #efae48;
+}
+
+html[data-vi-theme="dark"] .vf-status-pill {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4da3ff;
+}
+
+html[data-vi-theme="dark"] .vf-journey time,
+html[data-vi-theme="dark"] .vf-ready-row time {
+  color: #94a6c6;
+}
+
+/* Override navy panel text for journeys in analytics section */
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-journey > div strong {
+  color: #f2f6ff;
+}
+
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-journey time {
+  color: #b4c6e6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   11. VEHICLE YARD - Dark Mode Responsive
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  html[data-vi-theme="dark"] .vf-yard {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* State Colors */
+html[data-vi-theme="dark"] .state-available {
+  color: #4da3ff;
+}
+
+html[data-vi-theme="dark"] .state-assigned {
+  color: #2ee6c9;
+}
+
+html[data-vi-theme="dark"] .state-unavailable {
+  color: #8cc8ff;
+}
+
+html[data-vi-theme="dark"] .state-inactive {
+  color: #7d8fb3;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   12. ATTENTION & READY SECTIONS (Standard Cards)
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-lower-grid .vf-panel {
+  background: #111f38;
+  border: 1px solid #223658;
+  box-shadow: 0 1px 3px rgba(10, 20, 45, 0.08);
+}
+
+html[data-vi-theme="dark"] .vf-lower-grid .vf-panel .vf-panel-head h3 {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-lower-grid .vf-panel .vf-panel-head p {
+  color: #94a6c6;
+}
+
+/* Attention Items */
+html[data-vi-theme="dark"] .vf-attention-item {
+  border-top: 1px solid #223658;
+}
+
+html[data-vi-theme="dark"] .vf-attention-item:hover {
+  background: #172844;
+}
+
+html[data-vi-theme="dark"] .vf-attention-copy strong {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-attention-copy span {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .vf-attention-level {
+  background: #172844;
+  border: 1px solid #223658;
+  color: #94a6c6;
+}
+
+/* Attention Dots */
+html[data-vi-theme="dark"] .vf-attention-dot {
+  background: #94a6c6;
+  box-shadow: 0 0 0 3px rgba(148, 166, 198, 0.15);
+}
+
+html[data-vi-theme="dark"] .attention-critical .vf-attention-dot {
+  background: #d64545;
+  box-shadow: 0 0 0 3px rgba(214, 69, 69, 0.15);
+}
+
+html[data-vi-theme="dark"] .attention-warning .vf-attention-dot {
+  background: #efae48;
+  box-shadow: 0 0 0 3px rgba(239, 174, 72, 0.15);
+}
+
+html[data-vi-theme="dark"] .attention-info .vf-attention-dot {
+  background: #4c97ff;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.15);
+}
+
+/* Overdue Badge */
+html[data-vi-theme="dark"] .vf-attention-item.is-overdue {
+  border-top: 1px solid #d64545;
+}
+
+html[data-vi-theme="dark"] .vf-attention-item.is-overdue .vf-attention-level {
+  background: #4a2233;
+  color: #ff9b93;
+  border-color: #4a2233;
+}
+
+/* Ready for Dispatch */
+html[data-vi-theme="dark"] .vf-ready-row > div strong {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-ready-row > div span {
+  color: #94a6c6;
+}
+
+/* Action Links/Buttons */
+html[data-vi-theme="dark"] .vf-attention-item button,
+html[data-vi-theme="dark"] .vf-ready-row button,
+html[data-vi-theme="dark"] .vf-attention-item a,
+html[data-vi-theme="dark"] .vf-ready-row a {
+  color: #4c97ff;
+  background: transparent;
+  border: 1px solid transparent;
+}
+
+html[data-vi-theme="dark"] .vf-attention-item button:hover,
+html[data-vi-theme="dark"] .vf-ready-row button:hover,
+html[data-vi-theme="dark"] .vf-attention-item a:hover,
+html[data-vi-theme="dark"] .vf-ready-row a:hover {
+  background: rgba(76, 151, 255, 0.12);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   13. EMPTY STATES
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-empty {
+  color: #94a6c6;
+  background: transparent;
+}
+
+html[data-vi-theme="dark"] .vf-empty strong {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-empty-mark {
+  color: #4c97ff;
+  opacity: 0.4;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   14. RANGE NOTE
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-range-note {
+  color: #94a6c6;
+  border-top: 1px solid #223658;
+}
+
+html[data-vi-theme="dark"] .vf-range-note strong {
+  color: #e8eefb;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   15. KEYBOARD FOCUS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-kpi:focus-visible,
+html[data-vi-theme="dark"] .vf-panel:focus-visible,
+html[data-vi-theme="dark"] button:focus-visible,
+html[data-vi-theme="dark"] a:focus-visible {
+  outline: 2px solid #4c97ff;
+  outline-offset: 3px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   16. REDUCED MOTION
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-vi-theme="dark"] .vf-overview *,
+  html[data-vi-theme="dark"] .vf-overview *::before,
+  html[data-vi-theme="dark"] .vf-overview *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   17. RESPONSIVE ADJUSTMENTS FOR DARK MODE
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 800px) {
+  html[data-vi-theme="dark"] .vf-bar-label,
+  html[data-vi-theme="dark"] .vf-bar-value,
+  html[data-vi-theme="dark"] .vf-axis-label {
+    font-size: 19px;
+  }
+}
+

@@ -24,6 +24,7 @@ import { listGpsDeviceAuditEvents } from "@/lib/gps/query-service";
 import DeviceManagementPanel from "@/components/tracking/device-management-panel";
 import { ModernVehicleDetailHeader } from "@/components/vehicles/modern-vehicle-detail-header";
 import { VehicleInformationCards } from "@/components/vehicles/vehicle-information-cards";
+import "../transport-detail-pages.css";
 
 type Props = {
   params: Promise<{ id: string }>;

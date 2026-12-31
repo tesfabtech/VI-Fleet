@@ -1,0 +1,218 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET MAINTENANCE PAGES - DARK MODE ONLY
+   ═══════════════════════════════════════════════════════════════
+   
+   Dark mode specific overrides for maintenance pages
+   Applied in addition to maintenance-pages.css
+   
+   SCOPE: Maintenance pages DARK MODE only
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Force dark background */
+html[data-vi-theme="dark"] body:has(.maintenance-page-container) {
+  background: #0f1829 !important;
+}
+
+html[data-vi-theme="dark"] main:has(.maintenance-page-container) {
+  background: #0f1829 !important;
+}
+
+/* Page container */
+html[data-vi-theme="dark"] .maintenance-page-container {
+  background: #0f1829 !important;
+  color: #e8eefb;
+}
+
+/* Headers */
+html[data-vi-theme="dark"] .maintenance-page-title {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .maintenance-page-subtitle {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .maintenance-section-title {
+  color: #e8eefb;
+}
+
+/* Cards and panels */
+html[data-vi-theme="dark"] .maintenance-card {
+  background: #111f38;
+  border-color: #223658;
+  box-shadow: 0 1px 3px rgba(0, 5, 20, 0.3);
+}
+
+html[data-vi-theme="dark"] .maintenance-panel {
+  background: #111f38;
+  border-color: #223658;
+}
+
+/* KPI Cards */
+html[data-vi-theme="dark"] .maintenance-kpi-card {
+  background: #1a2942;
+  border-color: #2d4a6f;
+  box-shadow: 0 2px 8px rgba(0, 5, 20, 0.4);
+}
+
+html[data-vi-theme="dark"] .maintenance-kpi-label {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .maintenance-kpi-value {
+  color: #ffffff;
+}
+
+html[data-vi-theme="dark"] .maintenance-kpi-description {
+  color: #bfcce4;
+}
+
+/* Tables */
+html[data-vi-theme="dark"] .maintenance-table {
+  background: #111f38;
+  border-color: #223658;
+}
+
+html[data-vi-theme="dark"] .maintenance-table-header {
+  background: #111f38;
+  border-bottom-color: #223658;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .maintenance-table-row {
+  border-bottom-color: #223658;
+}
+
+html[data-vi-theme="dark"] .maintenance-table-row:hover {
+  background: #172844;
+}
+
+/* Status badges - dark mode */
+html[data-vi-theme="dark"] .maintenance-badge-pending {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4da3ff;
+  border: 1px solid rgba(76, 151, 255, 0.25);
+}
+
+html[data-vi-theme="dark"] .maintenance-badge-approved {
+  background: rgba(46, 230, 201, 0.15);
+  color: #2ee6c9;
+  border: 1px solid rgba(46, 230, 201, 0.25);
+}
+
+html[data-vi-theme="dark"] .maintenance-badge-inprogress {
+  background: rgba(239, 174, 72, 0.15);
+  color: #efae48;
+  border: 1px solid rgba(239, 174, 72, 0.25);
+}
+
+html[data-vi-theme="dark"] .maintenance-badge-completed {
+  background: rgba(46, 230, 201, 0.15);
+  color: #2ee6c9;
+  border: 1px solid rgba(46, 230, 201, 0.25);
+}
+
+html[data-vi-theme="dark"] .maintenance-badge-cancelled {
+  background: rgba(214, 69, 69, 0.15);
+  color: #d64545;
+  border: 1px solid rgba(214, 69, 69, 0.25);
+}
+
+html[data-vi-theme="dark"] .maintenance-badge-overdue {
+  background: rgba(214, 69, 69, 0.15);
+  color: #ff6b6b;
+  border: 1px solid rgba(214, 69, 69, 0.3);
+}
+
+/* Charts */
+html[data-vi-theme="dark"] .maintenance-chart-container {
+  background: #111f38;
+  border-color: #223658;
+}
+
+/* Forms */
+html[data-vi-theme="dark"] .maintenance-form-group label {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .maintenance-form-control {
+  background: #0a1426;
+  border-color: #223658;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .maintenance-form-control:focus {
+  border-color: #4c97ff;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.2);
+}
+
+/* Buttons */
+html[data-vi-theme="dark"] .maintenance-btn-primary {
+  background: #4c97ff;
+  border-color: #4c97ff;
+  color: #ffffff;
+}
+
+html[data-vi-theme="dark"] .maintenance-btn-primary:hover {
+  background: #5ba3ff;
+  border-color: #5ba3ff;
+}
+
+html[data-vi-theme="dark"] .maintenance-btn-secondary {
+  background: transparent;
+  border-color: #223658;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .maintenance-btn-secondary:hover {
+  background: rgba(76, 151, 255, 0.1);
+  border-color: #4c97ff;
+}
+
+/* Empty states */
+html[data-vi-theme="dark"] .maintenance-empty {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .maintenance-empty-title {
+  color: #e8eefb;
+}
+
+/* Filters */
+html[data-vi-theme="dark"] .maintenance-filters {
+  background: #111f38;
+  border-color: #223658;
+}
+
+/* Tabs */
+html[data-vi-theme="dark"] .maintenance-tabs {
+  border-bottom-color: #223658;
+}
+
+html[data-vi-theme="dark"] .maintenance-tab {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .maintenance-tab:hover {
+  color: #e8eefb;
+  background: rgba(76, 151, 255, 0.1);
+}
+
+html[data-vi-theme="dark"] .maintenance-tab.active {
+  color: #4c97ff;
+  border-bottom-color: #4c97ff;
+}
+
+/* Text colors */
+html[data-vi-theme="dark"] .maintenance-text-primary {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .maintenance-text-secondary {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .maintenance-text-muted {
+  color: #64748b;
+}
+

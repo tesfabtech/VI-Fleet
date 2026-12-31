@@ -361,131 +361,139 @@ export default function TripHistoryWorkspace({
       : 0;
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">
-            GPS Route & Timeline Playback
-          </p>
-          <h1 className="mt-0.5 text-2xl font-bold text-slate-950">
-            Trip History & Route Replay
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Review recorded historical trajectories, trip summaries, and timestamp-driven telemetry playback for{" "}
-            <span className="font-medium text-slate-800">{organizationName}</span>.
-          </p>
-        </div>
+    <main className="trip-history-container">
+      <div className="geofencing-page-spacing">
+        <header className="geofencing-page-header">
+          <div>
+            <p className="geofencing-page-eyebrow">
+              GPS Route & Timeline Playback
+            </p>
+            <h1 className="geofencing-page-title">
+              Trip History & Route Replay
+            </h1>
+            <p className="geofencing-page-subtitle">
+              Review recorded historical trajectories, trip summaries, and timestamp-driven telemetry playback for{" "}
+              <span className="font-medium">{organizationName}</span>.
+            </p>
+          </div>
 
-        <Link
-          href="/organization/reports"
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-        >
-          View Tracking Reports
-        </Link>
-      </header>
-
-      {/* Filter Bar */}
-      <form
-        onSubmit={handleApplySubmit}
-        className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 text-xs sm:grid-cols-2 lg:grid-cols-6"
-      >
-        <div className="lg:col-span-1">
-          <label className="block font-semibold text-slate-700">
-            Vehicle *
-          </label>
-          <select
-            aria-label="Vehicle"
-            value={selectedVehicleId}
-            onChange={(e) => handleVehicleChange(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900"
+          <Link
+            href="/organization/reports"
+            className="geofencing-secondary-btn"
           >
-            <option value="">Select vehicle...</option>
-            {initialVehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.registrationNumber}
-                {v.make || v.model ? ` (${[v.make, v.model].filter(Boolean).join(" ")})` : ""}
-              </option>
-            ))}
-          </select>
+            View Tracking Reports
+          </Link>
+        </header>
+
+      {/* Route Visualization Section - Filter + Map in Same Section */}
+      <section className="geofencing-side-panel">
+        <div className="geofencing-panel-header">
+          <div>
+            <h2 className="geofencing-panel-title">Historical Route Visualization</h2>
+            <p className="geofencing-panel-description">
+              Configure time window and vehicle selection to load GPS trajectory and playback controls.
+            </p>
+          </div>
         </div>
 
-        <div className="lg:col-span-2">
-          <label className="block font-semibold text-slate-700">
-            Trip {loadingTrips ? "(Loading...)" : "(Optional)"}
-          </label>
-          <select
-            aria-label="Trip"
-            value={selectedTripId}
-            onChange={(e) => handleTripChange(e.target.value)}
-            disabled={!selectedVehicleId || loadingTrips}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-slate-900 disabled:bg-slate-50"
-          >
-            <option value="">All recorded GPS samples in time range</option>
-            {tripOptions.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.origin} → {t.destination} • {t.status} (
-                {formatAddisTimestamp(t.actualStart ?? t.scheduledStart)})
-              </option>
-            ))}
-          </select>
+        {/* Filter Bar - Two Rows */}
+        <div className="space-y-4 mb-5">
+          {/* First Row: Vehicle, Trip, Start, End */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="geofencing-label">Vehicle</label>
+              <select
+                aria-label="Vehicle"
+                value={selectedVehicleId}
+                onChange={(e) => handleVehicleChange(e.target.value)}
+                className="geofencing-select w-full"
+              >
+                <option value="">Select vehicle...</option>
+                {initialVehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.registrationNumber}
+                    {v.make || v.model ? ` (${[v.make, v.model].filter(Boolean).join(" ")})` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="geofencing-label">
+                Trip {loadingTrips ? "(Loading...)" : ""}
+              </label>
+              <select
+                aria-label="Trip"
+                value={selectedTripId}
+                onChange={(e) => handleTripChange(e.target.value)}
+                disabled={!selectedVehicleId || loadingTrips}
+                className="geofencing-select w-full disabled:opacity-50"
+              >
+                <option value="">All GPS samples in time range</option>
+                {tripOptions.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.origin} → {t.destination} • {t.status} (
+                    {formatAddisTimestamp(t.actualStart ?? t.scheduledStart)})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="geofencing-label">Start (EAT)</label>
+              <input
+                type="datetime-local"
+                aria-label="Start date-time (EAT)"
+                value={startInput}
+                onChange={(e) => setStartInput(e.target.value)}
+                className="geofencing-input w-full"
+              />
+            </div>
+
+            <div>
+              <label className="geofencing-label">End (EAT)</label>
+              <input
+                type="datetime-local"
+                aria-label="End date-time (EAT)"
+                value={endInput}
+                onChange={(e) => setEndInput(e.target.value)}
+                className="geofencing-input w-full"
+              />
+            </div>
+          </div>
+
+          {/* Second Row: Action Buttons */}
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={handleApplySubmit}
+              disabled={loadingRoute || !selectedVehicleId}
+              className="geofencing-primary-btn disabled:opacity-50"
+            >
+              {loadingRoute ? "Loading..." : "Apply"}
+            </button>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="geofencing-secondary-btn"
+            >
+              Reset
+            </button>
+          </div>
         </div>
 
-        <div>
-          <label className="block font-semibold text-slate-700">
-            Start (EAT)
-          </label>
-          <input
-            type="datetime-local"
-            aria-label="Start date-time (EAT)"
-            value={startInput}
-            onChange={(e) => setStartInput(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900"
-          />
-        </div>
-
-        <div>
-          <label className="block font-semibold text-slate-700">
-            End (EAT)
-          </label>
-          <input
-            type="datetime-local"
-            aria-label="End date-time (EAT)"
-            value={endInput}
-            onChange={(e) => setEndInput(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-slate-900"
-          />
-        </div>
-
-        <div className="flex items-end gap-2">
-          <button
-            type="submit"
-            disabled={loadingRoute || !selectedVehicleId}
-            className="flex-1 rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {loadingRoute ? "Loading..." : "Apply"}
-          </button>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Reset
-          </button>
-        </div>
-      </form>
-
-      <p className="text-[11px] text-slate-500">
+      <p className="text-[11px] text-slate-500 dark:text-slate-400 mb-4">
         Maximum date window is {HISTORICAL_ROUTE_MAX_RANGE_DAYS} days (raw GPS retention: 35 days; trip summary retention: 70 days). All timestamps displayed in Africa/Addis_Ababa (EAT).
       </p>
 
       {errorMessage ? (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+        <div className="rounded-xl border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20 px-4 py-3 text-xs font-medium text-red-800 dark:text-red-300 mb-4">
           {errorMessage}
         </div>
       ) : null}
 
       {routeData?.pagination.hasMore ? (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+        <div className="rounded-xl border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 px-4 py-2.5 text-xs text-amber-900 dark:text-amber-300 mb-4">
           Showing {routeData.pagination.returnedCount.toLocaleString()} of{" "}
           {routeData.pagination.totalCount.toLocaleString()} GPS samples in this query (capped at{" "}
           {routeData.pagination.limit.toLocaleString()} per view). Narrow the time window or select a specific trip for full resolution.
@@ -493,14 +501,13 @@ export default function TripHistoryWorkspace({
       ) : null}
 
       {routeData?.rawGpsStatus === "EXPIRED_SUMMARY_ONLY" ? (
-        <div className="rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-xs text-slate-800">
+        <div className="rounded-xl border border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800/50 px-4 py-3 text-xs text-slate-800 dark:text-slate-300 mb-4">
           <strong>Raw GPS samples expired:</strong> Detailed per-point telemetry was pruned after the 35-day raw GPS retention window, so granular timeline playback is unavailable. Retained 70-day trip summary metrics are shown below.
         </div>
       ) : null}
 
-      {/* Main Split Grid: Map + Playback Controls + Trip Details */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="space-y-4 lg:col-span-8">
+        {/* Map Container */}
+        <div className="mt-5">
           <HistoricalRouteMap
             track={track}
             activePoint={playbackFrame.activePoint}
@@ -510,16 +517,21 @@ export default function TripHistoryWorkspace({
             rawGpsStatus={routeData?.rawGpsStatus ?? "EMPTY"}
             routeKey={routeVersionKey}
           />
+        </div>
+      </section>
 
+      {/* Main Split Grid: Playback Controls + Trip Details */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="space-y-4 lg:col-span-8">
           {/* Timestamp-Driven Playback Controller */}
-          <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 text-xs">
+          <section className="geofencing-side-panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 {playbackStatus === "PLAYING" ? (
                   <button
                     type="button"
                     onClick={handlePause}
-                    className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+                    className="rounded-lg bg-amber-600 dark:bg-amber-500 px-3 py-1.5 font-semibold text-white hover:bg-amber-700 dark:hover:bg-amber-600"
                   >
                     Pause
                   </button>
@@ -528,7 +540,7 @@ export default function TripHistoryWorkspace({
                     type="button"
                     disabled={track.points.length <= 1}
                     onClick={handlePlayOrResume}
-                    className="rounded-lg bg-slate-900 px-3 py-1.5 font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="geofencing-primary-btn disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     {playbackStatus === "PAUSED" ? "Resume" : "Play"}
                   </button>
@@ -538,12 +550,12 @@ export default function TripHistoryWorkspace({
                   type="button"
                   disabled={track.points.length === 0}
                   onClick={handleStopReset}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  className="geofencing-secondary-btn disabled:opacity-40"
                 >
                   Stop / Reset
                 </button>
 
-                <label className="ml-1 inline-flex items-center gap-1.5 font-medium text-slate-700">
+                <label className="ml-1 inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
                   <span>Speed</span>
                   <select
                     aria-label="Playback speed"
@@ -553,7 +565,7 @@ export default function TripHistoryWorkspace({
                         Number(e.target.value) as PlaybackSpeedMultiplier,
                       )
                     }
-                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-slate-900"
+                    className="geofencing-select !py-1"
                   >
                     {PLAYBACK_SPEED_OPTIONS.map((spd) => (
                       <option key={spd} value={spd}>
@@ -565,10 +577,10 @@ export default function TripHistoryWorkspace({
               </div>
 
               <div className="text-right">
-                <p className="font-mono font-semibold text-slate-950">
+                <p className="font-mono font-semibold text-slate-950 dark:text-slate-100">
                   {playbackFrame.displayTimestampEat}
                 </p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {track.points.length > 0
                     ? `Sample ${playbackFrame.pointIndex + 1} / ${track.points.length} • Span ${formatDurationCompact(track.durationMs)}`
                     : "0 samples"}
@@ -589,7 +601,7 @@ export default function TripHistoryWorkspace({
                 className="w-full accent-blue-700 disabled:opacity-40"
               />
               {track.startMs !== null && track.endMs !== null ? (
-                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
+                <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                   <span>{formatAddisTimestamp(track.startMs)}</span>
                   <span>{formatAddisTimestamp(track.endMs)}</span>
                 </div>
@@ -597,36 +609,36 @@ export default function TripHistoryWorkspace({
             </div>
 
             {playbackFrame.activeGap ? (
-              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-900">
+              <div className="rounded-lg border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-300">
                 <strong>Telemetry Gap ({formatDurationCompact(playbackFrame.activeGap.durationMs)}):</strong>{" "}
                 No GPS samples recorded between{" "}
                 {formatAddisTimestamp(playbackFrame.activeGap.fromMs)} and{" "}
                 {formatAddisTimestamp(playbackFrame.activeGap.toMs)}. Marker holds at last recorded fix.
               </div>
             ) : track.gaps.length > 0 ? (
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 Detected {track.gaps.length} irregular telemetry gap(s) (&gt; 5m) in this trajectory.
               </p>
             ) : null}
 
             {playbackFrame.activePoint ? (
-              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2.5 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 rounded-lg border border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-2.5 sm:grid-cols-4">
                 <div>
-                  <p className="text-[10px] uppercase text-slate-500">Recorded Fix</p>
-                  <p className="font-medium text-slate-900">
+                  <p className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Recorded Fix</p>
+                  <p className="font-medium text-slate-900 dark:text-slate-100">
                     {playbackFrame.sampleTimestampEat}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase text-slate-500">Coordinates</p>
-                  <p className="font-mono text-slate-900">
+                  <p className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Coordinates</p>
+                  <p className="font-mono text-slate-900 dark:text-slate-100">
                     {playbackFrame.activePoint.latitude.toFixed(5)},{" "}
                     {playbackFrame.activePoint.longitude.toFixed(5)}
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase text-slate-500">Speed / Heading</p>
-                  <p className="font-medium text-slate-900">
+                  <p className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Speed / Heading</p>
+                  <p className="font-medium text-slate-900 dark:text-slate-100">
                     {playbackFrame.activePoint.speedKmh !== null
                       ? `${Math.round(playbackFrame.activePoint.speedKmh)} km/h`
                       : "N/A"}{" "}
@@ -637,8 +649,8 @@ export default function TripHistoryWorkspace({
                   </p>
                 </div>
                 <div>
-                  <p className="text-[10px] uppercase text-slate-500">Source / Accuracy</p>
-                  <p className="font-medium text-slate-900">
+                  <p className="text-[10px] uppercase text-slate-500 dark:text-slate-400">Source / Accuracy</p>
+                  <p className="font-medium text-slate-900 dark:text-slate-100">
                     {playbackFrame.activePoint.sourceType}
                     {playbackFrame.activePoint.accuracyM !== null
                       ? ` (±${Math.round(playbackFrame.activePoint.accuracyM)}m)`
@@ -654,16 +666,16 @@ export default function TripHistoryWorkspace({
         <aside className="space-y-4 lg:col-span-4">
           {routeData ? (
             <>
-              <section className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2.5">
+              <section className="geofencing-side-panel">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-950">
+                  <h2 className="text-sm font-bold text-slate-950 dark:text-slate-100">
                     {routeData.vehicle.registrationNumber}
                   </h2>
-                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                  <span className="geofencing-status-badge geofencing-status-active">
                     {routeData.vehicle.status}
                   </span>
                 </div>
-                <p className="text-slate-600">
+                <p className="text-slate-600 dark:text-slate-400">
                   {[
                     routeData.vehicle.make,
                     routeData.vehicle.model,
@@ -672,16 +684,16 @@ export default function TripHistoryWorkspace({
                     .filter(Boolean)
                     .join(" ") || "Fleet Vehicle"}
                 </p>
-                <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5">
+                <div className="grid grid-cols-2 gap-2 border-t border-slate-100 dark:border-slate-700 pt-2.5">
                   <div>
-                    <p className="text-[11px] text-slate-500">Raw Samples</p>
-                    <p className="text-base font-bold text-slate-950">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Raw Samples</p>
+                    <p className="text-base font-bold text-slate-950 dark:text-slate-100">
                       {routeData.pagination.totalCount.toLocaleString()}
                     </p>
                   </div>
                   <div>
-                    <p className="text-[11px] text-slate-500">GPS Availability</p>
-                    <p className="font-semibold text-slate-900">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">GPS Availability</p>
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">
                       {routeData.rawGpsStatus.replaceAll("_", " ")}
                     </p>
                   </div>
@@ -689,42 +701,42 @@ export default function TripHistoryWorkspace({
               </section>
 
               {routeData.trip ? (
-                <section className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2.5">
+                <section className="geofencing-side-panel">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-bold text-slate-950">
+                    <h3 className="text-sm font-bold text-slate-950 dark:text-slate-100">
                       Trip Context
                     </h3>
-                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                    <span className="geofencing-status-badge geofencing-status-active">
                       {routeData.trip.status}
                     </span>
                   </div>
-                  <p className="font-medium text-slate-900">
+                  <p className="font-medium text-slate-900 dark:text-slate-100">
                     {routeData.trip.purpose}
                   </p>
-                  <p className="text-slate-600">
+                  <p className="text-slate-600 dark:text-slate-400">
                     {routeData.trip.origin} → {routeData.trip.destination}
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     Department: {routeData.trip.departmentName}
                   </p>
 
-                  <div className="space-y-1 border-t border-slate-100 pt-2 text-[11px]">
+                  <div className="space-y-1 border-t border-slate-100 dark:border-slate-700 pt-2 text-[11px]">
                     <p>
-                      <span className="text-slate-500">Actual Start:</span>{" "}
-                      <span className="font-medium text-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Actual Start:</span>{" "}
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
                         {formatAddisTimestamp(routeData.trip.actualStart)}
                       </span>
                     </p>
                     <p>
-                      <span className="text-slate-500">Actual End:</span>{" "}
-                      <span className="font-medium text-slate-800">
+                      <span className="text-slate-500 dark:text-slate-400">Actual End:</span>{" "}
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
                         {formatAddisTimestamp(routeData.trip.actualEnd)}
                       </span>
                     </p>
                     {routeData.trip.driver ? (
                       <p>
-                        <span className="text-slate-500">Driver:</span>{" "}
-                        <span className="font-medium text-slate-800">
+                        <span className="text-slate-500 dark:text-slate-400">Driver:</span>{" "}
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
                           {routeData.trip.driver.firstName}{" "}
                           {routeData.trip.driver.lastName}
                           {routeData.trip.driver.phone
@@ -736,18 +748,18 @@ export default function TripHistoryWorkspace({
                   </div>
 
                   {routeData.trip.trackingSummary ? (
-                    <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 text-[11px]">
+                    <div className="grid grid-cols-2 gap-2 border-t border-slate-100 dark:border-slate-700 pt-2.5 text-[11px]">
                       <div>
-                        <p className="text-slate-500">Summary Distance</p>
-                        <p className="font-semibold text-slate-900">
+                        <p className="text-slate-500 dark:text-slate-400">Summary Distance</p>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {routeData.trip.trackingSummary.gpsDistanceKm !== null
                             ? `${routeData.trip.trackingSummary.gpsDistanceKm.toFixed(2)} km`
                             : "Not recorded"}
                         </p>
                       </div>
                       <div>
-                        <p className="text-slate-500">Max / Avg Speed</p>
-                        <p className="font-semibold text-slate-900">
+                        <p className="text-slate-500 dark:text-slate-400">Max / Avg Speed</p>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {routeData.trip.trackingSummary.maxSpeedKmh !== null
                             ? `${Math.round(routeData.trip.trackingSummary.maxSpeedKmh)} km/h`
                             : "N/A"}{" "}
@@ -758,8 +770,8 @@ export default function TripHistoryWorkspace({
                         </p>
                       </div>
                       <div>
-                        <p className="text-slate-500">Moving Time</p>
-                        <p className="font-semibold text-slate-900">
+                        <p className="text-slate-500 dark:text-slate-400">Moving Time</p>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {formatDurationCompact(
                             routeData.trip.trackingSummary.movingDurationSeconds *
                               1000,
@@ -767,8 +779,8 @@ export default function TripHistoryWorkspace({
                         </p>
                       </div>
                       <div>
-                        <p className="text-slate-500">Summary Points</p>
-                        <p className="font-semibold text-slate-900">
+                        <p className="text-slate-500 dark:text-slate-400">Summary Points</p>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
                           {routeData.trip.trackingSummary.pointCount}
                         </p>
                       </div>
@@ -778,16 +790,16 @@ export default function TripHistoryWorkspace({
               ) : null}
 
               {/* Quick trip selector list for the chosen vehicle */}
-              <section className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2">
-                <h3 className="text-sm font-bold text-slate-950">
+              <section className="geofencing-side-panel">
+                <h3 className="text-sm font-bold text-slate-950 dark:text-slate-100">
                   Recent Vehicle Trips
                 </h3>
                 {tripOptions.length === 0 ? (
-                  <p className="text-slate-500">
+                  <p className="text-slate-500 dark:text-slate-400">
                     No executed trips found for this vehicle.
                   </p>
                 ) : (
-                  <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto">
+                  <div className="max-h-56 divide-y divide-slate-100 dark:divide-slate-700 overflow-y-auto">
                     {tripOptions.map((t) => {
                       const active = selectedTripId === t.id;
                       return (
@@ -796,18 +808,18 @@ export default function TripHistoryWorkspace({
                           type="button"
                           onClick={() => handleTripChange(t.id)}
                           className={`w-full py-2 px-2 text-left transition ${
-                            active ? "bg-blue-50" : "hover:bg-slate-50"
+                            active ? "bg-blue-50 dark:bg-blue-900/30" : "hover:bg-slate-50 dark:hover:bg-slate-800/50"
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-semibold text-slate-900">
+                            <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
                               {t.origin} → {t.destination}
                             </span>
-                            <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-700">
+                            <span className="shrink-0 geofencing-status-badge geofencing-status-active">
                               {t.status}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
+                          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                             {formatAddisTimestamp(t.actualStart ?? t.scheduledStart)}
                             {t.driverName ? ` • ${t.driverName}` : ""}
                             {t.summaryPointCount !== null
@@ -822,11 +834,14 @@ export default function TripHistoryWorkspace({
               </section>
             </>
           ) : (
-            <section className="rounded-xl border border-slate-200 bg-white p-4 text-xs text-slate-500">
-              Select a vehicle above to load its historical GPS route and trip summaries.
+            <section className="geofencing-side-panel">
+              <p className="text-slate-500 dark:text-slate-400">
+                Select a vehicle above to load its historical GPS route and trip summaries.
+              </p>
             </section>
           )}
         </aside>
+      </div>
       </div>
     </main>
   );

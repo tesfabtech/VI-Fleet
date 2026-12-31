@@ -1,0 +1,927 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET Geofencing Page - PREMIUM LIGHT MODE REDESIGN
+   Following Transport Overview & Live Tracking design patterns
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   PAGE BACKGROUND - ICE BLUE (LIGHT MODE ONLY)
+   ═══════════════════════════════════════════════════════════════ */
+
+:root:not([data-vi-theme="dark"]) main:has(.geofencing-page-container) {
+  background: #c7dcdd !important;
+}
+
+html[data-vi-theme="dark"] main:has(.geofencing-page-container) {
+  background: #0a1426 !important;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] main:has(.geofencing-page-container) * {
+  border-color: #223658;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PAGE CONTAINER
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-page-container {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 24px 16px;
+  min-height: 100vh;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-page-container {
+  color: #0e2247;
+}
+
+html[data-vi-theme="dark"] .geofencing-page-container {
+  background: transparent !important;
+  color: #e8eefb !important;
+}
+
+@media (min-width: 640px) {
+  .geofencing-page-container {
+    padding: 24px;
+  }
+}
+
+.geofencing-page-spacing {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PAGE HEADER - MATCHING TRACKING PAGE TYPOGRAPHY
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-page-header {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 4px;
+}
+
+@media (min-width: 768px) {
+  .geofencing-page-header {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+}
+
+.geofencing-header-content {
+  flex: 1;
+}
+
+.geofencing-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.geofencing-page-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-bottom: 4px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-page-eyebrow {
+  color: #10b981;
+}
+
+html[data-vi-theme="dark"] .geofencing-page-eyebrow {
+  color: #10b981;
+}
+
+.geofencing-page-title {
+  font-size: 30px;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin: 4px 0 8px;
+  font-weight: 700;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-page-title {
+  color: #0f172a;
+}
+
+html[data-vi-theme="dark"] .geofencing-page-title {
+  color: #f1f5f9;
+}
+
+@media (min-width: 768px) {
+  .geofencing-page-title {
+    font-size: 30px;
+  }
+}
+
+.geofencing-page-subtitle {
+  margin-top: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 580px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-page-subtitle {
+  color: #475569;
+}
+
+html[data-vi-theme="dark"] .geofencing-page-subtitle {
+  color: #94a3b8;
+}
+
+.geofencing-org-name {
+  font-weight: 600;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-org-name {
+  color: #0f172a;
+}
+
+html[data-vi-theme="dark"] .geofencing-org-name {
+  color: #f1f5f9;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ACTION BUTTONS - GRADIENT STYLE (MATCHING LIVE TRACKING)
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-primary-btn {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  border: none;
+  color: white;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-primary-btn {
+  background: linear-gradient(135deg, #1d4ed8, #0f766e);
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-primary-btn:hover {
+  filter: brightness(1.12);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.35);
+}
+
+html[data-vi-theme="dark"] .geofencing-primary-btn {
+  background: linear-gradient(135deg, #17385f, #102746);
+  box-shadow: 0 2px 8px rgba(23, 56, 95, 0.4);
+}
+
+html[data-vi-theme="dark"] .geofencing-primary-btn:hover {
+  filter: brightness(1.15);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(23, 56, 95, 0.5);
+}
+
+.geofencing-secondary-btn {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+  border: none;
+  color: white;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-secondary-btn {
+  background: linear-gradient(135deg, #64748b, #475569);
+  box-shadow: 0 2px 6px rgba(100, 116, 139, 0.2);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-secondary-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(100, 116, 139, 0.3);
+}
+
+html[data-vi-theme="dark"] .geofencing-secondary-btn {
+  background: linear-gradient(135deg, #334155, #1e293b);
+  box-shadow: 0 2px 6px rgba(51, 65, 85, 0.3);
+}
+
+html[data-vi-theme="dark"] .geofencing-secondary-btn:hover {
+  filter: brightness(1.15);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(51, 65, 85, 0.4);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   KPI METRIC CARDS - MATCHING TRACKING KPI CARDS
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+}
+
+@media (min-width: 640px) {
+  .geofencing-metrics-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+/* LIGHT MODE: Pale tinted cards with top stripe - MATCHING TRACKING */
+.geofencing-metric-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 140px;
+  padding: 20px;
+  border-radius: 18px;
+  transition: all 0.3s ease;
+  overflow: visible;
+  isolation: isolate;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid rgba(43, 127, 240, 0.2);
+  border-top: 3px solid #4c97ff;
+  box-shadow: 0 2px 12px rgba(10, 20, 45, 0.08);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 20px rgba(10, 20, 45, 0.15), 
+              0 0 22px -6px #4c97ff99;
+  border-color: #4c97ff;
+}
+
+.geofencing-metric-icon {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1.5px solid;
+  transition: all 0.3s ease;
+  padding: 8px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-icon {
+  background: rgba(239, 174, 72, 0.1);
+  border-color: rgba(239, 174, 72, 0.3);
+  color: #EFAE48;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-card:hover .geofencing-metric-icon {
+  transform: scale(1.05);
+  background: rgba(239, 174, 72, 0.15);
+  border-color: rgba(239, 174, 72, 0.5);
+  box-shadow: 0 0 16px rgba(239, 174, 72, 0.2);
+}
+
+.geofencing-metric-icon-blue {
+  background: rgba(43, 127, 240, 0.12);
+  border-color: rgba(43, 127, 240, 0.3);
+  color: #4c97ff;
+}
+
+.geofencing-metric-icon-emerald {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #10b981;
+}
+
+.geofencing-metric-icon-red {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.3);
+  color: #ef4444;
+}
+
+.geofencing-metric-icon-sky {
+  background: rgba(14, 165, 233, 0.12);
+  border-color: rgba(14, 165, 233, 0.3);
+  color: #0ea5e9;
+}
+
+.geofencing-metric-label {
+  font-size: 12px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-top: 8px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-label {
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-label {
+  color: #94a6c6;
+}
+
+.geofencing-metric-value {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin-top: auto;
+  transition: color 0.2s ease;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-value {
+  color: #4C97FF !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-value {
+  color: #4c97ff !important;
+}
+
+.geofencing-metric-note {
+  font-size: 11px;
+  font-weight: 500;
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-metric-note {
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-note {
+  color: #94a6c6;
+}
+
+.geofencing-metric-change {
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.geofencing-metric-change.positive {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.15);
+}
+
+.geofencing-metric-change.negative {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.15);
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-change.positive {
+  background: rgba(16, 185, 129, 0.2);
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-change.negative {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+/* DARK MODE */
+html[data-vi-theme="dark"] .geofencing-metric-card {
+  background: #111f38 !important;
+  border: 1px solid #223658 !important;
+  border-top: 3px solid #4c97ff !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-card:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 
+              0 0 22px -6px #4c97ff99 !important;
+  border-color: #4c97ff !important;
+  background: #152844 !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-icon {
+  background: rgba(17, 31, 56, 0.9) !important;
+  border-color: rgba(239, 174, 72, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-metric-card:hover .geofencing-metric-icon {
+  transform: scale(1.05) !important;
+  background: rgba(17, 31, 56, 1) !important;
+  border-color: rgba(239, 174, 72, 0.6) !important;
+  box-shadow: 0 0 16px rgba(239, 174, 72, 0.25) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   TAB NAVIGATION - MATCHING TRACKING STYLE
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-tabs-container {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 10px;
+  margin-bottom: 20px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-tabs-container {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+html[data-vi-theme="dark"] .geofencing-tabs-container {
+  background: #111F38;
+  border: 1px solid #2B4261;
+}
+
+.geofencing-tab-btn {
+  flex: 1;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-tab-btn {
+  color: #64748B;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-tab-btn:hover {
+  color: #1E293B;
+  background: #F1F5F9;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-tab-btn-active {
+  color: #FFFFFF !important;
+  background: #4C97FF !important;
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-tab-btn {
+  color: #94A6C6;
+}
+
+html[data-vi-theme="dark"] .geofencing-tab-btn:hover {
+  color: #E8EEFB;
+  background: #172844;
+}
+
+html[data-vi-theme="dark"] .geofencing-tab-btn-active {
+  color: #FFFFFF !important;
+  background: #4C97FF !important;
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.3) !important;
+}
+
+.geofencing-tab-btn:focus {
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   MAP CONTAINER - MATCHING TRACKING MAP STYLE
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-map-section {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+@media (min-width: 1024px) {
+  .geofencing-map-section-with-panel {
+    grid-template-columns: 400px 1fr;
+  }
+}
+
+.geofencing-map-container {
+  height: 580px;
+  width: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-map-container {
+  background: #ffffff;
+  border: 3px solid #475569;
+  box-shadow: 0 2px 8px rgba(14, 34, 71, 0.08);
+}
+
+html[data-vi-theme="dark"] .geofencing-map-container {
+  background: #111f38;
+  border: 1px solid #223658;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SIDE PANELS - MATCHING TRACKING WORKSPACE SECTION
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+  border-radius: 18px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-side-panel {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd) !important;
+  border: 1px solid rgba(43, 127, 240, 0.2) !important;
+  border-top: 3px solid #4c97ff !important;
+  box-shadow: 0 2px 12px rgba(10, 20, 45, 0.08) !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-side-panel {
+  background: #111f38 !important;
+  border: 1px solid #223658 !important;
+  border-top: 3px solid #4c97ff !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+}
+
+.geofencing-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.geofencing-panel-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-panel-title {
+  color: #1e3a52;
+}
+
+html[data-vi-theme="dark"] .geofencing-panel-title {
+  color: #e8eefb;
+}
+
+.geofencing-panel-description {
+  font-size: 13px;
+  margin: 0 0 16px 0;
+  font-weight: 500;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-panel-description {
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .geofencing-panel-description {
+  color: #94a6c6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   LIST ITEMS - MATCHING TRACKING VEHICLE ROWS
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-list-container {
+  display: flex;
+  flex-direction: column;
+  max-height: 480px;
+  overflow-y: auto;
+}
+
+.geofencing-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-align: left;
+  width: 100%;
+  min-height: 60px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-item {
+  border-bottom: 1px solid rgba(226, 232, 240, 0.8);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-item:hover {
+  background: rgba(241, 245, 249, 0.8) !important;
+  border-bottom-color: rgba(71, 85, 105, 0.4);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-item-selected {
+  background: linear-gradient(to right, rgba(71, 85, 105, 0.08), transparent) !important;
+  border-left: 4px solid #475569 !important;
+  padding-left: 10px !important;
+  box-shadow: inset 0 0 20px rgba(71, 85, 105, 0.08) !important;
+  border-bottom: 1px solid rgba(71, 85, 105, 0.5) !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-list-item {
+  background: transparent;
+  border-bottom: 1px solid rgba(71, 85, 105, 0.7);
+}
+
+html[data-vi-theme="dark"] .geofencing-list-item:hover {
+  background: rgba(51, 65, 85, 0.4) !important;
+  border-bottom-color: rgba(96, 165, 250, 0.5);
+}
+
+html[data-vi-theme="dark"] .geofencing-list-item-selected {
+  background: rgba(37, 99, 235, 0.4) !important;
+  border-left: 4px solid #60a5fa !important;
+  padding-left: 10px !important;
+  box-shadow: inset 0 0 20px rgba(59, 130, 246, 0.3) !important;
+  border-bottom: 1px solid rgba(96, 165, 250, 0.6) !important;
+}
+
+.geofencing-list-item-name {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-item-name {
+  color: #000000;
+}
+
+html[data-vi-theme="dark"] .geofencing-list-item-name {
+  color: #f8fafc;
+}
+
+.geofencing-list-item-meta {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-item-meta {
+  color: #475569;
+}
+
+html[data-vi-theme="dark"] .geofencing-list-item-meta {
+  color: #cbd5e1;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   STATUS BADGES - MATCHING TRACKING BRIGHT VISIBLE COLORS
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-status-active {
+  background: #d1fae5 !important;
+  color: #065f46 !important;
+  border: 1px solid #10b981;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-status-inactive {
+  background: #e2e8f0 !important;
+  color: #334155 !important;
+  border: 1px solid #94a3b8;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-status-restricted {
+  background: #fee2e2 !important;
+  color: #991b1b !important;
+  border: 1px solid #ef4444;
+}
+
+html[data-vi-theme="dark"] .geofencing-status-active {
+  background: rgba(16, 185, 129, 0.35);
+  color: #34d399;
+}
+
+html[data-vi-theme="dark"] .geofencing-status-inactive {
+  background: rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+html[data-vi-theme="dark"] .geofencing-status-restricted {
+  background: rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   FILTER ROW - GRID LAYOUT
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-filter-row {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
+  margin-bottom: 20px;
+}
+
+@media (min-width: 640px) {
+  .geofencing-filter-row {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 1024px) {
+  .geofencing-filter-row {
+    grid-template-columns: repeat(6, 1fr);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   FORMS AND INPUTS - MATCHING TRACKING STYLE
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-label {
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .geofencing-label {
+  color: #94a6c6;
+}
+
+.geofencing-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  transition: all 0.2s ease;
+  height: 42px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-input {
+  background: #ffffff;
+  border: 3px solid #475569;
+  color: #0e2247;
+  box-shadow: 0 1px 3px rgba(71, 85, 105, 0.1);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-input::placeholder {
+  color: #94a3b8;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-input:hover {
+  border-color: rgba(51, 65, 85, 0.6);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-input:focus {
+  outline: none;
+  border-color: rgba(51, 65, 85, 0.7);
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(71, 85, 105, 0.15);
+}
+
+html[data-vi-theme="dark"] .geofencing-input {
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(51, 65, 85, 0.6);
+  color: #e2e8f0;
+}
+
+html[data-vi-theme="dark"] .geofencing-input::placeholder {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .geofencing-input:focus {
+  background: rgba(15, 23, 42, 0.8);
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.15);
+}
+
+.geofencing-select {
+  width: 100%;
+  padding: 10px 36px 10px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  appearance: none;
+  height: 42px;
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-select {
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2364748b' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+  border: 3px solid #475569;
+  color: #0e2247;
+  box-shadow: 0 1px 3px rgba(71, 85, 105, 0.1);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-select:hover {
+  border-color: rgba(51, 65, 85, 0.6);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-select:focus {
+  outline: none;
+  border-color: rgba(51, 65, 85, 0.7);
+  box-shadow: 0 0 0 3px rgba(71, 85, 105, 0.15);
+}
+
+html[data-vi-theme="dark"] .geofencing-select {
+  background-color: rgba(15, 23, 42, 0.6);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%2394a6c6' d='M6 8L2 4h8z'/%3E%3C/svg%3E");
+  border: 1px solid rgba(51, 65, 85, 0.6);
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .geofencing-select:hover {
+  background-color: rgba(15, 23, 42, 0.8);
+  border-color: rgba(71, 85, 105, 0.8);
+}
+
+html[data-vi-theme="dark"] .geofencing-select:focus {
+  outline: none;
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.15);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SCROLLBAR STYLING
+   ═══════════════════════════════════════════════════════════════ */
+
+.geofencing-list-container::-webkit-scrollbar {
+  width: 6px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-container::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 3px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-container::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 3px;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-list-container::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+html[data-vi-theme="dark"] .geofencing-list-container::-webkit-scrollbar-track {
+  background: #0a1426;
+  border-radius: 3px;
+}
+
+html[data-vi-theme="dark"] .geofencing-list-container::-webkit-scrollbar-thumb {
+  background: #223658;
+  border-radius: 3px;
+}
+
+html[data-vi-theme="dark"] .geofencing-list-container::-webkit-scrollbar-thumb:hover {
+  background: #2D4463;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 1023px) {
+  .geofencing-map-section-with-panel {
+    grid-template-columns: 1fr;
+  }
+  
+  .geofencing-side-panel {
+    padding: 16px;
+  }
+}

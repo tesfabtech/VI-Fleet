@@ -16,6 +16,8 @@ import {
   formatTransportRoleLabel,
 } from "@/lib/navigation";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
+import "./transport-sidebar.css";
+import "./transport-profile-dropdown.css";
 
 export default async function TransportLayout({
   children,

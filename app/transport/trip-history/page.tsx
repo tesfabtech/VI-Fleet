@@ -1,3 +1,4 @@
+import "./trip-history-page.css";
 import TripHistoryWorkspace from "@/components/tracking/trip-history-workspace";
 import { requireGpsReportsPageContext } from "@/lib/gps/access";
 import {

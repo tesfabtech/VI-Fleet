@@ -1,0 +1,1003 @@
+/* ========================================
+   MAINTENANCE DASHBOARD STYLES
+   Based on vi-fleet-dashboard-final HTML reference
+   USING PROPER html[data-vi-theme="dark"] SELECTOR
+   ======================================== */
+
+/* ========================================
+   PAGE WRAPPER
+   ======================================== */
+
+.maintenance-page-wrapper {
+  padding: 1rem 1.5rem;
+  min-height: 100vh;
+  background-color: #f6f7f9;
+}
+
+html[data-vi-theme="dark"] .maintenance-page-wrapper {
+  background-color: #0a1426;
+}
+
+@media (max-width: 640px) {
+  .maintenance-page-wrapper {
+    padding: 1rem;
+  }
+}
+
+/* ========================================
+   CONTAINER
+   ======================================== */
+
+.mx-container {
+  --mt: var(--text, #152943);
+  --mm: var(--muted, #64748b);
+  --mb: var(--border, #e5e9ef);
+  --p1: #1f4e96;
+  --p2: #3b8beb;
+  --p3: #22b5cf;
+  --p4: #a9dfea;
+  --p5: #94a3b8;
+  --hot: #c2410c;
+  
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0;
+}
+
+html[data-vi-theme="dark"] .mx-container {
+  --mt: #e8eefb;
+  --mm: #94a6c6;
+  --mb: #223658;
+  --p1: #4c84f0;
+  --p2: #6fb2ff;
+  --p3: #35d6ee;
+  --p4: #1f6f86;
+  --p5: #64789c;
+  --hot: #ff9b73;
+}
+
+/* ========================================
+   PAGE HEADER
+   ======================================== */
+
+.mx-header {
+  margin-bottom: 32px;
+}
+
+.mx-header h1 {
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--mt);
+  margin-bottom: 6px;
+}
+
+.mx-header p {
+  font-size: 14px;
+  color: var(--mm);
+  line-height: 1.5;
+}
+
+/* ========================================
+   PERIOD SELECTOR
+   ======================================== */
+
+.mx-bar0 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 32px;
+}
+
+.mx-seg {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--row, #f6f7f9);
+  border: 1px solid var(--mb);
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.mx-seg button {
+  padding: 5px 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--mm);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mx-seg button:hover {
+  color: var(--mt);
+}
+
+.mx-seg button[aria-pressed="true"] {
+  background: var(--card, #fff);
+  color: var(--mt);
+  box-shadow: 0 1px 4px rgba(10, 30, 70, 0.14);
+}
+
+html[data-vi-theme="dark"] .mx-seg {
+  background: var(--row, #172844);
+}
+
+html[data-vi-theme="dark"] .mx-seg button[aria-pressed="true"] {
+  background: var(--card, #111f38);
+}
+
+/* ========================================
+   KPI CARDS (5 cards)
+   MATCHING FUEL PRICES PREMIUM DESIGN
+   ======================================== */
+
+.mx-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+/* Light Mode - Premium Gradient Treatment */
+.mx-kpi-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 20px;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  position: relative;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+}
+
+.mx-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  border-color: var(--accent-color);
+}
+
+/* Dark Mode - Premium Dark Card Treatment */
+html[data-vi-theme="dark"] .mx-kpi-card {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-top-width: 3px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+html[data-vi-theme="dark"] .mx-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 0 22px -6px rgba(76, 151, 255, 0.6);
+  border-color: var(--accent-color);
+}
+
+/* KPI border-top accent colors */
+.mx-kpi-card[data-type="records"] { 
+  --accent-color: var(--p1); 
+  border-top-color: var(--p1);
+}
+
+.mx-kpi-card[data-type="scheduled"] { 
+  --accent-color: var(--p2); 
+  border-top-color: var(--p2);
+}
+
+.mx-kpi-card[data-type="upcoming"] { 
+  --accent-color: var(--p3); 
+  border-top-color: var(--p3);
+}
+
+.mx-kpi-card[data-type="overdue"] { 
+  --accent-color: var(--hot); 
+  border-top-color: var(--hot);
+}
+
+.mx-kpi-card[data-type="expenditure"] { 
+  --accent-color: var(--p4); 
+  border-top-color: var(--p4);
+}
+
+.mx-kpi-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  letter-spacing: 0.02em;
+  text-align: center;
+  width: 100%;
+}
+
+html[data-vi-theme="dark"] .mx-kpi-label {
+  color: #c5d3e8;
+}
+
+.mx-kpi-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin: 4px 0;
+  transition: color 0.2s ease;
+  text-align: center;
+  width: 100%;
+  color: #2b7ff0;
+}
+
+html[data-vi-theme="dark"] .mx-kpi-value {
+  color: #f1f5ff;
+}
+
+.mx-kpi-value small {
+  display: inline;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.mx-kpi-note {
+  font-size: 11px;
+  color: #475569;
+  font-weight: 600;
+  text-align: center;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  width: 100%;
+}
+
+html[data-vi-theme="dark"] .mx-kpi-note {
+  color: #94a6c6;
+}
+
+.mx-kpi-icon {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  transition: transform 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  background: rgba(43, 127, 240, 0.12);
+  color: var(--accent-color);
+}
+
+.mx-kpi-card:hover .mx-kpi-icon {
+  transform: scale(1.05);
+}
+
+html[data-vi-theme="dark"] .mx-kpi-icon {
+  background: rgba(76, 151, 255, 0.17);
+}
+
+/* ========================================
+   ANALYTICS GRID (3 chart cards)
+   MATCHING TRANSPORT OVERVIEW DESIGN
+   ======================================== */
+
+.mx-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 20px;
+  margin-bottom: 40px;
+}
+
+/* Light Mode - Premium Navy Gradient */
+.mx-chart-card {
+  grid-column: span 4;
+  color: #f2f6ff;
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 1px solid rgba(127, 184, 255, 0.12);
+  border-radius: 12px;
+  padding: 20px;
+  min-width: 0;
+  min-height: 320px;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.mx-chart-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(94, 234, 212, 0.5);
+  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
+              0 0 24px -6px rgba(46, 230, 201, 0.4);
+}
+
+/* Dark Mode - Enhanced Navy Gradient */
+html[data-vi-theme="dark"] .mx-chart-card {
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, rgba(59, 130, 246, 0.2), transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.9),
+              inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+html[data-vi-theme="dark"] .mx-chart-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(94, 234, 212, 0.6);
+  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.8),
+              0 0 24px -6px rgba(46, 230, 201, 0.5);
+}
+
+.mx-chart-card h3 {
+  font-size: 15px;
+  font-weight: 650;
+  margin-bottom: 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: #fff;
+}
+
+html[data-vi-theme="dark"] .mx-chart-card h3 {
+  color: #f1f5ff;
+}
+
+.mx-chart-card h3 span {
+  font-weight: 400;
+  color: #c3d6f2;
+  font-size: 13px;
+}
+
+html[data-vi-theme="dark"] .mx-chart-card h3 span {
+  color: #c3d6f2;
+}
+
+.mx-chart-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Empty chart state styling */
+.mx-empty-chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+  color: #94a6c6;
+  font-size: 13px;
+  text-align: center;
+}
+
+.mx-empty-chart-visual {
+  margin-bottom: 12px;
+  opacity: 0.3;
+}
+
+.mx-empty-donut {
+  width: 120px;
+  height: 120px;
+}
+
+.mx-empty-bars {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  height: 80px;
+  margin-bottom: 12px;
+}
+
+.mx-empty-bar {
+  flex: 1;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  min-width: 20px;
+}
+
+.mx-empty-horizontal-bars {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.mx-empty-h-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.mx-empty-h-bar-label {
+  width: 80px;
+  height: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 3px;
+}
+
+.mx-empty-h-bar-track {
+  flex: 1;
+  height: 18px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+}
+
+/* ========================================
+   DONUT CHART
+   ======================================== */
+
+.mx-donut-container {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.mx-donut {
+  width: 170px !important;
+  flex: none;
+}
+
+.mx-donut text.big {
+  fill: #fff;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.mx-donut text.small {
+  fill: #c3d6f2;
+  font-size: 11px;
+}
+
+.mx-legend {
+  flex: 1;
+  min-width: 140px;
+}
+
+.mx-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  padding: 5px 0;
+  color: #c3d6f2;
+}
+
+.mx-row .mx-legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+
+.mx-row .mx-legend-label {
+  color: #c3d6f2;
+}
+
+.mx-row .mx-legend-value {
+  color: #fff;
+}
+
+/* ========================================
+   ACTIVITY CHART
+   ======================================== */
+
+.mx-activity {
+  color: #c3d6f2;
+  font-size: 13px;
+}
+
+.mx-activity-row {
+  margin-bottom: 12px;
+}
+
+.mx-activity-label {
+  margin-bottom: 4px;
+  color: #c3d6f2;
+}
+
+.mx-activity-bars {
+  display: flex;
+  gap: 4px;
+  height: 24px;
+}
+
+.mx-activity-bar {
+  border-radius: 4px;
+  transition: opacity 0.2s ease;
+}
+
+.mx-activity-bar:hover {
+  opacity: 0.8;
+}
+
+.mx-activity-bar-preventive {
+  background: #4c84f0;
+}
+
+.mx-activity-bar-corrective {
+  background: #35d6ee;
+}
+
+.mx-activity-legend {
+  display: flex;
+  gap: 16px;
+  margin-top: 16px;
+  font-size: 12px;
+}
+
+.mx-activity-legend-item {
+  display: flex;
+  align-items: center;
+  color: #c3d6f2;
+}
+
+.mx-activity-legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+.mx-activity-legend-dot-preventive {
+  background: #4c84f0;
+}
+
+.mx-activity-legend-dot-corrective {
+  background: #35d6ee;
+}
+
+/* ========================================
+   TOP VEHICLES CHART (Horizontal bars)
+   ======================================== */
+
+.mx-top {
+  margin-bottom: 17px;
+  font-size: 13px;
+}
+
+.mx-top-row {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #c3d6f2;
+}
+
+.mx-top-row strong {
+  color: #fff;
+}
+
+.mx-top-row small {
+  display: inline;
+  margin-left: 6px;
+  color: #c3d6f2;
+}
+
+.mx-track {
+  height: 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.mx-track span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--p1), var(--p3));
+  transition: width 0.4s ease;
+}
+
+/* ========================================
+   MAINTENANCE NEEDS ATTENTION
+   MATCHING FUEL PRICES CARD DESIGN
+   ======================================== */
+
+.mx-attention-section {
+  margin-bottom: 20px;
+}
+
+.mx-attention-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--mt);
+  margin-bottom: 16px;
+}
+
+html[data-vi-theme="dark"] .mx-attention-title {
+  color: #e8eefb;
+}
+
+.mx-att {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+/* Light Mode - Premium Gradient Treatment */
+.mx-att-group {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 16px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+}
+
+.mx-att-group:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  border-color: #2b7ff0;
+}
+
+/* Dark Mode - Premium Dark Card Treatment */
+html[data-vi-theme="dark"] .mx-att-group {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-top-width: 3px;
+  border-top-color: #4c97ff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+html[data-vi-theme="dark"] .mx-att-group:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), 0 0 22px -6px rgba(76, 151, 255, 0.6);
+  border-color: #4c97ff;
+}
+
+.mx-att-group h4 {
+  font-size: 13px;
+  font-weight: 700;
+  color: #334155;
+  margin-bottom: 10px;
+  letter-spacing: 0.02em;
+}
+
+html[data-vi-theme="dark"] .mx-att-group h4 {
+  color: #e8eefb;
+}
+
+.mx-att-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-top: 1px solid var(--mb);
+  font-size: 13px;
+}
+
+.mx-att-item:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.mx-att-vehicle {
+  flex: 1;
+  min-width: 0;
+  color: #152943;
+  font-weight: 500;
+}
+
+html[data-vi-theme="dark"] .mx-att-vehicle {
+  color: #e8eefb;
+}
+
+.mx-att-detail {
+  font-size: 12px;
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .mx-att-detail {
+  color: #94a6c6;
+}
+
+.mx-view-btn {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 10px;
+  background: var(--row, #f6f7f9);
+  border: none;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mt);
+  cursor: pointer;
+  transition: background 0.2s ease;
+  text-decoration: none;
+}
+
+.mx-view-btn:hover {
+  background: var(--blue-soft, #eaf2fe);
+  color: var(--blue, #2b7ff0);
+}
+
+html[data-vi-theme="dark"] .mx-view-btn {
+  background: var(--row, #172844);
+}
+
+html[data-vi-theme="dark"] .mx-view-btn:hover {
+  background: var(--blue-soft, #1b315a);
+  color: var(--blue, #4c97ff);
+}
+
+.mx-view-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mx-empty {
+  padding: 20px 0;
+  text-align: center;
+  color: #64748b;
+  font-size: 13px;
+}
+
+html[data-vi-theme="dark"] .mx-empty {
+  color: #94a6c6;
+}
+
+/* ========================================
+   RECENT MAINTENANCE RECORDS TABLE
+   MATCHING FUEL PAGES TABLE DESIGN
+   ======================================== */
+
+/* Light Mode - Premium Gradient Treatment */
+.mx-records-section {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+  padding: 20px;
+}
+
+/* Dark Mode - Premium Dark Card Treatment */
+html[data-vi-theme="dark"] .mx-records-section {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-top-width: 3px;
+  border-top-color: #4c97ff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.mx-records-header {
+  margin-bottom: 16px;
+}
+
+.mx-records-header h2 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #152943;
+  margin-bottom: 4px;
+}
+
+html[data-vi-theme="dark"] .mx-records-header h2 {
+  color: #e8eefb;
+}
+
+.mx-records-header p {
+  font-size: 13px;
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .mx-records-header p {
+  color: #94a6c6;
+}
+
+.mx-filters {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--mb);
+}
+
+html[data-vi-theme="dark"] .mx-filters {
+  border-bottom-color: #223658;
+}
+
+.mx-filter-group {
+  flex: 1;
+  min-width: 150px;
+}
+
+.mx-filter-label {
+  font-size: 13px;
+  color: #64748b;
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+html[data-vi-theme="dark"] .mx-filter-label {
+  color: #94a6c6;
+}
+
+.mx-filter-input,
+.mx-filter-select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #e5e9ef;
+  border-radius: 8px;
+  background: #fff;
+  color: #152943;
+  font-size: 14px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.mx-filter-input:focus,
+.mx-filter-select:focus {
+  outline: none;
+  border-color: #2b7ff0;
+  box-shadow: 0 0 0 3px rgba(43, 127, 240, 0.1);
+}
+
+html[data-vi-theme="dark"] .mx-filter-input,
+html[data-vi-theme="dark"] .mx-filter-select {
+  background: #0a1426;
+  border-color: #223658;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .mx-filter-input:focus,
+html[data-vi-theme="dark"] .mx-filter-select:focus {
+  border-color: #4c97ff;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.2);
+}
+
+.mx-filter-btn {
+  padding: 8px 14px;
+  border: 1px solid #2b7ff0;
+  border-radius: 8px;
+  background: #2b7ff0;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.1s ease;
+}
+
+.mx-filter-btn:hover {
+  background: #1f5a9e;
+  transform: translateY(-1px);
+}
+
+.mx-filter-btn-secondary {
+  background: #fff;
+  border-color: #e5e9ef;
+  color: #152943;
+}
+
+.mx-filter-btn-secondary:hover {
+  background: #f6f7f9;
+  border-color: #cbd5e1;
+}
+
+html[data-vi-theme="dark"] .mx-filter-btn {
+  background: #4c97ff;
+  border-color: #4c97ff;
+  color: #08111f;
+}
+
+html[data-vi-theme="dark"] .mx-filter-btn:hover {
+  background: #3b82f6;
+}
+
+html[data-vi-theme="dark"] .mx-filter-btn-secondary {
+  background: #111f38;
+  border-color: #223658;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .mx-filter-btn-secondary:hover {
+  background: #172844;
+  border-color: #365477;
+}
+
+/* ========================================
+   TABLE PLACEHOLDER
+   ======================================== */
+
+.mx-table-placeholder {
+  padding: 20px 0;
+  text-align: center;
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .mx-table-placeholder {
+  color: #94a6c6;
+}
+
+.mx-table-placeholder p {
+  margin: 0;
+}
+
+.mx-table-placeholder-link {
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.mx-table-placeholder-link a {
+  color: #2b7ff0;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.mx-table-placeholder-link a:hover {
+  text-decoration: underline;
+}
+
+html[data-vi-theme="dark"] .mx-table-placeholder-link a {
+  color: #4c97ff;
+}
+
+/* ========================================
+   RESPONSIVE
+   ======================================== */
+
+@media (max-width: 1024px) {
+  .mx-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  
+  .mx-chart-card {
+    grid-column: span 6;
+  }
+  
+  .mx-chart-card:last-child {
+    grid-column: span 12;
+  }
+  
+  .mx-att {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
+  .mx-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+  
+  .mx-chart-card {
+    grid-column: span 12;
+    padding: 18px;
+  }
+  
+  .mx-att {
+    grid-template-columns: 1fr;
+  }
+  
+  .mx-filters {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  
+  .mx-filter-group {
+    min-width: 100%;
+  }
+}

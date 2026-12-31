@@ -14,6 +14,7 @@ import {
 import { DriverUnavailabilityCard } from "@/components/transport/driver-unavailability-card";
 import { getCurrentTimestamp } from "@/lib/date-format";
 import { formatAddisDateTimeLocalInput } from "@/lib/request-schedule";
+import "../../transport-detail-pages.css";
 
 type DriverDetailPageProps = {
   params: Promise<{ id: string }>;

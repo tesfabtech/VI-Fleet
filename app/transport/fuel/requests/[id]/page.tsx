@@ -9,6 +9,7 @@ import {
   approveFuelRequestAction,
   rejectFuelRequestAction,
 } from "../actions";
+import "../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 

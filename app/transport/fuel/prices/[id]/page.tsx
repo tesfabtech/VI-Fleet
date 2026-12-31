@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import EnergyContextPanel from "@/components/energy/energy-context-panel";
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { prisma } from "@/lib/prisma";
+import "../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 

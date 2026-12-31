@@ -17,6 +17,7 @@ import {
   calculateRoute,
   type RouteCalculationResult,
 } from "@/lib/locations/location-service";
+import "../../transport-detail-pages.css";
 import {
   estimateFuelConsumption,
   type FuelActor,

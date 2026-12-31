@@ -1,0 +1,677 @@
+/**
+ * VI-FLEET APPROVALS — OVERVIEW DESIGN SYSTEM
+ * 
+ * Based on: docs/design/VI-FLEET-OVERVIEW-MASTER-DESIGN-SYSTEM.md
+ * Reference: app/transport (Transport Manager Overview)
+ * 
+ * This stylesheet implements the approved Overview design system
+ * for the Approvals Inbox page.
+ */
+
+/* ═══════════════════════════════════════════════════════════════
+   PARENT OVERRIDE - Force dark background on entire content area
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Target the parent main element directly in dark mode */
+html[data-vi-theme="dark"] main:has(.vf-approvals-page) {
+  background: #0a1426 !important;
+  color: #e8eefb;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BASE CONTAINER
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-approvals-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--text);
+}
+
+html[data-vi-theme="dark"] .vf-approvals-page {
+  background: transparent; /* Let parent's dark background show */
+  color: #e8eefb;
+}
+
+.vf-approvals-page * {
+  box-sizing: border-box;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PAGE HEADER
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-approval-header {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: 24px;
+  padding: 0; /* Remove padding, it's on parent now */
+}
+
+@media (min-width: 640px) {
+  .vf-approval-header {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+}
+
+.vf-approval-header-content {
+  flex: 1;
+}
+
+.vf-approval-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.vf-approval-title-row h1 {
+  font-size: 22px;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+html[data-vi-theme="dark"] .vf-approval-title-row h1 {
+  color: #e8eefb;
+}
+
+/* Count Badge */
+.vf-count-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 99px;
+  background: rgba(43, 127, 240, 0.12);
+  color: var(--primary);
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+html[data-vi-theme="dark"] .vf-count-badge {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4da3ff;
+}
+
+.vf-approval-description {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+html[data-vi-theme="dark"] .vf-approval-description {
+  color: #94a6c6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   TAB SWITCHER
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-tab-switcher {
+  display: inline-flex;
+  border-radius: 8px;
+  padding: 4px;
+  background: var(--row);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+html[data-vi-theme="dark"] .vf-tab-switcher {
+  /* Match Overview - slightly elevated from page */
+  background: #1a2942;  /* Match cards */
+  border: 1px solid #2d4463;
+}
+
+.vf-tab-switcher a {
+  display: block;
+  border-radius: 6px;
+  padding: 8px 16px;
+  transition: all 0.2s ease;
+  text-decoration: none;
+  color: var(--muted);
+}
+
+html[data-vi-theme="dark"] .vf-tab-switcher a {
+  color: #94a6c6;
+}
+
+.vf-tab-switcher a.active {
+  background: var(--card);
+  color: var(--text);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+html[data-vi-theme="dark"] .vf-tab-switcher a.active {
+  background: #0d1a2e;  /* Darker than tab switcher, lighter than page */
+  color: #e8eefb;
+  box-shadow: 0 1px 3px rgba(10, 20, 45, 0.3);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   APPROVAL CARDS (Pending)
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-approvals-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.vf-approval-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+html[data-vi-theme="dark"] .vf-approval-card {
+  /* Match Overview standard cards - BRIGHTER than page background */
+  background: #1a2942;  /* Lighter navy - stands out from page */
+  border: 1px solid #2d4463;  /* Visible border */
+  box-shadow: 0 2px 8px rgba(10, 20, 45, 0.3);
+}
+
+.vf-approval-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+html[data-vi-theme="dark"] .vf-approval-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 0 22px -6px #4c97ff99;
+}
+
+/* Card Layout */
+.vf-approval-card-content {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+@media (min-width: 640px) {
+  .vf-approval-card-content {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+  }
+}
+
+.vf-approval-card-info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.vf-approval-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* Badge Row */
+.vf-approval-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   STATUS BADGES
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-status-badge {
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-block;
+}
+
+/* Category Badge (Purple) */
+.vf-status-badge.category {
+  background: rgba(99, 102, 241, 0.1);
+  color: #6366f1;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.category {
+  background: rgba(99, 102, 241, 0.15);
+  color: #a5b4fc;
+}
+
+/* Department Badge (Grey) */
+.vf-status-badge.department {
+  background: var(--row);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.department {
+  background: rgba(255, 255, 255, 0.04);
+  color: #94a6c6;
+  border: 1px solid #223658;
+}
+
+/* Urgent Badge (Red) */
+.vf-status-badge.urgent {
+  background: rgba(239, 68, 68, 0.1);
+  color: #ef4444;
+  font-weight: 700;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.urgent {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ff9b93;
+}
+
+/* Cycle/Stage Badge (Orange) */
+.vf-status-badge.cycle {
+  background: rgba(245, 158, 11, 0.1);
+  color: #f59e0b;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.cycle {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+}
+
+/* Policy Badge (Grey) */
+.vf-status-badge.policy {
+  background: var(--row);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.policy {
+  background: rgba(255, 255, 255, 0.04);
+  color: #94a6c6;
+}
+
+/* Workflow Status Badges */
+.vf-status-badge.workflow-in-progress {
+  background: rgba(43, 127, 240, 0.1);
+  color: #2563eb;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.workflow-in-progress {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4da3ff;
+}
+
+.vf-status-badge.workflow-approved {
+  background: rgba(16, 185, 129, 0.1);
+  color: #059669;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.workflow-approved {
+  background: rgba(46, 230, 201, 0.15);
+  color: #2ee6c9;
+}
+
+.vf-status-badge.workflow-rejected {
+  background: rgba(239, 68, 68, 0.1);
+  color: #dc2626;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.workflow-rejected {
+  background: rgba(214, 69, 69, 0.15);
+  color: #d64545;
+}
+
+.vf-status-badge.workflow-changes {
+  background: rgba(245, 158, 11, 0.1);
+  color: #d97706;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.workflow-changes {
+  background: rgba(239, 174, 72, 0.15);
+  color: #efae48;
+}
+
+.vf-status-badge.workflow-cancelled {
+  background: rgba(100, 116, 139, 0.1);
+  color: #64748b;
+}
+
+html[data-vi-theme="dark"] .vf-status-badge.workflow-cancelled {
+  background: rgba(125, 143, 179, 0.15);
+  color: #7d8fb3;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CARD CONTENT
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-approval-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.4;
+  margin: 0;
+}
+
+html[data-vi-theme="dark"] .vf-approval-title {
+  color: #e8eefb;
+}
+
+.vf-approval-details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+html[data-vi-theme="dark"] .vf-approval-details {
+  color: #94a6c6;
+}
+
+.vf-approval-details strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+html[data-vi-theme="dark"] .vf-approval-details strong {
+  color: #e8eefb;
+}
+
+.vf-approval-details .separator {
+  color: var(--muted);
+}
+
+.vf-approval-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+html[data-vi-theme="dark"] .vf-approval-meta {
+  color: #94a6c6;
+}
+
+.vf-approval-meta strong {
+  font-weight: 500;
+  color: var(--text);
+}
+
+html[data-vi-theme="dark"] .vf-approval-meta strong {
+  color: #e8eefb;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ACTION BUTTONS
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-action-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.vf-action-button.primary {
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.vf-action-button.primary:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(43, 127, 240, 0.3);
+}
+
+html[data-vi-theme="dark"] .vf-action-button.primary {
+  background: #4c97ff;
+  color: #0a1426;
+}
+
+html[data-vi-theme="dark"] .vf-action-button.primary:hover {
+  box-shadow: 0 4px 12px rgba(76, 151, 255, 0.4);
+}
+
+.vf-action-button.secondary {
+  background: transparent;
+  color: var(--primary);
+  border: 1px solid var(--border);
+}
+
+.vf-action-button.secondary:hover {
+  background: rgba(43, 127, 240, 0.08);
+}
+
+html[data-vi-theme="dark"] .vf-action-button.secondary {
+  color: #4c97ff;
+  border: 1px solid #223658;
+}
+
+html[data-vi-theme="dark"] .vf-action-button.secondary:hover {
+  background: rgba(76, 151, 255, 0.12);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   HISTORY ITEMS
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.vf-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  justify-content: space-between;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+  transition: all 0.2s ease;
+}
+
+@media (min-width: 640px) {
+  .vf-history-item {
+    flex-direction: row;
+    align-items: center;
+  }
+}
+
+html[data-vi-theme="dark"] .vf-history-item {
+  /* Match approval cards - BRIGHTER than page background */
+  background: #1a2942;  /* Same as approval cards */
+  border: 1px solid #2d4463;
+  box-shadow: 0 2px 8px rgba(10, 20, 45, 0.3);
+}
+
+.vf-history-item:hover {
+  background: rgba(43, 127, 240, 0.03);
+}
+
+html[data-vi-theme="dark"] .vf-history-item:hover {
+  background: #172844;
+}
+
+.vf-history-item-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.vf-history-item-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+html[data-vi-theme="dark"] .vf-history-item-title {
+  color: #e8eefb;
+}
+
+.vf-history-item-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.3;
+}
+
+html[data-vi-theme="dark"] .vf-history-item-meta {
+  color: #94a6c6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   EMPTY STATES
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 400px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 48px 24px;
+  text-align: center;
+}
+
+html[data-vi-theme="dark"] .vf-empty-state {
+  /* Match approval cards - BRIGHTER than page background */
+  background: #1a2942;  /* Same as approval cards */
+  border: 1px solid #2d4463;
+  box-shadow: 0 2px 8px rgba(10, 20, 45, 0.3);
+}
+
+.vf-empty-state.compact {
+  min-height: 320px;
+  padding: 40px 24px;
+}
+
+.vf-empty-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  margin-bottom: 24px;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+html[data-vi-theme="dark"] .vf-empty-icon {
+  background: rgba(46, 230, 201, 0.15);
+}
+
+.vf-empty-icon svg {
+  width: 40px;
+  height: 40px;
+  color: #10b981;
+}
+
+html[data-vi-theme="dark"] .vf-empty-icon svg {
+  color: #2ee6c9;
+}
+
+.vf-empty-state h3 {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 8px 0;
+}
+
+html[data-vi-theme="dark"] .vf-empty-state h3 {
+  color: #e8eefb;
+}
+
+.vf-empty-state p {
+  font-size: 14px;
+  color: var(--muted);
+  max-width: 400px;
+  margin: 0 0 24px 0;
+  line-height: 1.5;
+}
+
+html[data-vi-theme="dark"] .vf-empty-state p {
+  color: #94a6c6;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RESPONSIVE ADJUSTMENTS
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 640px) {
+  .vf-approval-card {
+    padding: 16px;
+  }
+
+  .vf-approval-title-row h1 {
+    font-size: 20px;
+  }
+
+  .vf-approval-badges {
+    gap: 6px;
+  }
+
+  .vf-status-badge {
+    font-size: 10px;
+    padding: 3px 7px;
+  }
+
+  .vf-empty-state {
+    min-height: 320px;
+    padding: 32px 20px;
+  }
+
+  .vf-empty-icon {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 20px;
+  }
+
+  .vf-empty-icon svg {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   FOCUS STATES (Accessibility)
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-action-button:focus-visible,
+.vf-tab-switcher a:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+html[data-vi-theme="dark"] .vf-action-button:focus-visible,
+html[data-vi-theme="dark"] .vf-tab-switcher a:focus-visible {
+  outline: 2px solid #4c97ff;
+}

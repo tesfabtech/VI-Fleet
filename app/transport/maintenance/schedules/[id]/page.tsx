@@ -8,6 +8,7 @@ import { getMaintenanceScheduleAlert } from "@/lib/maintenance/business-logic";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import "../../transport-detail-pages.css";
 
 type Props = {
   params: Promise<{ id: string }>;

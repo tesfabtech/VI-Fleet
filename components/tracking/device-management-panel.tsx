@@ -8,6 +8,7 @@ import type {
 } from "@prisma/client";
 import type { LiveDeviceSummaryDTO } from "@/lib/gps/types";
 import { formatCoordinatePair, formatRelativeAge } from "@/lib/gps/live-map-helpers";
+import "./device-management-panel.css";
 
 export interface ManagedDeviceItem
   extends Omit<
@@ -315,15 +316,15 @@ export default function DeviceManagementPanel({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-base font-semibold text-slate-900">
+    <div className="device-management-container">
+      <div className="device-management-header">
+        <div className="device-management-title-group">
+          <h3>
             GPS Sources &amp; Failover ({vehicleRegistrationNumber})
           </h3>
-          <p className="text-xs text-slate-500">
+          <p>
             Active source:{" "}
-            <span className="font-medium text-slate-700">
+            <span>
               {activeSourceType ?? "None"}
             </span>
             {isFallbackActive ? " • Fallback active" : ""}
@@ -332,15 +333,18 @@ export default function DeviceManagementPanel({
         </div>
 
         {canManage ? (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="device-management-buttons">
             <button
               type="button"
               onClick={() => {
                 setShowRegisterForm((v) => !v);
                 setShowBindForm(false);
               }}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              className="device-management-btn-primary"
             >
+              <svg className="device-management-btn-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+              </svg>
               {showRegisterForm ? "Cancel" : "Register GPS Device"}
             </button>
             <button
@@ -351,8 +355,11 @@ export default function DeviceManagementPanel({
                 setShowRegisterForm(false);
                 if (next) void loadUnboundDevices();
               }}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="device-management-btn-secondary"
             >
+              <svg className="device-management-btn-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244" />
+              </svg>
               {showBindForm ? "Cancel" : "Bind Existing"}
             </button>
           </div>
@@ -360,20 +367,24 @@ export default function DeviceManagementPanel({
       </div>
 
       {errorMsg ? (
-        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800">
-          {errorMsg}
-        </p>
+        <div role="alert" className="device-management-alert device-management-alert-error">
+          <div className="device-management-alert-content">
+            <p>{errorMsg}</p>
+          </div>
+        </div>
       ) : null}
       {statusMsg ? (
-        <p role="status" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
-          {statusMsg}
-        </p>
+        <div role="status" className="device-management-alert device-management-alert-success">
+          <div className="device-management-alert-content">
+            <p>{statusMsg}</p>
+          </div>
+        </div>
       ) : null}
 
       {primaryRecoveredPending && canOverride ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <div className="text-xs text-amber-900">
-            <p className="font-semibold">Primary GPS source has recovered</p>
+        <div className="device-management-alert device-management-alert-warning">
+          <div className="device-management-alert-content">
+            <p>Primary GPS source has recovered</p>
             <p>
               Manual recovery policy is enabled. Approve to switch official vehicle tracking back to the primary device.
             </p>
@@ -382,7 +393,7 @@ export default function DeviceManagementPanel({
             type="button"
             disabled={isPending}
             onClick={handleApproveRecovery}
-            className="rounded-lg bg-amber-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+            className="device-management-alert-btn device-management-alert-btn-warning"
           >
             Restore Primary Authority
           </button>
@@ -390,9 +401,9 @@ export default function DeviceManagementPanel({
       ) : null}
 
       {manualOverrideDeviceId ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50 p-3">
-          <div className="text-xs text-indigo-900">
-            <p className="font-semibold">Manual source override is active</p>
+        <div className="device-management-alert device-management-alert-info">
+          <div className="device-management-alert-content">
+            <p>Manual source override is active</p>
             <p>{manualOverrideReason ?? "Pinned to selected device by manager"}</p>
           </div>
           {canOverride ? (
@@ -400,7 +411,7 @@ export default function DeviceManagementPanel({
               type="button"
               disabled={isPending}
               onClick={handleClearOverride}
-              className="rounded-lg border border-indigo-300 bg-white px-3 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50"
+              className="device-management-alert-btn device-management-alert-btn-info"
             >
               Clear Override
             </button>
@@ -409,24 +420,24 @@ export default function DeviceManagementPanel({
       ) : null}
 
       {revealedToken ? (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-950">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-semibold">
+        <div className="device-management-token-box">
+          <div className="device-management-token-header">
+            <p>
               One-Time Ingestion Bearer Token ({revealedToken.deviceIdentifier})
             </p>
             <button
               type="button"
               onClick={() => setRevealedToken(null)}
-              className="text-emerald-800 underline"
+              className="device-management-token-dismiss"
             >
               Dismiss
             </button>
           </div>
-          <p className="mt-1 text-emerald-800">
+          <p className="device-management-token-warning">
             Copy this token now. VI-Fleet stores only a SHA-256 hash and will not show it again.
           </p>
-          <div className="mt-2 flex items-center gap-2">
-            <code className="flex-1 overflow-x-auto rounded border border-emerald-200 bg-white px-2.5 py-1.5 font-mono text-[11px] text-slate-900">
+          <div className="device-management-token-display">
+            <code className="device-management-token-code">
               {revealedToken.token}
             </code>
             <button
@@ -435,7 +446,7 @@ export default function DeviceManagementPanel({
                 void navigator.clipboard.writeText(revealedToken.token);
                 setCopiedToken(true);
               }}
-              className="rounded bg-emerald-700 px-2.5 py-1.5 font-semibold text-white hover:bg-emerald-800"
+              className="device-management-token-copy-btn"
             >
               {copiedToken ? "Copied" : "Copy"}
             </button>
@@ -446,7 +457,7 @@ export default function DeviceManagementPanel({
       {showRegisterForm && canManage ? (
         <form
           onSubmit={handleRegisterSubmit}
-          className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs"
+          className="device-management-form"
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
@@ -584,12 +595,12 @@ export default function DeviceManagementPanel({
       ) : null}
 
       {devices.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 text-xs text-slate-600">
+        <div className="no-devices-message">
           No persistent GPS hardware, OEM telematics, or simulator devices bound to this vehicle.
           Driver smartphone tracking runs automatically during active IN_PROGRESS trips when permitted.
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="device-info-section">
           {devices.map((device) => {
             const isOfficial = activeGpsDeviceId === device.id;
             const isManualPinned = manualOverrideDeviceId === device.id;
@@ -752,9 +763,9 @@ export default function DeviceManagementPanel({
       ) : null}
 
       {audits.length > 0 ? (
-        <details className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-          <summary className="cursor-pointer font-semibold text-slate-800">
-            Recent GPS Audit Trail ({audits.length})
+        <details className="device-audit-section">
+          <summary>
+            ▶ Recent GPS Audit Trail ({audits.length})
           </summary>
           <ul className="mt-2 space-y-1.5">
             {audits.slice(0, 12).map((a) => (

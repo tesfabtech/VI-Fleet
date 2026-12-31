@@ -1,11 +1,14 @@
+import "@/styles/master-table.css";
 import Link from "next/link";
 import {
   VehicleAvailability,
   VehicleStatus,
   Prisma,
 } from "@prisma/client";
-import VehicleTable from "@/components/vehicles/vehicle-table";
 import VehicleOrganizationPicker from "@/components/vehicles/vehicle-organization-picker";
+import { VehicleKPICards } from "@/components/vehicles/vehicle-kpi-cards";
+import { MasterVehicleTable, type MasterVehicleListItem } from "@/components/vehicles/master-vehicle-table";
+import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
 import { getVehiclePageState } from "@/lib/vehicles/access";
 import { prisma } from "@/lib/prisma";
 import {
@@ -76,7 +79,7 @@ export default async function VehiclesPage({
       <main className="space-y-6 p-4 sm:p-6">
         <header>
           <p className="text-sm font-medium text-blue-700">Fleet operations</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-950">Vehicles</h1>
+          <h1 className="text-3xl font-bold text-slate-950" style={{ letterSpacing: '-0.02em' }}>Vehicles</h1>
           <p className="mt-2 text-sm text-slate-600">
             Choose an organization to review and manage its vehicles.
           </p>
@@ -131,7 +134,7 @@ export default async function VehiclesPage({
       }
       : {}),
   };
-  const [total, active, available, assigned, unavailable] = await Promise.all([
+  const [total, active, available, assigned, unavailable, maintenance] = await Promise.all([
     prisma.vehicle.count({ where }),
     prisma.vehicle.count({
       where: { organizationId: context.organizationId, deletedAt: null, status: "ACTIVE" },
@@ -157,6 +160,13 @@ export default async function VehiclesPage({
         availability: "UNAVAILABLE",
       },
     }),
+    prisma.vehicle.count({
+      where: {
+        organizationId: context.organizationId,
+        deletedAt: null,
+        status: "MAINTENANCE",
+      },
+    }),
   ]);
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(requestedPage, pageCount);
@@ -172,6 +182,7 @@ export default async function VehiclesPage({
       model: true,
       year: true,
       vehicleType: true,
+      powertrainType: true,
       status: true,
       availability: true,
       currentOdometer: true,
@@ -192,28 +203,84 @@ export default async function VehiclesPage({
         : {}),
     },
   });
+  
+  // Transform vehicles to match MasterVehicleListItem type
+  const masterVehicles: MasterVehicleListItem[] = vehicles.map(v => ({
+    id: v.id,
+    registrationNumber: v.registrationNumber,
+    make: v.make,
+    model: v.model,
+    year: v.year,
+    vehicleType: v.vehicleType,
+    powertrainType: v.powertrainType,
+    status: v.status,
+    availability: v.availability,
+    currentOdometer: v.currentOdometer ? v.currentOdometer.toString() : null,
+    seatingCapacity: v.seatingCapacity,
+    currentDriver: null,
+  }));
   const notice = value(params.success);
   const error = value(params.error);
 
+  // Navigation items for transport section
+  const navItems = [
+    {
+      label: "Fleet Monitoring",
+      href: "/transport/monitoring",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Vehicles",
+      href: "/transport/vehicles",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M3 13l2-6h14l2 6v6h-2v-2H5v2H3v-6z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13h14M7 17h.01M17 17h.01" />
+        </svg>
+      ),
+    },
+    {
+      label: "Drivers",
+      href: "/transport/drivers",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Trips",
+      href: "/transport/trips",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+        </svg>
+      ),
+    },
+  ];
+
   return (
     <main className="space-y-6 p-4 sm:p-6">
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <p className="text-sm font-medium text-blue-700">Fleet operations</p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-950">Vehicles</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage the vehicles available for your organization’s transport.
-          </p>
-        </div>
-        {canCreate && (
-          <Link
-            href="/transport/vehicles/new"
-            className="inline-flex items-center justify-center rounded-lg bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800"
-          >
-            Register vehicle
-          </Link>
-        )}
-      </header>
+      {/* Master Page Navigation */}
+      <MasterPageNavigation
+        items={navItems}
+        title="Vehicle Management"
+        description="Comprehensive management of your vehicle fleet with detailed information, real-time status, and operational metrics"
+        organizationName={context.organizationName ?? undefined}
+        actionButton={canCreate ? {
+          label: "Register Vehicle",
+          href: "/transport/vehicles/new",
+          icon: (
+            <svg fill="none" viewBox="0 0 20 20" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 4V16M4 10H16" />
+            </svg>
+          ),
+        } : undefined}
+      />
 
       {context.isSystemAdministrator && (
         <p className="rounded-lg border border-blue-100 bg-blue-50 px-4 py-3 text-sm text-blue-900">
@@ -231,132 +298,23 @@ export default async function VehiclesPage({
         <Notice type="error">That vehicle could not be found.</Notice>
       )}
 
-      <section
-        aria-label="Fleet summary"
-        className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
-      >
-        {[
-          ["Active vehicles", active],
-          ["Available", available],
-          ["Assigned", assigned],
-          ["Unavailable", unavailable],
-        ].map(([label, count]) => (
-          <article
-            key={label}
-            className="rounded-xl border border-slate-200 bg-white p-4"
-          >
-            <p className="text-sm text-slate-500">{label}</p>
-            <p className="mt-1 text-2xl font-semibold text-slate-950">
-              {count}
-            </p>
-          </article>
-        ))}
-      </section>
+      {/* KPI Cards Section */}
+      <VehicleKPICards
+        total={total}
+        available={available}
+        assigned={assigned}
+        maintenance={maintenance}
+      />
 
-      <form
-        action="/transport/vehicles"
-        className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-[minmax(12rem,1fr)_12rem_12rem_auto_auto]"
-      >
-        <div>
-          <label htmlFor="q" className="sr-only">
-            Search vehicles
-          </label>
-          <input
-            id="q"
-            name="q"
-            type="search"
-            maxLength={100}
-            defaultValue={search}
-            placeholder="Registration, VIN, make, or model"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-          />
-        </div>
-        <div>
-          <label htmlFor="status" className="sr-only">
-            Vehicle status
-          </label>
-          <select
-            id="status"
-            name="status"
-            defaultValue={status ?? ""}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm"
-          >
-            <option value="">All statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="INACTIVE">Inactive</option>
-            <option value="MAINTENANCE">Maintenance</option>
-          </select>
-        </div>
-        <div>
-          <label htmlFor="availability" className="sr-only">
-            Availability
-          </label>
-          <select
-            id="availability"
-            name="availability"
-            defaultValue={availability ?? ""}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm"
-          >
-            <option value="">All availability</option>
-            <option value="AVAILABLE">Available</option>
-            <option value="ASSIGNED">Assigned</option>
-            <option value="UNAVAILABLE">Unavailable</option>
-          </select>
-        </div>
-        <button
-          type="submit"
-          className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700"
-        >
-          Apply filters
-        </button>
-        <Link
-          href="/transport/vehicles"
-          className="inline-flex items-center justify-center rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Clear
-        </Link>
-      </form>
+      {/* Spacing between KPI and Table */}
+      <div style={{ height: "16px" }} />
 
-      <section className="space-y-3">
-        <p className="text-sm text-slate-600">
-          {total} {total === 1 ? "vehicle" : "vehicles"}
-        </p>
-        <VehicleTable
-          vehicles={vehicles}
-          canCreate={canCreate}
-          canEdit={canEdit}
-          canViewGps={canViewGps}
-        />
-      </section>
-
-      {pageCount > 1 && (
-        <nav
-          aria-label="Vehicle pages"
-          className="flex items-center justify-between"
-        >
-          <p className="text-sm text-slate-600">
-            Page {page} of {pageCount}
-          </p>
-          <div className="flex gap-2">
-            {page > 1 && (
-              <Link
-                href={searchHref(page - 1, search, status ?? "", availability ?? "")}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-white"
-              >
-                Previous
-              </Link>
-            )}
-            {page < pageCount && (
-              <Link
-                href={searchHref(page + 1, search, status ?? "", availability ?? "")}
-                className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-white"
-              >
-                Next
-              </Link>
-            )}
-          </div>
-        </nav>
-      )}
+      {/* Master Vehicle Table with Integrated Search, Filters, and Pagination */}
+      <MasterVehicleTable
+        vehicles={masterVehicles}
+        canCreate={canCreate}
+        canEdit={canEdit}
+      />
     </main>
   );
 }

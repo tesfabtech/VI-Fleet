@@ -1,0 +1,2294 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET Fuel Management Pages - Light Mode Design
+   ═══════════════════════════════════════════════════════════════
+   
+   Covers: Fuel Requests, Purchase Reports, Price Configuration
+   Ice-blue background with dark-themed tables
+   Light Mode ONLY - Dark mode implemented below
+   Updated: KPI cards with top-right icons and improved typography
+   ═══════════════════════════════════════════════════════════════ */
+
+/* PAGE BACKGROUND - ICE BLUE */
+:root:not([data-vi-theme="dark"]) main:has(.fuel-kpi-grid),
+:root:not([data-vi-theme="dark"]) main:has(.fuel-table-container),
+:root:not([data-vi-theme="dark"]) main:has(.fuel-prices-page-main) {
+  background: #c7dcdd !important;
+}
+
+/* Container wrapper - match page background in light mode */
+:root:not([data-vi-theme="dark"]) main .mx-auto {
+  background: transparent !important;
+}
+
+:root:not([data-vi-theme="dark"]) main .max-w-7xl {
+  background: transparent !important;
+}
+
+/* Fuel prices page specific container - more specific selector */
+:root:not([data-vi-theme="dark"]) main:has(.fuel-prices-page-main) {
+  background: #c7dcdd !important;
+}
+
+:root:not([data-vi-theme="dark"]) main:has(.fuel-prices-page-main) .mx-auto {
+  background: transparent !important;
+}
+
+:root:not([data-vi-theme="dark"]) main:has(.fuel-prices-page-main) .max-w-7xl {
+  background: transparent !important;
+}
+
+/* Target the specific wrapper div */
+:root:not([data-vi-theme="dark"]) main .fuel-prices-page-main {
+  background: transparent !important;
+}
+
+/* Override any background on these utility classes when inside fuel pages */
+:root:not([data-vi-theme="dark"]) .fuel-prices-page-main,
+:root:not([data-vi-theme="dark"]) main:has(.fuel-prices-page-main) > div,
+:root:not([data-vi-theme="dark"]) main:has(.fuel-prices-page-main) > div > div {
+  background: transparent !important;
+}
+
+/* Page Layout Utilities */
+.fuel-prices-page-main {
+  background-color: var(--bg);
+  min-height: 100vh;
+}
+
+.fuel-section-spacing {
+  margin-top: 40px;
+}
+
+.fuel-section-spacing-large {
+  margin-top: 56px;
+}
+
+/* Success/Error Messages */
+.fuel-error-message {
+  padding: 14px 18px;
+  background-color: #fee2e2;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #991b1b;
+}
+
+.fuel-success-message {
+  padding: 14px 18px;
+  background-color: #d4f4dd;
+  border: 1px solid #86efac;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #14532d;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   KPI CARDS (4 Cards: Total/Pending/Approved/Purchased)
+   Matching Drivers page dark mode style
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.fuel-kpi-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 20px;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+  position: relative;
+  text-decoration: none;
+}
+
+.fuel-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  border-color: #2b7ff0;
+}
+
+.fuel-kpi-icon {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(239, 174, 72, 0.1);
+  border: 1.5px solid rgba(239, 174, 72, 0.3);
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: 0 2px 6px rgba(239, 174, 72, 0.12);
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.fuel-kpi-card:hover .fuel-kpi-icon {
+  transform: scale(1.05);
+  background: rgba(239, 174, 72, 0.15);
+  border-color: rgba(239, 174, 72, 0.45);
+  box-shadow: 0 3px 10px rgba(239, 174, 72, 0.2);
+}
+
+.fuel-kpi-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+
+.fuel-kpi-label {
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
+  letter-spacing: 0.01em;
+  text-align: left;
+  line-height: 1.3;
+  margin: 0;
+}
+
+.fuel-kpi-value {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin: 0;
+  transition: color 0.2s ease;
+  text-align: left;
+  color: #2b7ff0;
+}
+
+.fuel-kpi-value-white {
+  color: #2b7ff0;
+}
+
+.fuel-kpi-value-teal {
+  color: #2b7ff0;
+}
+
+.fuel-kpi-value-amber {
+  color: #2b7ff0;
+}
+
+.fuel-kpi-subtitle {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin: 0;
+  line-height: 1.3;
+}
+
+/* KPI Card Footer */
+.fuel-kpi-footer {
+  width: 100%;
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid #e5e9ef;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.fuel-kpi-description {
+  font-size: 11px;
+  color: #475569;
+}
+
+.fuel-kpi-change {
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+  margin-left: 8px;
+}
+
+.fuel-kpi-change-positive {
+  color: #27a58f;
+}
+
+.fuel-kpi-change-negative {
+  color: #cf6b67;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   KPI METRIC CARDS (5 Cards: Total/Pending/Approved/Purchased/Rejected)
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-metric-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 20px;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 10px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+  position: relative;
+  text-decoration: none;
+}
+
+.fuel-metric-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  border-color: #2b7ff0;
+}
+
+.fuel-metric-card-icon {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.fuel-metric-card:hover .fuel-metric-card-icon {
+  transform: scale(1.05);
+}
+
+.fuel-metric-icon-blue {
+  background: rgba(43, 127, 240, 0.12);
+  color: #2b7ff0;
+}
+
+.fuel-metric-icon-teal {
+  background: rgba(15, 157, 138, 0.12);
+  color: #0f9d8a;
+}
+
+.fuel-metric-icon-amber {
+  background: rgba(231, 163, 60, 0.12);
+  color: #e7a33c;
+}
+
+.fuel-metric-icon-red {
+  background: rgba(180, 35, 24, 0.12);
+  color: #b42318;
+}
+
+.fuel-metric-content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+}
+
+.fuel-metric-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.02em;
+  text-align: center;
+}
+
+.fuel-metric-value {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  margin: 4px 0;
+  transition: color 0.2s ease;
+  text-align: center;
+}
+
+.fuel-metric-value-blue {
+  color: #2b7ff0;
+}
+
+.fuel-metric-value-teal {
+  color: #0f9d8a;
+}
+
+.fuel-metric-value-amber {
+  color: #e7a33c;
+}
+
+.fuel-metric-value-red {
+  color: #b42318;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   FILTER CARD
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-filter-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+  margin-bottom: 24px;
+}
+
+.fuel-filter-section {
+  background: rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+  padding: 20px;
+}
+
+.fuel-filter-clear-btn {
+  transition: all 0.2s ease;
+}
+
+.fuel-filter-clear-btn:hover {
+  background: #f6f7f9 !important;
+  border-color: #94a3b8 !important;
+}
+
+.fuel-period-btn {
+  cursor: pointer;
+}
+
+.fuel-period-btn:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   TABLE CONTAINER - DARK THEMED
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-table-container {
+  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%);
+  border: 2px solid #2a4a6f;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 4px 20px rgba(10, 20, 45, 0.25);
+}
+
+.fuel-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  table-layout: fixed;
+}
+
+/* Table Header */
+.fuel-table-head {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.fuel-table-th {
+  padding: 14px 20px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.75);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.fuel-table-th:first-child {
+  padding-left: 24px;
+}
+
+.fuel-table-th:last-child {
+  padding-right: 24px;
+}
+
+.fuel-table-th-actions {
+  text-align: right;
+}
+
+/* Table Body */
+.fuel-table tbody tr {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background 0.15s ease;
+}
+
+.fuel-table tbody tr:hover {
+  background: rgba(76, 151, 255, 0.12);
+}
+
+.fuel-table td {
+  padding: 16px 20px;
+  vertical-align: middle;
+  color: #ffffff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fuel-table td:first-child {
+  padding-left: 24px;
+}
+
+.fuel-table td:last-child {
+  padding-right: 24px;
+  text-align: right;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ACTION BUTTONS
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-action-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.fuel-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* View button (Vehicle-style) */
+.fuel-action-btn-view {
+  background: rgba(76, 151, 255, 0.2);
+  color: #4c97ff;
+  border: 1px solid rgba(76, 151, 255, 0.4);
+}
+
+.fuel-action-btn-view:hover {
+  background: rgba(76, 151, 255, 0.3);
+  border-color: rgba(76, 151, 255, 0.6);
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+/* Track button */
+.fuel-action-btn-track {
+  background: rgba(76, 151, 255, 0.2);
+  color: #4c97ff;
+  border: 1px solid rgba(76, 151, 255, 0.4);
+}
+
+.fuel-action-btn-track:hover {
+  background: rgba(76, 151, 255, 0.3);
+  border-color: rgba(76, 151, 255, 0.6);
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.3);
+  transform: translateY(-1px);
+}
+
+/* Primary button (Verify) */
+.fuel-action-btn-primary {
+  background: rgba(76, 151, 255, 0.25);
+  color: #ffffff;
+  border: 1px solid rgba(76, 151, 255, 0.5);
+}
+
+.fuel-action-btn-primary:hover {
+  background: rgba(76, 151, 255, 0.35);
+  border-color: rgba(76, 151, 255, 0.7);
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.4);
+  transform: translateY(-1px);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   TABLE FOOTER & PAGINATION
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-table-empty-state {
+  text-align: center !important;
+  padding: 48px 24px !important;
+  vertical-align: middle !important;
+}
+
+.fuel-table-empty-state p {
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 14px;
+  margin: 0 auto 16px auto;
+  text-align: center;
+}
+
+.fuel-table-empty-state a {
+  color: #4c97ff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: color 0.2s ease;
+  display: inline-block;
+  text-align: center;
+}
+
+.fuel-table-empty-state a:hover {
+  color: #60a5fa;
+  text-decoration: underline;
+}
+
+.fuel-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 14px 24px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.fuel-table-pagination-text {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  font-weight: 500;
+}
+
+.fuel-table-pagination-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.fuel-pagination-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+}
+
+.fuel-pagination-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 8px rgba(255, 255, 255, 0.1);
+  transform: translateY(-1px);
+  color: #ffffff;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RESPONSIVE ADJUSTMENTS
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 1024px) {
+  .fuel-kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  }
+  
+  .fuel-kpi-value {
+    font-size: 32px;
+  }
+  
+  .fuel-metric-value {
+    font-size: 28px;
+  }
+}
+
+@media (max-width: 640px) {
+  .fuel-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  
+  .fuel-kpi-card {
+    min-height: 120px;
+    padding: 16px;
+  }
+  
+  .fuel-kpi-content {
+    width: 100%;
+  }
+  
+  .fuel-kpi-value {
+    font-size: 28px;
+  }
+  
+  .fuel-kpi-label {
+    font-size: 12px;
+  }
+  
+  .fuel-kpi-subtitle {
+    font-size: 11px;
+  }
+  
+  .fuel-kpi-icon {
+    width: 36px;
+    height: 36px;
+    top: 16px;
+    right: 16px;
+  }
+  
+  .fuel-metric-card {
+    min-height: 120px;
+    padding: 16px;
+  }
+  
+  .fuel-metric-card-icon {
+    width: 36px;
+    height: 36px;
+    top: 16px;
+    right: 16px;
+  }
+  
+  .fuel-metric-value {
+    font-size: 24px;
+  }
+  
+  .fuel-table-th,
+  .fuel-table td {
+    padding: 12px 16px;
+  }
+  
+  .fuel-table-th:first-child,
+  .fuel-table td:first-child {
+    padding-left: 20px;
+  }
+  
+  .fuel-table-th:last-child,
+  .fuel-table td:last-child {
+    padding-right: 20px;
+  }
+  
+  .fuel-action-btn {
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+  
+  .fuel-table-footer {
+    flex-direction: column;
+    gap: 12px;
+    align-items: flex-start;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DARK MODE - MATCHING DRIVERS PAGE STYLE
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ROOT AND PAGE BACKGROUND - DARK MODE */
+html[data-vi-theme="dark"] body {
+  background: #0a1426 !important;
+}
+
+html[data-vi-theme="dark"] #__next {
+  background: #0a1426 !important;
+}
+
+html[data-vi-theme="dark"] main {
+  background: #0a1426 !important;
+}
+
+html[data-vi-theme="dark"] main:has(.fuel-prices-page-main) {
+  background: #0a1426 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-prices-page-main {
+  background: transparent !important;
+}
+
+html[data-vi-theme="dark"] .space-y-6 {
+  background: transparent !important;
+}
+
+html[data-vi-theme="dark"] .space-y-5 {
+  background: transparent !important;
+}
+
+/* Container wrapper - remove white background */
+html[data-vi-theme="dark"] .mx-auto {
+  background: transparent !important;
+}
+
+html[data-vi-theme="dark"] .max-w-7xl {
+  background: transparent !important;
+}
+
+/* Fuel prices page specific container - more specific selector */
+html[data-vi-theme="dark"] main:has(.fuel-prices-page-main) .mx-auto {
+  background: transparent !important;
+}
+
+html[data-vi-theme="dark"] main:has(.fuel-prices-page-main) .max-w-7xl {
+  background: transparent !important;
+}
+
+/* Override any background on these when inside fuel pages */
+html[data-vi-theme="dark"] .fuel-prices-page-main,
+html[data-vi-theme="dark"] main:has(.fuel-prices-page-main) > div,
+html[data-vi-theme="dark"] main:has(.fuel-prices-page-main) > div > div {
+  background: transparent !important;
+}
+
+/* Success/Error Messages - Dark Mode */
+html[data-vi-theme="dark"] .fuel-error-message {
+  background-color: rgba(255, 155, 147, 0.15) !important;
+  border-color: rgba(255, 155, 147, 0.3) !important;
+  color: #ff9b93 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-success-message {
+  background-color: rgba(52, 205, 182, 0.15) !important;
+  border-color: rgba(52, 205, 182, 0.3) !important;
+  color: #34cdb6 !important;
+}
+
+/* HEADER & TITLE - DARK MODE */
+html[data-vi-theme="dark"] h1 {
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3) !important;
+  letter-spacing: -0.02em !important;
+}
+
+html[data-vi-theme="dark"] p {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] a {
+  color: #60a5fa !important;
+}
+
+/* KPI CARDS - DARK MODE */
+html[data-vi-theme="dark"] .fuel-kpi-card {
+  background: #111f38 !important;
+  border: 1px solid #223658 !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+  border-top-width: 3px !important;
+  border-top-color: #4c97ff !important;
+  border-radius: 18px !important;
+  padding: 20px !important;
+  min-height: 150px !important;
+  position: relative !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 12px !important;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-card:hover {
+  transform: translateY(-2px) !important;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 0 0 22px -6px #4c97ff99 !important;
+  border-color: #4c97ff !important;
+  background: #152844 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-icon {
+  flex-shrink: 0 !important;
+  width: 38px !important;
+  height: 38px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background: rgba(17, 31, 56, 0.9) !important;
+  border: 1.5px solid rgba(239, 174, 72, 0.4) !important;
+  border-radius: 10px !important;
+  padding: 8px !important;
+  box-shadow: 0 0 10px rgba(239, 174, 72, 0.12) !important;
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-card:hover .fuel-kpi-icon {
+  transform: scale(1.05) !important;
+  background: rgba(17, 31, 56, 1) !important;
+  border-color: rgba(239, 174, 72, 0.6) !important;
+  box-shadow: 0 0 16px rgba(239, 174, 72, 0.25) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-content {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  width: 100% !important;
+  text-align: left !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-label {
+  color: #e8eefb !important;
+  font-weight: 600 !important;
+  font-size: 15px !important;
+  letter-spacing: 0.01em !important;
+  text-align: left !important;
+  margin: 0 !important;
+  line-height: 1.3 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-value {
+  color: #4c97ff !important;
+  font-weight: 700 !important;
+  font-size: 32px !important;
+  letter-spacing: -0.02em !important;
+  text-align: left !important;
+  margin: 0 !important;
+  line-height: 1 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-value-white {
+  color: #4c97ff !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-value-teal {
+  color: #4c97ff !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-value-amber {
+  color: #4c97ff !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-subtitle {
+  color: #94a6c6 !important;
+  font-weight: 500 !important;
+  font-size: 12px !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.05em !important;
+  text-align: left !important;
+  margin: 0 !important;
+  line-height: 1.3 !important;
+}
+
+/* KPI Card Footer - Dark Mode */
+html[data-vi-theme="dark"] .fuel-kpi-footer {
+  border-top-color: rgba(34, 54, 88, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-description {
+  color: #94a6c6 !important;
+  opacity: 0.85 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-change-positive {
+  color: #34d399 !important;
+  opacity: 0.9 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-change-negative {
+  color: #ff9b93 !important;
+  opacity: 0.9 !important;
+}
+
+/* FILTER CARD - DARK MODE */
+html[data-vi-theme="dark"] .fuel-filter-card {
+  background: #111f38 !important;
+  border-color: #223658 !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+  border-top-color: #3b82f6 !important;
+}
+
+/* FILTER SECTION - DARK MODE (Brighter Background) */
+html[data-vi-theme="dark"] .fuel-filter-section {
+  background: rgba(26, 41, 66, 0.6) !important;
+  border-radius: 8px;
+}
+
+html[data-vi-theme="dark"] .fuel-table-container {
+  background: rgba(26, 41, 66, 0.4) !important;
+  border-color: rgba(59, 130, 246, 0.2) !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+  border-top-color: #3b82f6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-container h2 {
+  color: #e8eefb !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-container p {
+  color: #94a6c6 !important;
+}
+
+/* TABLE CONTAINER - DARK MODE */
+html[data-vi-theme="dark"] .fuel-table-container {
+  background: #0d1b2a !important;
+  border-color: #223658 !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+  border-top-color: #3b82f6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table {
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-head {
+  background: #111f38 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-th {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table tbody {
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table tbody tr {
+  border-top-color: #1e3047 !important;
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table tbody tr:hover {
+  background: rgba(59, 130, 246, 0.08) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table td {
+  color: #e8eefb !important;
+  background: #0d1b2a !important;
+}
+
+/* EMPTY STATE - DARK MODE */
+html[data-vi-theme="dark"] .fuel-table-empty-state {
+  background: #0d1b2a !important;
+  text-align: center !important;
+  vertical-align: middle !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-empty-state p {
+  color: #94a6c6 !important;
+  text-align: center !important;
+  margin: 0 auto 16px auto !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-empty-state a {
+  color: #60a5fa !important;
+  display: inline-block !important;
+  text-align: center !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-empty-state a:hover {
+  color: #93c5fd !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table td[colspan] {
+  text-align: center !important;
+}
+
+html[data-vi-theme="dark"] .text-slate-500 {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .text-blue-700 {
+  color: #60a5fa !important;
+}
+
+html[data-vi-theme="dark"] .text-blue-700:hover {
+  color: #93c5fd !important;
+}
+
+/* STATUS BADGES - DARK MODE */
+html[data-vi-theme="dark"] .bg-emerald-50 {
+  background: rgba(16, 185, 129, 0.15) !important;
+  color: #34d399 !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .bg-amber-50 {
+  background: rgba(251, 191, 36, 0.15) !important;
+  color: #fbbf24 !important;
+  border-color: rgba(251, 191, 36, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .bg-red-50 {
+  background: rgba(239, 68, 68, 0.15) !important;
+  color: #f87171 !important;
+  border-color: rgba(239, 68, 68, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .bg-slate-100 {
+  background: rgba(148, 163, 184, 0.15) !important;
+  color: #94a3b8 !important;
+  border-color: rgba(148, 163, 184, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .text-emerald-700 {
+  color: #34d399 !important;
+}
+
+html[data-vi-theme="dark"] .text-amber-700 {
+  color: #fbbf24 !important;
+}
+
+html[data-vi-theme="dark"] .text-red-700 {
+  color: #f87171 !important;
+}
+
+html[data-vi-theme="dark"] .text-slate-500 {
+  color: #94a3b8 !important;
+}
+
+/* ACTION BUTTONS - DARK MODE */
+html[data-vi-theme="dark"] .fuel-action-btn-view {
+  background: rgba(59, 130, 246, 0.15) !important;
+  color: #60a5fa !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-action-btn-view:hover {
+  background: rgba(59, 130, 246, 0.25) !important;
+  border-color: rgba(59, 130, 246, 0.5) !important;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-action-btn-track {
+  background: rgba(59, 130, 246, 0.15) !important;
+  color: #60a5fa !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-action-btn-track:hover {
+  background: rgba(59, 130, 246, 0.25) !important;
+  border-color: rgba(59, 130, 246, 0.5) !important;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-action-btn-primary {
+  background: #3b82f6 !important;
+  color: #ffffff !important;
+  border-color: #3b82f6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-action-btn-primary:hover {
+  background: #2563eb !important;
+  border-color: #2563eb !important;
+}
+
+/* PAGINATION - DARK MODE */
+html[data-vi-theme="dark"] .fuel-table-footer {
+  background: #111f38 !important;
+  border-top-color: #223658 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-table-pagination-text {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-pagination-btn {
+  background: rgba(59, 130, 246, 0.15) !important;
+  color: #60a5fa !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-pagination-btn:hover {
+  background: rgba(59, 130, 246, 0.25) !important;
+  border-color: rgba(59, 130, 246, 0.5) !important;
+}
+
+/* PURCHASE REPORTS - DARK MODE */
+html[data-vi-theme="dark"] .fuel-filter-section {
+  background: rgba(17, 31, 56, 0.5) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-filter-clear-btn {
+  background: transparent !important;
+  color: #e8eefb !important;
+  border-color: #223658 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-filter-clear-btn:hover {
+  background: #172844 !important;
+  border-color: #4c97ff !important;
+}
+
+html[data-vi-theme="dark"] .fuel-period-btn {
+  background: rgba(59, 130, 246, 0.15) !important;
+  color: #60a5fa !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-period-btn[data-active="true"] {
+  background: #3b82f6 !important;
+  color: #ffffff !important;
+  border-color: #3b82f6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-period-btn:hover {
+  background: rgba(59, 130, 246, 0.25) !important;
+  border-color: rgba(59, 130, 246, 0.5) !important;
+}
+
+/* INPUT FIELDS - DARK MODE */
+html[data-vi-theme="dark"] input[type="text"],
+html[data-vi-theme="dark"] input[type="date"],
+html[data-vi-theme="dark"] input[type="search"],
+html[data-vi-theme="dark"] select {
+  background: #172844 !important;
+  border-color: #223658 !important;
+  color: #e8eefb !important;
+}
+
+html[data-vi-theme="dark"] input::placeholder {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] input:focus,
+html[data-vi-theme="dark"] select:focus {
+  border-color: #4c97ff !important;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.1) !important;
+}
+
+html[data-vi-theme="dark"] label {
+  color: #94a6c6 !important;
+}
+
+/* KPI CARD BORDERS - DARK MODE */
+html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="border-top"] {
+  border-top-color: #223658 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-card div[style*="color: var(--muted)"] {
+  color: #94a6c6 !important;
+}
+
+/* KPI Card Lower Section Text - Brighter in Dark Mode */
+html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="paddingTop"] > div[style*="font-size: 11px"] {
+  color: #b4c6e6 !important;
+  opacity: 1 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="paddingTop"] > div[style*="font-weight: 600"] {
+  color: #34d399 !important;
+  opacity: 1 !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CHART PANELS - DARK MODE WITH NAVY GRADIENT & GLOW
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Chart Panel Navy - Dark Mode */
+html[data-vi-theme="dark"] .chart-panel-navy {
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430) !important;
+  border: 1px solid #7fb8ff1f !important;
+  border-radius: 14px !important;
+  padding: 24px !important;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
+}
+
+html[data-vi-theme="dark"] .chart-panel-navy:hover {
+  transform: translateY(-3px) !important;
+  border-color: #5eead480 !important;
+  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
+              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+}
+
+/* Chart Typography */
+html[data-vi-theme="dark"] .chart-title-navy {
+  color: #f2f6ff !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+}
+
+html[data-vi-theme="dark"] .chart-subtitle-navy {
+  color: #b4c6e6 !important;
+  font-size: 14px !important;
+}
+
+/* Chart Panel Light - Convert to Navy in Dark Mode */
+html[data-vi-theme="dark"] .chart-panel-light {
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430) !important;
+  border: 1px solid #7fb8ff1f !important;
+  border-radius: 14px !important;
+  padding: 24px !important;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
+}
+
+html[data-vi-theme="dark"] .chart-panel-light:hover {
+  transform: translateY(-3px) !important;
+  border-color: #5eead480 !important;
+  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
+              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] .chart-title-light {
+  color: #f2f6ff !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+}
+
+html[data-vi-theme="dark"] .chart-subtitle-light {
+  color: #b4c6e6 !important;
+  font-size: 14px !important;
+}
+
+/* Chart Elements - Glowing Colors */
+html[data-vi-theme="dark"] .recharts-cartesian-grid-horizontal line,
+html[data-vi-theme="dark"] .recharts-cartesian-grid-vertical line {
+  stroke: #294363 !important;
+  opacity: 0.5 !important;
+}
+
+html[data-vi-theme="dark"] .recharts-text {
+  fill: #8398b5 !important;
+}
+
+html[data-vi-theme="dark"] .recharts-layer.recharts-line path {
+  filter: drop-shadow(0 0 4px currentColor) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-layer.recharts-area path {
+  filter: drop-shadow(0 0 3px currentColor) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-layer.recharts-bar rect:hover {
+  filter: drop-shadow(0 0 8px currentColor) brightness(1.2) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-active-dot circle {
+  filter: drop-shadow(0 0 6px currentColor) !important;
+}
+
+/* Tooltip Dark Mode */
+html[data-vi-theme="dark"] .recharts-tooltip-wrapper {
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.5)) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-default-tooltip {
+  background: #0b203d !important;
+  border: 1px solid #24466e !important;
+  border-radius: 8px !important;
+}
+
+html[data-vi-theme="dark"] .recharts-tooltip-label {
+  color: #f4f8ff !important;
+}
+
+html[data-vi-theme="dark"] .recharts-tooltip-item {
+  color: #b8cbe3 !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PURCHASE RECORDS TABLE - MATCHING FUEL REQUEST TABLE EXACTLY
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   FUEL PRICES PAGE - LIGHT MODE PREMIUM DESIGN
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   PRICE PANELS CONTAINER AND CARDS
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Price Panels Container */
+.fuel-price-panels-container {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 20px;
+}
+
+/* Price Panels - Premium Petrol & Diesel Cards */
+.fuel-price-panel {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 24px;
+  position: relative;
+  overflow: hidden;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.fuel-price-panel:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+}
+
+.fuel-price-panel-petrol {
+  border-top-color: #2b7ff0;
+}
+
+.fuel-price-panel-diesel {
+  border-top-color: #0f9d8a;
+}
+
+.fuel-price-panel-empty {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 40px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+}
+
+.fuel-price-icon-container {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justifyContent: center;
+  font-size: 22px;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+  transition: transform 0.2s ease;
+}
+
+.fuel-price-panel:hover .fuel-price-icon-container {
+  transform: scale(1.05);
+}
+
+.fuel-price-icon-petrol {
+  background: rgba(43, 127, 240, 0.12);
+  color: #2b7ff0;
+}
+
+.fuel-price-icon-diesel {
+  background: rgba(15, 157, 138, 0.12);
+  color: #0f9d8a;
+}
+
+.fuel-price-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin-bottom: 2px;
+}
+
+.fuel-price-sublabel {
+  font-size: 10px;
+  color: #64748b;
+}
+
+.fuel-price-value-large {
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1;
+  margin-bottom: 8px;
+  letter-spacing: -0.02em;
+}
+
+.fuel-price-value-petrol {
+  color: #2b7ff0;
+}
+
+.fuel-price-value-diesel {
+  color: #0f9d8a;
+}
+
+.fuel-price-unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fuel-price-movement-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.fuel-price-movement-up {
+  background: rgba(207, 107, 103, 0.10);
+  color: #cf6b67;
+}
+
+.fuel-price-movement-down {
+  background: rgba(39, 165, 143, 0.10);
+  color: #27a58f;
+}
+
+.fuel-price-effective-date {
+  font-size: 11px;
+  color: #64748b;
+  text-align: right;
+}
+
+/* Chart Container - Premium Light Mode */
+.fuel-chart-container {
+  background: linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 1px solid #1e3a5f;
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3);
+  border-top-width: 3px;
+  border-top-color: #3b82f6;
+  position: relative;
+  overflow: hidden;
+}
+
+.fuel-chart-container::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(59, 130, 246, 0.15), transparent),
+              radial-gradient(ellipse 60% 50% at 100% 50%, rgba(20, 184, 166, 0.10), transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.fuel-chart-container > * {
+  position: relative;
+  z-index: 1;
+}
+
+.fuel-chart-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: #e8eefb;
+  margin-bottom: 4px;
+}
+
+.fuel-chart-subtitle {
+  font-size: 13px;
+  color: #94a6c6;
+  line-height: 1.5;
+}
+
+/* Price History Table - Premium Light Mode */
+.fuel-price-history-container {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.08), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.10), transparent),
+              linear-gradient(150deg, #fff, #f8fafc);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 28px;
+  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+}
+
+.fuel-price-history-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #152943;
+  margin-bottom: 24px;
+}
+
+.fuel-price-table-wrapper {
+  border: 1px solid #e5e9ef;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.fuel-price-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.fuel-price-table thead {
+  background: linear-gradient(135deg, #0e2247, #1f3a5f);
+}
+
+.fuel-price-table th {
+  padding: 16px 20px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffffff;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.fuel-price-table th:first-child {
+  padding-left: 24px;
+}
+
+.fuel-price-table th:last-child {
+  padding-right: 24px;
+}
+
+.fuel-price-table tbody tr {
+  border-bottom: 1px solid #e5e9ef;
+  transition: background-color 0.15s ease;
+  background: #ffffff;
+}
+
+.fuel-price-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.fuel-price-table tbody tr:hover {
+  background: rgba(43, 127, 240, 0.04);
+}
+
+/* Non-current (outdated) price records */
+.fuel-price-table tbody tr.fuel-price-row-outdated {
+  background: rgba(252, 165, 165, 0.08);
+}
+
+.fuel-price-table tbody tr.fuel-price-row-outdated:hover {
+  background: rgba(252, 165, 165, 0.12);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DARK MODE — COMPLETE IMPLEMENTATION
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Page Background */
+html[data-vi-theme="dark"] main {
+  background-color: #0a1426 !important;
+}
+
+/* Premium Price Panels - Dark Mode */
+html[data-vi-theme="dark"] .fuel-price-panel {
+  background: linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 1px solid #223658;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  border-top-color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .fuel-price-panel:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8);
+  border-color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .fuel-price-panel-petrol {
+  border-top-color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .fuel-price-panel-diesel {
+  border-top-color: #34cdb6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-panel-empty {
+  background: linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 1px solid #223658;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+html[data-vi-theme="dark"] .fuel-price-icon-container {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+html[data-vi-theme="dark"] .fuel-price-icon-petrol {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .fuel-price-icon-diesel {
+  background: rgba(52, 205, 182, 0.15);
+  color: #34cdb6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-label {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-sublabel {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-value-petrol {
+  color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .fuel-price-value-diesel {
+  color: #34cdb6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-unit {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-movement-up {
+  background: rgba(255, 155, 147, 0.15);
+  color: #ff9b93;
+}
+
+html[data-vi-theme="dark"] .fuel-price-movement-down {
+  background: rgba(52, 205, 182, 0.15);
+  color: #34cdb6;
+}
+
+html[data-vi-theme="dark"] .fuel-price-effective-date {
+  color: #94a6c6;
+}
+
+/* Chart Container - Already styled with dark background */
+/* Maintained from light mode implementation */
+
+/* Price History Container - Dark Mode */
+html[data-vi-theme="dark"] .fuel-price-history-container {
+  background: #0d1b2a !important;
+  border-color: #223658 !important;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6) !important;
+  border-top-color: #3b82f6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-history-title {
+  color: #e8eefb;
+}
+
+/* Price Table - Dark Mode - EXACT MATCH TO FUEL REQUEST TABLE */
+html[data-vi-theme="dark"] .fuel-price-table-wrapper {
+  border: 1px solid #223658;
+  background: #0d1b2a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+html[data-vi-theme="dark"] .fuel-price-table {
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table thead {
+  background: #111f38 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table th {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table tbody {
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table tbody tr {
+  border-bottom-color: #1e3047 !important;
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table tbody tr:hover {
+  background: rgba(59, 130, 246, 0.08) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table td {
+  color: #e8eefb !important;
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table tbody tr.fuel-price-row-outdated {
+  background: rgba(255, 155, 147, 0.08) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table tbody tr.fuel-price-row-outdated:hover {
+  background: rgba(255, 155, 147, 0.12) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-table tbody tr.fuel-price-row-outdated td {
+  background: transparent !important;
+}
+
+/* Fuel Type Badges - Dark Mode */
+html[data-vi-theme="dark"] .fuel-type-badge-petrol {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4c97ff;
+}
+
+html[data-vi-theme="dark"] .fuel-type-badge-diesel {
+  background: rgba(52, 205, 182, 0.15);
+  color: #34cdb6;
+}
+
+/* Status Badge - Dark Mode */
+html[data-vi-theme="dark"] .fuel-status-current {
+  background: rgba(52, 205, 182, 0.15);
+  border-color: rgba(52, 205, 182, 0.3);
+  color: #34cdb6;
+}
+
+/* Buttons - Dark Mode */
+html[data-vi-theme="dark"] .fuel-btn-primary {
+  background: rgba(76, 151, 255, 0.15);
+  color: #4c97ff;
+  border: 1px solid rgba(76, 151, 255, 0.30);
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.20);
+}
+
+html[data-vi-theme="dark"] .fuel-btn-primary:hover {
+  background: rgba(76, 151, 255, 0.25);
+  border-color: rgba(76, 151, 255, 0.50);
+  color: #60a5fa;
+  box-shadow: 0 4px 12px rgba(76, 151, 255, 0.30);
+}
+
+html[data-vi-theme="dark"] .fuel-btn-secondary {
+  background: rgba(76, 151, 255, 0.10);
+  color: #4c97ff;
+  border-color: rgba(76, 151, 255, 0.25);
+}
+
+html[data-vi-theme="dark"] .fuel-btn-secondary:hover {
+  background: rgba(76, 151, 255, 0.20);
+  border-color: rgba(76, 151, 255, 0.40);
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.25);
+}
+
+/* Fuel Consumption Config Cards - Dark Mode */
+html[data-vi-theme="dark"] .fuel-config-card {
+  background: linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 2px solid rgba(76, 151, 255, 0.25);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(76, 151, 255, 0.08);
+}
+
+html[data-vi-theme="dark"] .fuel-config-card:hover {
+  border-color: rgba(76, 151, 255, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(76, 151, 255, 0.15);
+}
+
+html[data-vi-theme="dark"] .fuel-price-icon-container {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+
+html[data-vi-theme="dark"] .fuel-config-value-large {
+  /* Color determined by inline style from component */
+}
+
+html[data-vi-theme="dark"] .fuel-price-label {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-unit {
+  color: #94a6c6 !important;
+}
+
+/* Config section metadata text */
+html[data-vi-theme="dark"] .fuel-price-history-container div[style*="paddingTop"][style*="20px"] {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-history-container div[style*="paddingTop"][style*="20px"] span {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-history-container div[style*="paddingTop"][style*="20px"] strong {
+  color: #e8eefb !important;
+}
+
+/* Page Header Text - Dark Mode */
+html[data-vi-theme="dark"] h1,
+html[data-vi-theme="dark"] h2,
+html[data-vi-theme="dark"] h3 {
+  color: #e8eefb !important;
+}
+
+html[data-vi-theme="dark"] p {
+  color: #94a6c6 !important;
+}
+
+/* Fuel Consumption Config - Additional Dark Mode Fixes */
+html[data-vi-theme="dark"] .fuel-price-history-container h2 {
+  color: #e8eefb !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-history-container p,
+html[data-vi-theme="dark"] .fuel-price-history-container div[style*="color"] {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-history-container strong {
+  color: #e8eefb !important;
+}
+
+html[data-vi-theme="dark"] .fuel-price-history-container div[style*="border-top"] {
+  border-top-color: #223658 !important;
+}
+
+/* Config card text visibility */
+html[data-vi-theme="dark"] .fuel-config-card div[style*="font-size: 11px"] {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-config-card div[style*="font-size: 12px"] {
+  color: #94a6c6 !important;
+}
+
+/* Success/Error Messages - Dark Mode */
+html[data-vi-theme="dark"] div[style*="background"][style*="#fee2e2"] {
+  background-color: rgba(255, 155, 147, 0.15) !important;
+  border-color: rgba(255, 155, 147, 0.3) !important;
+  color: #ff9b93 !important;
+}
+
+html[data-vi-theme="dark"] div[style*="background"][style*="#d4f4dd"] {
+  background-color: rgba(52, 205, 182, 0.15) !important;
+  border-color: rgba(52, 205, 182, 0.3) !important;
+  color: #34cdb6 !important;
+}
+
+.fuel-price-table td {
+  padding: 18px 20px;
+  color: #152943;
+  vertical-align: middle;
+}
+
+.fuel-price-table td:first-child {
+  padding-left: 24px;
+}
+
+.fuel-price-table td:last-child {
+  padding-right: 24px;
+}
+
+/* Fuel Type Badge */
+.fuel-type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.fuel-type-badge-petrol {
+  background: rgba(43, 127, 240, 0.10);
+  color: #2b7ff0;
+}
+
+.fuel-type-badge-diesel {
+  background: rgba(15, 157, 138, 0.10);
+  color: #0f9d8a;
+}
+
+/* Status Badge */
+.fuel-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 24px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fuel-status-current {
+  background: rgba(39, 165, 143, 0.10);
+  border: 1px solid rgba(39, 165, 143, 0.25);
+  color: #27a58f;
+}
+
+/* Buttons */
+.fuel-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  background: #2b7ff0;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(43, 127, 240, 0.20);
+}
+
+.fuel-btn-primary:hover {
+  background: #1e6dd1;
+  box-shadow: 0 4px 12px rgba(43, 127, 240, 0.30);
+  transform: translateY(-1px);
+}
+
+.fuel-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  background: rgba(43, 127, 240, 0.08);
+  color: #2b7ff0;
+  border: 1px solid rgba(43, 127, 240, 0.20);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.fuel-btn-secondary:hover {
+  background: rgba(43, 127, 240, 0.15);
+  border-color: rgba(43, 127, 240, 0.40);
+  box-shadow: 0 2px 8px rgba(43, 127, 240, 0.15);
+  transform: translateY(-1px);
+}
+
+/* Fuel Consumption Config Cards */
+.fuel-config-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.20), transparent),
+              linear-gradient(150deg, #fff, #f8fafc);
+  border: 2px solid rgba(59, 130, 246, 0.25);
+  border-radius: 14px;
+  padding: 20px;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 4px rgba(18,51,107,0.06), 0 0 0 1px rgba(59, 130, 246, 0.08);
+}
+
+.fuel-config-card:hover {
+  border-color: rgba(59, 130, 246, 0.35);
+  box-shadow: 0 4px 12px rgba(18,51,107,0.10), 0 0 0 1px rgba(59, 130, 246, 0.15);
+  transform: translateY(-2px);
+}
+
+.fuel-config-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 28px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.fuel-config-title {
+  margin-bottom: 8px;
+}
+
+.fuel-config-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.fuel-config-card-content {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.fuel-config-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.fuel-config-label {
+  margin-bottom: 8px;
+}
+
+.fuel-config-unit {
+  font-size: 15px;
+  margin-left: 6px;
+}
+
+.fuel-config-description {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-top: 6px;
+}
+
+.fuel-config-footer {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.fuel-config-strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.fuel-config-value-large {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1;
+  margin-bottom: 6px;
+  letter-spacing: -0.01em;
+}
+
+/* Period Selector */
+.fuel-period-selector {
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  background: #f1f5f9;
+  border-radius: 10px;
+  border: 1px solid #e5e9ef;
+}
+
+.fuel-period-btn {
+  padding: 8px 16px;
+  background: transparent;
+  border: none;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.fuel-period-btn-active {
+  background: #ffffff;
+  color: #2b7ff0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.fuel-period-btn:hover:not(.fuel-period-btn-active) {
+  color: #334155;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PURCHASE RECORDS TABLE - MATCHING FUEL REQUEST TABLE EXACTLY
+   ═══════════════════════════════════════════════════════════════ */
+
+.fuel-purchase-table-wrapper {
+  overflow-x: auto;
+}
+
+.fuel-purchase-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  table-layout: fixed;
+}
+
+/* Column Widths - Compact Layout */
+.fuel-purchase-table th:nth-child(1),
+.fuel-purchase-table td:nth-child(1) {
+  width: 40px; /* # */
+}
+
+.fuel-purchase-table th:nth-child(2),
+.fuel-purchase-table td:nth-child(2) {
+  width: 160px; /* Driver */
+}
+
+.fuel-purchase-table th:nth-child(3),
+.fuel-purchase-table td:nth-child(3) {
+  width: 110px; /* Vehicle */
+}
+
+.fuel-purchase-table th:nth-child(4),
+.fuel-purchase-table td:nth-child(4) {
+  width: 90px; /* Fuel Type */
+}
+
+.fuel-purchase-table th:nth-child(5),
+.fuel-purchase-table td:nth-child(5) {
+  width: 110px; /* Quantity */
+}
+
+.fuel-purchase-table th:nth-child(6),
+.fuel-purchase-table td:nth-child(6) {
+  width: 130px; /* Estimated Cost */
+}
+
+.fuel-purchase-table th:nth-child(7),
+.fuel-purchase-table td:nth-child(7) {
+  width: 130px; /* Purchase Date */
+}
+
+.fuel-purchase-table th:nth-child(8),
+.fuel-purchase-table td:nth-child(8) {
+  width: 100px; /* Actions */
+}
+
+.fuel-purchase-table-head {
+  background: linear-gradient(135deg, rgba(14, 34, 71, 0.04), rgba(43, 127, 240, 0.08));
+}
+
+.fuel-purchase-th {
+  padding: 12px 12px;
+  text-align: left;
+  font-size: 10px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fuel-purchase-th:first-child {
+  padding-left: 20px;
+}
+
+.fuel-purchase-th:last-child {
+  padding-right: 20px;
+}
+
+.fuel-purchase-th-right {
+  text-align: right;
+}
+
+.fuel-purchase-table-body {
+  background: transparent;
+}
+
+.fuel-purchase-row {
+  border-top: 1px solid #e5e9ef;
+  transition: background-color 0.15s ease;
+}
+
+.fuel-purchase-row:hover {
+  background: rgba(43, 127, 240, 0.03);
+}
+
+.fuel-purchase-td {
+  padding: 14px 12px;
+  color: #152943;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fuel-purchase-td:first-child {
+  padding-left: 20px;
+}
+
+.fuel-purchase-td:last-child {
+  padding-right: 20px;
+}
+
+.fuel-purchase-td-muted {
+  color: #64748b;
+}
+
+.fuel-purchase-td-bold {
+  font-weight: 600;
+}
+
+.fuel-purchase-td-right {
+  text-align: right;
+}
+
+.fuel-purchase-view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  background: rgba(43, 127, 240, 0.08);
+  color: #2b7ff0;
+  border: 1px solid rgba(43, 127, 240, 0.2);
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.fuel-purchase-view-btn:hover {
+  background: rgba(43, 127, 240, 0.15);
+  border-color: rgba(43, 127, 240, 0.4);
+  box-shadow: 0 2px 8px rgba(43, 127, 240, 0.15);
+  transform: translateY(-1px);
+}
+
+/* PURCHASE RECORDS TABLE - DARK MODE */
+html[data-vi-theme="dark"] .fuel-purchase-table-head {
+  background: #111f38 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-th {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-row {
+  border-top-color: #1e3047 !important;
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-row:hover {
+  background: rgba(59, 130, 246, 0.08) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-td {
+  color: #e8eefb !important;
+  background: #0d1b2a !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-td-muted {
+  color: #94a6c6 !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-view-btn {
+  background: rgba(59, 130, 246, 0.15) !important;
+  color: #60a5fa !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .fuel-purchase-view-btn:hover {
+  background: rgba(59, 130, 246, 0.25) !important;
+  border-color: rgba(59, 130, 246, 0.5) !important;
+  box-shadow: 0 2px 8px rgba(59, 130, 246, 0.3) !important;
+}
+
+
+
+  /* Config Panel Components - Dark Mode */
+  html[data-vi-theme="dark"] .fuel-config-description {
+    color: #94a6c6 !important;
+  }
+
+  html[data-vi-theme="dark"] .fuel-config-footer {
+    border-top-color: #223658 !important;
+    color: #94a6c6 !important;
+  }
+
+  html[data-vi-theme="dark"] .fuel-config-strong {
+    color: #e8eefb !important;
+  }
+
+  html[data-vi-theme="dark"] .fuel-config-label {
+    color: #94a6c6 !important;
+  }
+
+  html[data-vi-theme="dark"] .fuel-config-unit {
+    color: #94a6c6 !important;
+  }

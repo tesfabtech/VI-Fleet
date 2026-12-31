@@ -1,0 +1,881 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET TRANSPORT OVERVIEW — VISUAL CORRECTION
+   ═══════════════════════════════════════════════════════════════
+   
+   This CSS fixes the visual layout to match the target screenshot:
+   - Full-width dark background
+   - Proper container spacing
+   - All 4 KPI cards with dark treatment
+   - Compact workflow panel
+   - Two-column chart layout
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   0. OVERRIDE SHELL CONTAINER PADDING
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Remove padding from main when Overview is present */
+html[data-vi-theme="dark"] main:has(.vf-overview-container) {
+  padding: 0 !important;
+  background-color: #0a1426 !important;
+}
+
+html[data-vi-theme="dark"] main:has(.vf-overview-container) > div {
+  max-width: none !important;
+  margin: 0 !important;
+  width: 100% !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   1. CONTAINER AND BACKGROUND FIX
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-overview-container {
+  width: 100%;
+  min-height: 100vh;
+  background: #0a1426;
+}
+
+html[data-vi-theme="dark"] .vf-overview-container {
+  background: #0a1426;
+}
+
+.vf-overview {
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 24px 32px;
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-overview {
+  background: transparent;
+  color: #e8eefb;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   2. KPI CARDS — ALL FOUR DARK WITH ONE SELECTED
+   ═══════════════════════════════════════════════════════════════ */
+
+.vf-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+/* ALL KPI cards get dark treatment — FORCE OVERRIDE */
+html[data-vi-theme="dark"] .vf-overview .vf-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 18px 20px !important;
+  min-height: 118px !important;
+  background: #111f38 !important;
+  border: 1px solid #263d60 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3) !important;
+  cursor: pointer;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+html[data-vi-theme="dark"] .vf-overview .vf-kpi:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.3) !important;
+}
+
+/* Icon */
+html[data-vi-theme="dark"] .vf-overview .vf-kpi-icon {
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px !important;
+  background: #1d3760 !important;
+  color: #4c97ff !important;
+  font-size: 20px;
+}
+
+/* Label */
+html[data-vi-theme="dark"] .vf-overview .vf-kpi-label {
+  font-size: 14px !important;
+  font-weight: 600;
+  color: #94a6c6 !important;
+  padding-right: 48px;
+  line-height: 1.4;
+  margin-bottom: 8px;
+}
+
+/* Value */
+html[data-vi-theme="dark"] .vf-overview .vf-kpi-value {
+  font-size: 32px !important;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  color: #e8eefb !important;
+  margin-bottom: 4px;
+  margin-top: 8px !important;
+}
+
+/* Note */
+html[data-vi-theme="dark"] .vf-overview .vf-kpi-note {
+  font-size: 13px !important;
+  color: #94a6c6 !important;
+  line-height: 1.3;
+}
+
+/* SELECTED STATE — Blue Gradient — FORCE OVERRIDE */
+html[data-vi-theme="dark"] .vf-overview .vf-kpi.is-selected {
+  background: linear-gradient(135deg, #17407a 0%, #2563b8 100%) !important;
+  border-color: #2563b8 !important;
+  box-shadow: 0 4px 20px rgba(37, 99, 235, 0.5) !important;
+}
+
+html[data-vi-theme="dark"] .vf-overview .vf-kpi.is-selected .vf-kpi-label {
+  color: rgba(255, 255, 255, 0.95) !important;
+}
+
+html[data-vi-theme="dark"] .vf-overview .vf-kpi.is-selected .vf-kpi-value {
+  color: #ffffff !important;
+}
+
+html[data-vi-theme="dark"] .vf-overview .vf-kpi.is-selected .vf-kpi-note {
+  color: rgba(255, 255, 255, 0.9) !important;
+}
+
+html[data-vi-theme="dark"] .vf-overview .vf-kpi.is-selected .vf-kpi-icon {
+  background: rgba(255, 255, 255, 0.15) !important;
+  color: #efae48 !important;
+}
+
+/* Hide indicator */
+.vf-kpi-indicator {
+  display: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   3. ANALYTICS SECTION — WORKFLOW AND CHARTS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-analytics {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin-bottom: 24px;
+  box-shadow: none;
+}
+
+/* Remove analytics heading section */
+.vf-analytics-heading {
+  display: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   4. DISPATCH WORKFLOW — FULL WIDTH PANEL
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-flow {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  padding: 20px;
+  background: linear-gradient(145deg, #0f2847 0%, #0a1d3a 100%);
+  border: 1px solid #1e3a5c;
+  border-radius: 12px;
+  margin-bottom: 20px;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 16px;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition: all 0.2s ease;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-2px);
+}
+
+/* Top border colors */
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(1) {
+  border-top: 3px solid #4da3ff;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(2) {
+  border-top: 3px solid #8cc8ff;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(3) {
+  border-top: 3px solid #a5b4fc;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(4) {
+  border-top: 3px solid #efae48;
+}
+
+html[data-vi-theme="dark"] .vf-flow-step:nth-child(5) {
+  border-top: 3px solid #2ee6c9;
+}
+
+/* Count */
+html[data-vi-theme="dark"] .vf-flow-step strong {
+  font-size: 28px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+/* Label */
+html[data-vi-theme="dark"] .vf-flow-step span {
+  font-size: 13px;
+  font-weight: 500;
+  color: #b4c6e6;
+  line-height: 1.3;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   5. CHART GRID — TWO COLUMNS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   6. CHART PANELS — NAVY GRADIENT
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-panel,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel {
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, rgba(20, 184, 166, 0.08), transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, rgba(59, 130, 246, 0.1), transparent),
+              linear-gradient(150deg, #0f2847, #0a1d3a 60%, #071628);
+  border: 1px solid rgba(127, 184, 255, 0.12);
+  border-radius: 12px;
+  padding: 20px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+html[data-vi-theme="dark"] .vf-panel:hover,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  border-color: rgba(94, 234, 212, 0.3);
+}
+
+/* Panel Header */
+html[data-vi-theme="dark"] .vf-panel-head h3,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-panel-head h3 {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f2f6ff;
+  margin: 0 0 4px 0;
+}
+
+html[data-vi-theme="dark"] .vf-panel-head p,
+html[data-vi-theme="dark"] .vf-analytics .vf-panel .vf-panel-head p {
+  font-size: 13px;
+  color: #9fb4d8;
+  margin: 0;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   7. LOWER SECTION CARDS
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .vf-lower-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-top: 24px;
+}
+
+html[data-vi-theme="dark"] .vf-lower-grid .vf-panel {
+  background: #0f2847;
+  border: 1px solid #1e3a5c;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+html[data-vi-theme="dark"] .vf-lower-grid .vf-panel .vf-panel-head h3 {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .vf-lower-grid .vf-panel .vf-panel-head p {
+  color: #94a6c6;
+}
+
+/* Action Buttons - Better Button Treatment */
+html[data-vi-theme="dark"] .vf-attention-item a,
+html[data-vi-theme="dark"] .vf-ready-row a,
+html[data-vi-theme="dark"] .vf-attention-item button,
+html[data-vi-theme="dark"] .vf-ready-row button {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px !important;
+  background: rgba(76, 151, 255, 0.1) !important;
+  border: 1px solid rgba(76, 151, 255, 0.3) !important;
+  border-radius: 6px !important;
+  color: #4c97ff !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  text-decoration: none !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s ease !important;
+}
+
+html[data-vi-theme="dark"] .vf-attention-item a:hover,
+html[data-vi-theme="dark"] .vf-ready-row a:hover,
+html[data-vi-theme="dark"] .vf-attention-item button:hover,
+html[data-vi-theme="dark"] .vf-ready-row button:hover {
+  background: rgba(76, 151, 255, 0.2) !important;
+  border-color: rgba(76, 151, 255, 0.5) !important;
+  transform: translateX(0) !important;
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .vf-attention-item a:active,
+html[data-vi-theme="dark"] .vf-ready-row a:active,
+html[data-vi-theme="dark"] .vf-attention-item button:active,
+html[data-vi-theme="dark"] .vf-ready-row button:active {
+  transform: scale(0.98) !important;
+  background: rgba(76, 151, 255, 0.15) !important;
+}
+
+/* Attention Item Styling */
+html[data-vi-theme="dark"] .vf-attention-item {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 16px 0;
+}
+
+html[data-vi-theme="dark"] .vf-attention-item:first-child {
+  border-top: none;
+}
+
+html[data-vi-theme="dark"] .vf-attention-copy strong {
+  color: #e8eefb;
+  font-size: 14px;
+}
+
+html[data-vi-theme="dark"] .vf-attention-copy span {
+  color: #94a6c6;
+  font-size: 13px;
+}
+
+html[data-vi-theme="dark"] .vf-attention-level {
+  background: rgba(255, 59, 48, 0.15);
+  border: 1px solid rgba(255, 59, 48, 0.3);
+  color: #ff6b6b;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+html[data-vi-theme="dark"] .vf-attention-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ff6b6b;
+  box-shadow: 0 0 0 3px rgba(255, 59, 48, 0.2);
+}
+
+html[data-vi-theme="dark"] .attention-warning .vf-attention-dot {
+  background: #efae48;
+  box-shadow: 0 0 0 3px rgba(239, 174, 72, 0.2);
+}
+
+html[data-vi-theme="dark"] .attention-info .vf-attention-dot {
+  background: #4c97ff;
+  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.2);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   8. RESPONSIVE
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 1200px) {
+  .vf-kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  
+  html[data-vi-theme="dark"] .vf-chart-grid {
+    grid-template-columns: 1fr;
+  }
+  
+  html[data-vi-theme="dark"] .vf-flow {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .vf-overview {
+    padding: 16px 20px;
+  }
+  
+  .vf-kpis {
+    grid-template-columns: 1fr;
+  }
+  
+  html[data-vi-theme="dark"] .vf-flow {
+    grid-template-columns: 1fr;
+  }
+  
+  html[data-vi-theme="dark"] .vf-lower-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   9. LIGHT MODE STYLING
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Light mode keeps existing styles - no changes to container */
+html:not([data-vi-theme="dark"]) .vf-overview-container {
+  background: transparent;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   10. LIGHT MODE WORKFLOW — DARK NAVY PANEL WITH WHITE CARDS
+   ═══════════════════════════════════════════════════════════════ */
+
+:root:not([data-vi-theme="dark"]) .vf-flow {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  padding: 20px;
+  background: linear-gradient(145deg, #1a3a5c 0%, #0f2847 100%);
+  border: 1px solid #2c5278;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 8px;
+  padding: 16px;
+  min-height: 90px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition: all 0.2s ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step:hover {
+  background: #ffffff;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+/* Top border colors */
+:root:not([data-vi-theme="dark"]) .vf-flow-step:nth-child(1) {
+  border-top: 3px solid #2563b8;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step:nth-child(2) {
+  border-top: 3px solid #3b82f6;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step:nth-child(3) {
+  border-top: 3px solid #6366f1;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step:nth-child(4) {
+  border-top: 3px solid #f59e0b;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-flow-step:nth-child(5) {
+  border-top: 3px solid #14b8a6;
+}
+
+/* Count */
+:root:not([data-vi-theme="dark"]) .vf-flow-step strong {
+  font-size: 28px;
+  font-weight: 700;
+  color: #1a3a5c;
+  line-height: 1;
+  margin-bottom: 6px;
+}
+
+/* Label */
+:root:not([data-vi-theme="dark"]) .vf-flow-step span {
+  font-size: 13px;
+  font-weight: 500;
+  color: #4a6382;
+  line-height: 1.3;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   11. LIGHT MODE LOWER SECTION — LIGHT CARDS WITH PROPER SPACING
+   ═══════════════════════════════════════════════════════════════ */
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-top: 24px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid .vf-panel {
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  border-radius: 12px;
+  padding: 24px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid .vf-panel:hover {
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  border-color: #d1d5db;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid .vf-panel .vf-panel-head {
+  margin-bottom: 20px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid .vf-panel .vf-panel-head h3 {
+  color: #1a3a5c;
+  font-size: 16px;
+  font-weight: 700;
+  margin: 0 0 6px 0;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-lower-grid .vf-panel .vf-panel-head p {
+  color: #64748b;
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.5;
+}
+
+/* Action Buttons - Light Mode */
+:root:not([data-vi-theme="dark"]) .vf-attention-item a,
+:root:not([data-vi-theme="dark"]) .vf-ready-row a,
+:root:not([data-vi-theme="dark"]) .vf-attention-item button,
+:root:not([data-vi-theme="dark"]) .vf-ready-row button {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px !important;
+  background: #2563b8 !important;
+  border: 1px solid #1e40af !important;
+  border-radius: 6px !important;
+  color: #ffffff !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  text-decoration: none !important;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: all 0.2s ease !important;
+  box-shadow: 0 1px 3px rgba(37, 99, 184, 0.3);
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-item a:hover,
+:root:not([data-vi-theme="dark"]) .vf-ready-row a:hover,
+:root:not([data-vi-theme="dark"]) .vf-attention-item button:hover,
+:root:not([data-vi-theme="dark"]) .vf-ready-row button:hover {
+  background: #1d4ed8 !important;
+  border-color: #1e3a8a !important;
+  transform: translateY(-1px) !important;
+  box-shadow: 0 4px 8px rgba(37, 99, 184, 0.4) !important;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-item a:active,
+:root:not([data-vi-theme="dark"]) .vf-ready-row a:active,
+:root:not([data-vi-theme="dark"]) .vf-attention-item button:active,
+:root:not([data-vi-theme="dark"]) .vf-ready-row button:active {
+  transform: scale(0.98) !important;
+  background: #1e40af !important;
+}
+
+/* Attention Item Styling - Light Mode */
+:root:not([data-vi-theme="dark"]) .vf-attention-item {
+  border-top: 1px solid #e5e7eb;
+  padding: 16px 0;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-item:first-child {
+  border-top: none;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-copy strong {
+  color: #1a3a5c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-copy span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-level {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-attention-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+}
+
+:root:not([data-vi-theme="dark"]) .attention-warning .vf-attention-dot {
+  background: #f59e0b;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+:root:not([data-vi-theme="dark"]) .attention-info .vf-attention-dot {
+  background: #3b82f6;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+}
+
+/* Ready Row Styling - Light Mode */
+:root:not([data-vi-theme="dark"]) .vf-ready-row {
+  border-top: 1px solid #e5e7eb;
+  padding: 12px 0;
+  color: #1f2937;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-ready-row:first-child {
+  border-top: none;
+}
+
+/* Chart Grid - Light Mode Spacing */
+:root:not([data-vi-theme="dark"]) .vf-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-chart-grid .vf-panel {
+  padding: 24px;
+}
+
+/* Open Journeys - Light Mode Text Visibility */
+:root:not([data-vi-theme="dark"]) .vf-journeys {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-journey {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-top: 1px solid #e5e7eb;
+  color: #1f2937;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-journey:first-child {
+  border-top: none;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-journey strong {
+  color: #1a3a5c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-journey time {
+  color: #64748b;
+  font-size: 13px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-status-pill {
+  background: #dbeafe;
+  color: #1e40af;
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-route-line {
+  display: inline-block;
+  width: 24px;
+  height: 1px;
+  background: #cbd5e1;
+  margin: 0 8px;
+  vertical-align: middle;
+}
+
+/* Open Journeys in Navy Panels - Light Mode */
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-journeys {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-journey {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-journey:first-child {
+  border-top: none;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-journey strong {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-journey time {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  margin-left: auto;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-status-pill {
+  background: rgba(76, 163, 255, 0.2);
+  color: #8cc8ff;
+  border: 1px solid rgba(76, 163, 255, 0.3);
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-route-line {
+  display: inline-block;
+  width: 32px;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.3);
+  margin: 0 8px;
+  vertical-align: middle;
+  position: relative;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-route-line::after {
+  content: '→';
+  position: absolute;
+  right: -12px;
+  top: -8px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 14px;
+}
+
+/* Vehicles Yard - Responsive adjustments for visual-fix */
+@media (max-width: 768px) {
+  :root:not([data-vi-theme="dark"]) .vf-yard,
+  :root:not([data-vi-theme="dark"]) .vf-analytics .vf-panel .vf-yard {
+    grid-template-columns: 1fr;
+  }
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle-icon {
+  font-size: 18px;
+  color: #64748b;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle strong {
+  color: #1a3a5c;
+  font-size: 14px;
+  font-weight: 600;
+  display: block;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle small {
+  color: #64748b;
+  font-size: 12px;
+  display: block;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle-state {
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  margin-left: auto;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle-state.state-available {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle-state.state-on-trip,
+:root:not([data-vi-theme="dark"]) .vf-vehicle-state.state-assigned {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-vehicle-state.state-maintenance {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* Fuel Progress - Light Mode Text */
+:root:not([data-vi-theme="dark"]) .vf-fuel-progress {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-fuel-progress strong {
+  color: #1a3a5c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-fuel-progress span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-progress-ring strong {
+  color: #1a3a5c;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-progress-ring span {
+  color: #64748b;
+  font-size: 12px;
+}

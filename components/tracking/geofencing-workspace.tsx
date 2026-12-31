@@ -133,80 +133,76 @@ export default function GeofencingWorkspace({
   }
 
   return (
-    <main className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-sky-700">
-            Geofencing & Zone Enforcement
-          </p>
-          <h1 className="mt-0.5 text-2xl font-bold text-slate-950">
-            Operational & Restricted Geofences
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Manage boundary polygons, No-Entry/No-Exit vehicle enforcement rules, and violation history for{" "}
-            <span className="font-medium text-slate-800">{organizationName}</span>.
-          </p>
-        </div>
+    <main className="geofencing-page-container">
+      <div className="geofencing-page-spacing">
+        <header className="geofencing-page-header">
+          <div className="geofencing-header-content">
+            <p className="geofencing-page-eyebrow">
+              Geofencing & Zone Enforcement
+            </p>
+            <h1 className="geofencing-page-title">
+              Operational & Restricted Geofences
+            </h1>
+            <p className="geofencing-page-subtitle">
+              Manage boundary polygons, No-Entry/No-Exit vehicle enforcement rules, and violation history for{" "}
+              <span className="geofencing-org-name">{organizationName}</span>.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/transport/tracking"
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Live Tracking Map
-          </Link>
-          <button
-            type="button"
-            onClick={() => void refreshGeofences()}
-            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Refresh
-          </button>
-          {canManage ? (
+          <div className="geofencing-header-actions">
+            <Link
+              href="/transport/tracking"
+              className="geofencing-secondary-btn"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" />
+              </svg>
+              Live Tracking Map
+            </Link>
             <button
               type="button"
-              onClick={startCreateSession}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+              onClick={() => void refreshGeofences()}
+              className="geofencing-secondary-btn"
             >
-              + Draw New Geofence
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="23 4 23 10 17 10" />
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+              Refresh
             </button>
-          ) : null}
-        </div>
-      </header>
+            {canManage ? (
+              <button
+                type="button"
+                onClick={startCreateSession}
+                className="geofencing-primary-btn"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.5v15m7.5-7.5h-15" />
+                </svg>
+                Draw New Geofence
+              </button>
+            ) : null}
+          </div>
+        </header>
 
-      {/* Summary metrics */}
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <p className="text-xs text-slate-500">Total Geofences</p>
-          <p className="mt-1 text-xl font-bold text-slate-950">{stats.total}</p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <p className="text-xs text-slate-500">Active Zones</p>
-          <p className="mt-1 text-xl font-bold text-emerald-700">
-            {stats.active}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <p className="text-xs text-slate-500">Active Restricted</p>
-          <p className="mt-1 text-xl font-bold text-red-700">
-            {stats.restricted}
-          </p>
-        </div>
-        <div className="rounded-xl border border-slate-200 bg-white p-3">
-          <p className="text-xs text-slate-500">Recorded Events</p>
-          <p className="mt-1 text-xl font-bold text-sky-700">
-            {stats.totalEvents}
-          </p>
-        </div>
-      </section>
+        {/* Interactive Map Canvas + Optional Side-by-Side Polygon Editor */}
+        <section className="geofencing-side-panel">
+          <div className="geofencing-panel-header">
+            <div>
+              <h2 className="geofencing-panel-title">Geofence Boundary Map</h2>
+              <p className="geofencing-panel-description">
+                Interactive map showing all operational and restricted zones with drawing tools for boundary management
+              </p>
+            </div>
+          </div>
 
-      {/* Interactive Map Canvas + Optional Side-by-Side Polygon Editor */}
-      <section
-        className={`grid gap-4 ${drawSession ? "lg:grid-cols-12" : "grid-cols-1"}`}
-      >
-        <div className={drawSession ? "lg:col-span-7" : "col-span-1"}>
-          <div className={drawSession ? "h-[580px] w-full" : "h-[460px] w-full"}>
-            <LiveFleetMap
+          <div
+            className={`grid gap-4 ${drawSession ? "lg:grid-cols-12" : "grid-cols-1"}`}
+          >
+            <div className={drawSession ? "lg:col-span-7" : "col-span-1"}>
+              <div className={drawSession ? "h-[580px] w-full" : "h-[460px] w-full"}>
+                <LiveFleetMap
               vehicles={[]}
               selectedVehicleId={null}
               onSelectVehicle={() => undefined}
@@ -272,20 +268,19 @@ export default function GeofencingWorkspace({
             />
           </div>
         ) : null}
-      </section>
+          </div>
+        </section>
 
       {/* Sub-navigation Tabs: Zones List vs Event History */}
       <nav
         aria-label="Geofencing workspace views"
-        className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2 text-xs font-semibold"
+        className="geofencing-tabs-container"
       >
         <button
           type="button"
           onClick={() => setActiveTab("zones")}
-          className={`rounded-lg px-3 py-1.5 transition ${
-            activeTab === "zones"
-              ? "bg-slate-900 text-white"
-              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          className={`geofencing-tab-btn ${
+            activeTab === "zones" ? "geofencing-tab-btn-active" : ""
           }`}
         >
           Geofence Zones ({geofences.length})
@@ -293,10 +288,8 @@ export default function GeofencingWorkspace({
         <button
           type="button"
           onClick={() => setActiveTab("events")}
-          className={`rounded-lg px-3 py-1.5 transition ${
-            activeTab === "events"
-              ? "bg-slate-900 text-white"
-              : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+          className={`geofencing-tab-btn ${
+            activeTab === "events" ? "geofencing-tab-btn-active" : ""
           }`}
         >
           Event & Violation History ({initialEvents.totalCount})
@@ -337,6 +330,7 @@ export default function GeofencingWorkspace({
           }}
         />
       )}
+      </div>
     </main>
   );
 }

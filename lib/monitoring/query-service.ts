@@ -395,7 +395,7 @@ export async function listVehicleEvents(
         acknowledgedBy: true,
         dismissedAt: true,
         dismissedBy: true,
-        dismissedReason: true,
+        dismissalReason: true,
         metadata: true,
         vehicle: {
           select: {

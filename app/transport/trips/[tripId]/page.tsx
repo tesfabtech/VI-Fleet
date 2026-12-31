@@ -22,6 +22,7 @@ import {
   TransportManagerRequestActionsPanel,
   TripLifecycleControls,
 } from "../trip-forms";
+import "../transport-detail-pages.css";
 import {
   ManagerInterruptionReviewControl,
   ManagerCompletionReviewControl,
