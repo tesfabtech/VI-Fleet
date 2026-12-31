@@ -206,6 +206,21 @@ html[data-vi-theme="dark"] .vf-overview button:focus-visible {
   outline: 2px solid var(--primary);
 }
 
+/* Remove active/pressed state visual effects */
+.vf-kpi:active {
+  transform: none !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-kpi:active {
+  transform: none !important;
+}
+
+html[data-vi-theme="dark"] .vf-kpi:active {
+  transform: none !important;
+}
+
 /* Selected State - Dark navy gradient (Light Mode) */
 :root:not([data-vi-theme="dark"]) .vf-kpi.is-selected {
   background: linear-gradient(135deg, #152a45, #24558f);

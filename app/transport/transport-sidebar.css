@@ -173,6 +173,80 @@ aside nav a:not([aria-current]):hover span {
   color: #ffffff !important;
 }
 
+/* ───────────────────────────────────────────────────────────────────────────
+   ACTIVE/PRESSED STATE - REMOVE TEMPORARY VISUAL EFFECTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Remove the temporary pressed/active state effect */
+aside nav a:active,
+aside nav a:not([aria-current]):active {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  transform: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-left: 4px solid transparent !important;
+  outline: none !important;
+  opacity: 1 !important;
+}
+
+/* Prevent any visual change during click on inactive links */
+aside nav a:not([aria-current]):active {
+  background: #263c5a !important;
+  color: #ffffff !important;
+}
+
+aside nav a:not([aria-current]):active svg,
+aside nav a:not([aria-current]):active span {
+  color: #ffffff !important;
+}
+
+/* Keep active page items looking the same when clicked */
+aside nav a[aria-current="page"]:active,
+aside nav a.vi-sidebar-active:active {
+  background: #263c5a !important;
+  border-left: 4px solid #e7a33c !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+/* Force remove any browser default active states */
+aside nav a:active *,
+aside nav a:active span,
+aside nav a:active svg {
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+/* Remove active state from all sidebar buttons and links */
+aside button:active,
+aside a:active {
+  transform: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  outline: none !important;
+}
+
+/* Prevent focus-visible during active/click */
+aside nav a:focus:not(:focus-visible) {
+  outline: none !important;
+}
+
+/* Remove any Tailwind or browser default active states */
+aside nav a:active,
+aside nav a:active:focus {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+  background-color: #263c5a !important;
+}
+
+/* Ensure hover state is maintained during click for non-current pages */
+aside nav a:not([aria-current]):active:hover {
+  background: #263c5a !important;
+  color: #ffffff !important;
+}
+
 /* Explicit dark mode override for hover */
 [data-vi-theme="dark"] aside nav a:not([aria-current]):hover,
 .dark aside nav a:not([aria-current]):hover {

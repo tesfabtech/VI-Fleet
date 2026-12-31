@@ -256,7 +256,8 @@ function VehiclesView({ data }: { data: TransportManagerOverviewData }) {
 }
 
 function FuelView({ data }: { data: TransportManagerOverviewData }) {
-  const { ref, isInView } = useInView({ threshold: 0.3 });
+  // Use same animation approach as donut charts - trigger immediately when panel appears
+  const gaugeRef = useInView({ threshold: 0.1, initiallyVisible: true });
 
   const denominator = data.fuel.purchasedLiters + data.fuel.approvedLiters;
   const percent = denominator ? Math.round(data.fuel.purchasedLiters / denominator * 100) : 0;
@@ -270,7 +271,7 @@ function FuelView({ data }: { data: TransportManagerOverviewData }) {
   return <><div className="vf-chart-grid">
     <Panel title="Fuel purchase progress" subtitle="Purchased liters compared with approved liters.">
       {denominator > 0 ? (
-        <div ref={ref} className={`vf-fuel-gauge-container ${isInView ? 'is-visible' : ''}`} style={{ textAlign: 'center', padding: '20px' }}>
+        <div ref={gaugeRef.ref} className={`vf-fuel-gauge-container ${gaugeRef.isInView ? 'is-visible' : ''}`} style={{ textAlign: 'center', padding: '20px' }}>
           <svg viewBox="0 0 220 145" 
                style={{ 
                  width: '100%', 
@@ -281,7 +282,7 @@ function FuelView({ data }: { data: TransportManagerOverviewData }) {
                } as React.CSSProperties}
                role="img" 
                aria-label={`${percent}% of approved fuel purchased`}
-               className={isInView ? 'is-visible' : ''}>
+               className={gaugeRef.isInView ? 'is-visible' : ''}>
             {/* Track (background arc) */}
             <path d={arc} fill="none" stroke="#64748b" strokeOpacity={0.5} strokeWidth={20} strokeLinecap="round" />
             
@@ -373,6 +374,18 @@ function KPICard({ item, data, selected, onSelect, isVisible, index }: { item: t
       className={`vf-kpi ${isSelected ? 'is-selected' : ''} ${isVisible ? 'is-visible' : ''}`}
       aria-pressed={isSelected} 
       aria-controls="vf-analytics-panel"
+      style={{ 
+        WebkitTapHighlightColor: 'transparent',
+        outline: 'none'
+      } as CSSProperties}
+      onMouseDown={(e) => {
+        e.currentTarget.style.transform = 'none';
+        e.currentTarget.style.boxShadow = '';
+      }}
+      onMouseUp={(e) => {
+        e.currentTarget.style.transform = '';
+        e.currentTarget.style.boxShadow = '';
+      }}
     >
       <span className="vf-kpi-icon" aria-hidden="true">{item.icon}</span>
       <span className="vf-kpi-label">{item.label}</span>
