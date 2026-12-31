@@ -615,7 +615,7 @@ function getDefaultNavIcon(label: string): ReactNode {
   }
 }
 
-function isRouteActive(pathname: string, href?: string): boolean {
+function isRouteActive(pathname: string, href?: string, allHrefs?: string[]): boolean {
   if (!href) return false;
 
   const rootRoutes = [
@@ -626,11 +626,35 @@ function isRouteActive(pathname: string, href?: string): boolean {
     "/workspace",
   ];
 
+  // Exact match for root routes
   if (rootRoutes.includes(href)) {
     return pathname === href;
   }
 
-  return pathname === href || pathname.startsWith(`${href}/`);
+  // Exact match
+  if (pathname === href) {
+    return true;
+  }
+
+  // Check if pathname starts with this href
+  if (!pathname.startsWith(`${href}/`)) {
+    return false;
+  }
+
+  // If we have a list of all hrefs, check if any longer href is a better match
+  if (allHrefs) {
+    const longerMatch = allHrefs.some(
+      (otherHref) =>
+        otherHref !== href &&
+        otherHref.startsWith(href) &&
+        (pathname === otherHref || pathname.startsWith(`${otherHref}/`))
+    );
+    // If a longer/more specific route matches, this route is NOT active
+    return !longerMatch;
+  }
+
+  // Otherwise, it's active if pathname starts with href
+  return true;
 }
 
 export default function DashboardSidebar({
@@ -691,7 +715,11 @@ export default function DashboardSidebar({
     await signOut({ redirectTo: "/login" });
   }
 
-  const renderSidebarContent = (isMobile: boolean) => (
+  const renderSidebarContent = (isMobile: boolean) => {
+    // Extract all hrefs for route matching
+    const allHrefs = navigation.map((item) => item.href).filter(Boolean) as string[];
+
+    return (
     <div className="flex h-full w-full flex-col">
       {/* Brand Header */}
       <div className="flex h-20 shrink-0 items-center justify-between border-b border-slate-200 px-6 dark:border-slate-800">
@@ -758,7 +786,7 @@ export default function DashboardSidebar({
         >
           {navigation.map((item, idx) => {
             const icon = item.icon ?? getDefaultNavIcon(item.label);
-            const active = isRouteActive(pathname, item.href);
+            const active = isRouteActive(pathname, item.href, allHrefs);
             const prevGroup = idx > 0 ? navigation[idx - 1]?.group : undefined;
             const showGroupHeader = Boolean(item.group && item.group !== prevGroup);
 
@@ -855,7 +883,8 @@ export default function DashboardSidebar({
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <>
