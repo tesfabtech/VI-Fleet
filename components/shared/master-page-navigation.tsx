@@ -142,6 +142,15 @@ export function MasterPageNavigation({
                 href={item.href}
                 className={`master-page-nav-tab ${isActive ? 'master-page-nav-tab-active' : ''}`}
                 aria-current={isActive ? 'page' : undefined}
+                style={{ WebkitTapHighlightColor: 'transparent' }}
+                onMouseDown={(e) => {
+                  e.currentTarget.style.transform = 'none';
+                  e.currentTarget.style.boxShadow = 'none';
+                }}
+                onMouseUp={(e) => {
+                  e.currentTarget.style.transform = '';
+                  e.currentTarget.style.boxShadow = '';
+                }}
               >
                 {item.icon && (
                   <span className="master-page-nav-tab-icon">{item.icon}</span>

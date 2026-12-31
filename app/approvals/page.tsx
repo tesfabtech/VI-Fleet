@@ -12,6 +12,7 @@ import { decodeSpecialRequirements } from "@/lib/department-auth";
 import { checkUserApprovalsAccess } from "@/lib/approvals-access";
 import { resolveUserDashboardPath } from "@/lib/dashboard";
 import { getAuthorizationContext } from "@/lib/rbac";
+import ApprovalTabs from "@/components/shared/ApprovalTabs";
 
 function formatAddisDate(date: Date) {
   return new Intl.DateTimeFormat("en-GB", {
@@ -266,20 +267,11 @@ export default async function ApprovalsInboxPage({
           </div>
         </div>
         
-        <nav className="master-page-nav-tabs">
-          <Link 
-            href="/approvals" 
-            className={`master-page-nav-tab ${activeTab === "pending" ? "master-page-nav-tab-active" : ""}`}
-          >
-            <span>Pending Inbox ({pendingApprovals.length})</span>
-          </Link>
-          <Link 
-            href="/approvals?tab=history" 
-            className={`master-page-nav-tab ${activeTab === "history" ? "master-page-nav-tab-active" : ""}`}
-          >
-            <span>My History ({historyRaw.length})</span>
-          </Link>
-        </nav>
+        <ApprovalTabs 
+          activeTab={activeTab}
+          pendingCount={pendingApprovals.length}
+          historyCount={historyRaw.length}
+        />
       </div>
 
       {activeTab === "pending" ? (

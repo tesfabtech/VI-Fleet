@@ -94,6 +94,15 @@ html[data-vi-theme="dark"] .master-page-nav-tabs {
   cursor: pointer;
   border: 1px solid transparent;
   border-bottom: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Remove active/pressed state */
+.master-page-nav-tab:active {
+  transform: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  outline: none !important;
 }
 
 html[data-vi-theme="dark"] .master-page-nav-tab {
@@ -116,28 +125,21 @@ html[data-vi-theme="dark"] .master-page-nav-tab:hover:not(.master-page-nav-tab-a
   color: #2b7ff0;
 }
 
-/* Active Tab */
+/* Active Tab - Only bottom line indicator */
 .master-page-nav-tab-active {
   position: relative;
   z-index: 1;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 html[data-vi-theme="dark"] .master-page-nav-tab-active {
-  background: #1a2942;
   color: #4c97ff;
-  border-color: #2d4463;
-  border-bottom: 2px solid #1a2942;
-  margin-bottom: -2px;
-  box-shadow: 0 -2px 8px rgba(76, 151, 255, 0.15);
 }
 
 :root:not([data-vi-theme="dark"]) .master-page-nav-tab-active {
-  background: #ffffff;
   color: #1d4ed8;
-  border-color: color-mix(in srgb, #5f8cc4 24%, transparent);
-  border-bottom: 2px solid #ffffff;
-  margin-bottom: -2px;
-  box-shadow: 0 -2px 8px rgba(18, 51, 107, 0.08);
 }
 
 .master-page-nav-tab-active::before {
@@ -236,6 +238,20 @@ html[data-vi-theme="dark"] .vf-approval-card:hover {
 :root:not([data-vi-theme="dark"]) .vf-approval-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 4px 12px rgba(18, 51, 107, 0.12);
+}
+
+/* Remove active state */
+.vf-approval-card:active {
+  transform: none !important;
+  box-shadow: 0 2px 8px rgba(10, 20, 45, 0.3) !important;
+}
+
+html[data-vi-theme="dark"] .vf-approval-card:active {
+  box-shadow: 0 2px 8px rgba(10, 20, 45, 0.3) !important;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-approval-card:active {
+  box-shadow: 0 2px 8px rgba(18, 51, 107, 0.08) !important;
 }
 
 /* Card Layout */
@@ -503,6 +519,14 @@ html[data-vi-theme="dark"] .vf-approval-meta strong {
   border: none;
   cursor: pointer;
   white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Remove active/pressed state visual effects */
+.vf-action-button:active {
+  transform: none !important;
+  box-shadow: none !important;
+  outline: none !important;
 }
 
 html[data-vi-theme="dark"] .vf-action-button.primary {
@@ -591,6 +615,20 @@ html[data-vi-theme="dark"] .vf-history-item:hover {
   background: #f4f8fe;
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(18, 51, 107, 0.12);
+}
+
+/* Remove active state */
+.vf-history-item:active {
+  transform: none !important;
+}
+
+html[data-vi-theme="dark"] .vf-history-item:active {
+  background: #1a2942 !important;
+}
+
+:root:not([data-vi-theme="dark"]) .vf-history-item:active {
+  background: #ffffff !important;
+  box-shadow: 0 2px 8px rgba(18, 51, 107, 0.08) !important;
 }
 
 .vf-history-item-content {

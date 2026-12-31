@@ -171,6 +171,15 @@ html[data-vi-theme="dark"] .master-page-nav-tabs {
   white-space: nowrap;
   position: relative;
   opacity: 0.5;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Remove active/pressed state visual effects */
+.master-page-nav-tab:active {
+  transform: none !important;
+  box-shadow: none !important;
+  background: rgba(59, 130, 246, 0.05) !important;
+  outline: none !important;
 }
 
 .master-page-nav-tab:hover {
@@ -187,12 +196,23 @@ html[data-vi-theme="dark"] .master-page-nav-tabs {
   background: transparent !important;
   font-weight: 600;
   margin-bottom: -2px;
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+  box-shadow: none !important;
 }
 
 .master-page-nav-tab-active:hover {
   background: transparent !important;
   transform: none !important;
   color: #2563eb !important;
+  box-shadow: none !important;
+}
+
+.master-page-nav-tab-active:active {
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
 }
 
 html[data-vi-theme="dark"] .master-page-nav-tab {
@@ -206,6 +226,14 @@ html[data-vi-theme="dark"] .master-page-nav-tab:hover {
   opacity: 0.75;
 }
 
+/* Dark mode - remove active state */
+html[data-vi-theme="dark"] .master-page-nav-tab:active {
+  transform: none !important;
+  box-shadow: none !important;
+  background: rgba(59, 130, 246, 0.1) !important;
+  outline: none !important;
+}
+
 html[data-vi-theme="dark"] .master-page-nav-tab-active {
   color: #3b82f6;
   border-bottom: 5px solid #3b82f6;
@@ -214,12 +242,23 @@ html[data-vi-theme="dark"] .master-page-nav-tab-active {
   background: transparent !important;
   font-weight: 600;
   margin-bottom: -2px;
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+  box-shadow: none !important;
 }
 
 html[data-vi-theme="dark"] .master-page-nav-tab-active:hover {
   background: transparent !important;
   transform: none !important;
   color: #3b82f6 !important;
+  box-shadow: none !important;
+}
+
+html[data-vi-theme="dark"] .master-page-nav-tab-active:active {
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
 }
 
 .master-page-nav-tab-icon {
@@ -271,6 +310,14 @@ html[data-vi-theme="light"] .master-page-nav-tab:hover {
   opacity: 0.75;
 }
 
+/* Light mode - remove active state */
+html[data-vi-theme="light"] .master-page-nav-tab:active {
+  transform: none !important;
+  box-shadow: none !important;
+  background: rgba(59, 130, 246, 0.08) !important;
+  outline: none !important;
+}
+
 html[data-vi-theme="light"] .master-page-nav-tab-active {
   color: #1d4ed8;
   border-bottom: 5px solid #1d4ed8;
@@ -279,6 +326,23 @@ html[data-vi-theme="light"] .master-page-nav-tab-active {
   background: transparent !important;
   font-weight: 600;
   margin-bottom: -2px;
+  border-left: none !important;
+  border-right: none !important;
+  border-top: none !important;
+  box-shadow: none !important;
+}
+
+html[data-vi-theme="light"] .master-page-nav-tab-active:hover {
+  background: transparent !important;
+  transform: none !important;
+  color: #1d4ed8 !important;
+  box-shadow: none !important;
+}
+
+html[data-vi-theme="light"] .master-page-nav-tab-active:active {
+  background: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
 }
 
 html[data-vi-theme="light"] .master-page-nav-tab-active:hover {
