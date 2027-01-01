@@ -82,9 +82,9 @@ export function VehicleInformationCards({
         </dl>
 
         {vehicle.notes && (
-          <div className="mt-5 rounded-lg border border-slate-200 bg-slate-50 p-4">
-            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">Notes</dt>
-            <dd className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{vehicle.notes}</dd>
+          <div className="mt-5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 p-4">
+            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Notes</dt>
+            <dd className="mt-2 whitespace-pre-wrap text-sm text-slate-700 dark:text-slate-300">{vehicle.notes}</dd>
           </div>
         )}
       </section>
@@ -157,11 +157,11 @@ export function VehicleInformationCards({
           </div>
 
           {lastLat === null || lastLon === null ? (
-            <div className="flex items-center gap-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6">
-              <svg className="h-6 w-6 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <div className="flex items-center gap-3 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-800/40 p-6">
+              <svg className="h-6 w-6 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
               </svg>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-slate-600 dark:text-slate-400">
                 No GPS data received for this vehicle yet
               </p>
             </div>
@@ -172,10 +172,10 @@ export function VehicleInformationCards({
                 value={formatCoordinatePair(lastLat, lastLon)} 
               />
               <div>
-                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">Last Update Time</dt>
-                <dd className="mt-1 text-sm font-semibold text-slate-900">
+                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Last Update Time</dt>
+                <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {formatDate(trackingState?.lastRecordedAt)}
-                  <span className="ml-2 text-xs text-slate-500">
+                  <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
                     ({formatRelativeAge(trackingState?.lastRecordedAt?.toISOString() ?? null)})
                   </span>
                 </dd>
@@ -197,7 +197,7 @@ export function VehicleInformationCards({
       )}
 
       {/* Driver and Trip Information */}
-      <section className="rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
         <div className="mb-6">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Driver & Trip Information</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Current assignments and trip scheduling status</p>
@@ -205,20 +205,20 @@ export function VehicleInformationCards({
 
         <dl className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">Current Driver</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">
+            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Current Driver</dt>
+            <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
               {currentDriver 
                 ? `${currentDriver.firstName} ${currentDriver.lastName}` 
                 : "No driver assigned"}
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500">Active Trip</dt>
-            <dd className="mt-1 text-sm font-semibold text-slate-900">
+            <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">Active Trip</dt>
+            <dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-slate-100">
               {activeTrip ? (
                 <Link
                   href={`/transport/trips/${activeTrip.id}`}
-                  className="inline-flex items-center gap-1 text-blue-600 hover:underline"
+                  className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 hover:underline"
                 >
                   View Trip
                   <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
