@@ -1,0 +1,74 @@
+/* ═══════════════════════════════════════════════════════════════
+   ACTION BUTTONS - CONSISTENT DESIGN SYSTEM
+   ═══════════════════════════════════════════════════════════════ */
+
+/* PRIMARY BUTTON - Blue gradient in BOTH themes */
+.geofencing-primary-btn {
+  height: 42px;
+  padding: 0 24px;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
+  border: none !important;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #ffffff !important;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+.geofencing-primary-btn:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}
+
+.geofencing-primary-btn:active {
+  transform: translateY(0);
+}
+
+/* SECONDARY BUTTON - Gray solid in light, Blue outlined in dark */
+.geofencing-secondary-btn {
+  height: 42px;
+  padding: 0 24px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-secondary-btn {
+  background: #475569 !important;
+  border: none !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-secondary-btn:hover {
+  background: #334155 !important;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
+}
+
+html[data-vi-theme="dark"] .geofencing-secondary-btn {
+  background: transparent !important;
+  border: 2px solid #3B82F6 !important;
+  color: #3B82F6 !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-secondary-btn:hover {
+  background: rgba(59, 130, 246, 0.1) !important;
+  border-color: #60A5FA !important;
+  color: #60A5FA !important;
+}

@@ -1,0 +1,398 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET BUTTON DESIGN SYSTEM
+   
+   Consistent button styling across the entire application
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ═══════════════════════════════════════════════════════════════
+   GLOBAL BUTTON RESET - Prevent active/focus borders
+   ═══════════════════════════════════════════════════════════════ */
+
+button,
+a,
+.btn-primary,
+.btn-secondary,
+.btn-primary-sm,
+.btn-secondary-sm,
+.vf-btn-primary,
+.vf-btn-secondary,
+.vf-btn-primary-sm,
+.vf-btn-secondary-sm {
+  -webkit-tap-highlight-color: transparent !important;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+button:focus,
+button:active,
+button:focus-visible,
+a:focus,
+a:active,
+a:focus-visible,
+.btn-primary:focus,
+.btn-primary:active,
+.btn-primary:focus-visible,
+.btn-secondary:focus,
+.btn-secondary:active,
+.btn-secondary:focus-visible,
+.vf-btn-primary:focus,
+.vf-btn-primary:active,
+.vf-btn-primary:focus-visible,
+.vf-btn-secondary:focus,
+.vf-btn-secondary:active,
+.vf-btn-secondary:focus-visible {
+  outline: none !important;
+  outline-width: 0 !important;
+  outline-style: none !important;
+  outline-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   PRIMARY BUTTONS - Blue gradient (BOTH themes)
+   ═══════════════════════════════════════════════════════════════ */
+
+.btn-primary,
+.vf-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 24px;
+  min-height: 42px;
+  height: 42px;
+  line-height: 42px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+  cursor: pointer;
+  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  border: none;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn-primary:hover,
+.vf-btn-primary:hover {
+  filter: brightness(1.12);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.3);
+}
+
+.btn-primary:active,
+.vf-btn-primary:active {
+  transform: translateY(0) !important;
+  outline: none !important;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25) !important;
+  border: none !important;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
+  filter: none !important;
+}
+
+.btn-primary:focus,
+.vf-btn-primary:focus {
+  outline: none !important;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25) !important;
+  border: none !important;
+}
+
+.btn-primary:disabled,
+.vf-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Small primary button */
+.btn-primary-sm,
+.vf-btn-primary-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 20px;
+  min-height: 36px;
+  height: 36px;
+  line-height: 36px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+  cursor: pointer;
+  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  border: none;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn-primary-sm:hover,
+.vf-btn-primary-sm:hover {
+  filter: brightness(1.12);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.3);
+}
+
+.btn-primary-sm:active,
+.vf-btn-primary-sm:active {
+  transform: translateY(0) !important;
+  outline: none !important;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25) !important;
+  border: none !important;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
+  filter: none !important;
+}
+
+.btn-primary-sm:focus,
+.vf-btn-primary-sm:focus {
+  outline: none !important;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25) !important;
+  border: none !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SECONDARY BUTTONS - Theme dependent
+   ═══════════════════════════════════════════════════════════════ */
+
+.btn-secondary,
+.vf-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 24px;
+  min-height: 42px;
+  height: 42px;
+  line-height: 42px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  cursor: pointer;
+  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Light mode: Solid gray background */
+:root:not([data-vi-theme="dark"]) .btn-secondary,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary {
+  background: #475569;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3);
+}
+
+:root:not([data-vi-theme="dark"]) .btn-secondary:hover,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary:hover {
+  background: #334155;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 10px rgba(71, 85, 105, 0.4);
+}
+
+/* Dark mode: Transparent with blue border */
+html[data-vi-theme="dark"] .btn-secondary,
+html[data-vi-theme="dark"] .vf-btn-secondary {
+  background: transparent;
+  border: 2px solid #3B82F6;
+  color: #3B82F6;
+  box-shadow: none;
+}
+
+html[data-vi-theme="dark"] .btn-secondary:hover,
+html[data-vi-theme="dark"] .vf-btn-secondary:hover {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: #60A5FA;
+  color: #60A5FA;
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
+}
+
+.btn-secondary:active,
+.vf-btn-secondary:active {
+  transform: translateY(0) !important;
+  outline: none !important;
+}
+
+.btn-secondary:focus,
+.vf-btn-secondary:focus {
+  outline: none !important;
+}
+
+/* Light mode active/focus states */
+:root:not([data-vi-theme="dark"]) .btn-secondary:active,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary:active {
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3) !important;
+  border: none !important;
+  background: #475569 !important;
+  filter: none !important;
+}
+
+:root:not([data-vi-theme="dark"]) .btn-secondary:focus,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary:focus {
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3) !important;
+  border: none !important;
+}
+
+/* Dark mode active/focus states */
+html[data-vi-theme="dark"] .btn-secondary:active,
+html[data-vi-theme="dark"] .vf-btn-secondary:active {
+  border: 2px solid #3B82F6 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  filter: none !important;
+}
+
+html[data-vi-theme="dark"] .btn-secondary:focus,
+html[data-vi-theme="dark"] .vf-btn-secondary:focus {
+  border: 2px solid #3B82F6 !important;
+  box-shadow: none !important;
+}
+
+.btn-secondary:disabled,
+.vf-btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Small secondary button */
+.btn-secondary-sm,
+.vf-btn-secondary-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 20px;
+  min-height: 36px;
+  height: 36px;
+  line-height: 36px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+  cursor: pointer;
+  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Light mode small: Solid gray */
+:root:not([data-vi-theme="dark"]) .btn-secondary-sm,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary-sm {
+  background: #475569;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3);
+}
+
+:root:not([data-vi-theme="dark"]) .btn-secondary-sm:hover,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary-sm:hover {
+  background: #334155;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(71, 85, 105, 0.4);
+}
+
+/* Dark mode small: Transparent with blue border */
+html[data-vi-theme="dark"] .btn-secondary-sm,
+html[data-vi-theme="dark"] .vf-btn-secondary-sm {
+  background: transparent;
+  border: 2px solid #3B82F6;
+  color: #3B82F6;
+  box-shadow: none;
+}
+
+html[data-vi-theme="dark"] .btn-secondary-sm:hover,
+html[data-vi-theme="dark"] .vf-btn-secondary-sm:hover {
+  background: rgba(59, 130, 246, 0.1);
+  border-color: #60A5FA;
+  color: #60A5FA;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
+}
+
+.btn-secondary-sm:active,
+.vf-btn-secondary-sm:active {
+  transform: translateY(0) !important;
+  outline: none !important;
+}
+
+.btn-secondary-sm:focus,
+.vf-btn-secondary-sm:focus {
+  outline: none !important;
+}
+
+/* Light mode small active/focus states */
+:root:not([data-vi-theme="dark"]) .btn-secondary-sm:active,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary-sm:active {
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3) !important;
+  border: none !important;
+  background: #475569 !important;
+  filter: none !important;
+}
+
+:root:not([data-vi-theme="dark"]) .btn-secondary-sm:focus,
+:root:not([data-vi-theme="dark"]) .vf-btn-secondary-sm:focus {
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3) !important;
+  border: none !important;
+}
+
+/* Dark mode small active/focus states */
+html[data-vi-theme="dark"] .btn-secondary-sm:active,
+html[data-vi-theme="dark"] .vf-btn-secondary-sm:active {
+  border: 2px solid #3B82F6 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  filter: none !important;
+}
+
+html[data-vi-theme="dark"] .btn-secondary-sm:focus,
+html[data-vi-theme="dark"] .vf-btn-secondary-sm:focus {
+  border: 2px solid #3B82F6 !important;
+  box-shadow: none !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ICON BUTTONS
+   ═══════════════════════════════════════════════════════════════ */
+
+.btn-icon,
+.vf-btn-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  stroke-width: 2.5;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   BUTTON GROUPS
+   ═══════════════════════════════════════════════════════════════ */
+
+.btn-group,
+.vf-btn-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RESPONSIVE
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .btn-primary,
+  .btn-secondary,
+  .vf-btn-primary,
+  .vf-btn-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+}

@@ -24,6 +24,7 @@ import { listGpsDeviceAuditEvents } from "@/lib/gps/query-service";
 import DeviceManagementPanel from "@/components/tracking/device-management-panel";
 import { ModernVehicleDetailHeader } from "@/components/vehicles/modern-vehicle-detail-header";
 import { VehicleInformationCards } from "@/components/vehicles/vehicle-information-cards";
+import "../../transport-detail-pages.css";
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -203,29 +204,29 @@ export default async function VehicleDetailsPage({
   const fromList = value(query.from) === "list";
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/20 p-4 pb-12 sm:p-6 lg:p-8">
+    <main className="min-h-screen p-4 pb-12 sm:p-6 lg:p-8">
       <div className="mx-auto max-w-6xl space-y-6">
         {/* Success Messages */}
         {success === "created" && (
-          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100">
-              <svg className="h-5 w-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-900/20 p-4 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-800/40">
+              <svg className="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <p className="text-sm font-semibold text-emerald-900">
+            <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
               Vehicle registered successfully
             </p>
           </div>
         )}
         {success === "updated" && (
-          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 shadow-sm">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100">
-              <svg className="h-5 w-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-900/20 p-4 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-800/40">
+              <svg className="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
               </svg>
             </div>
-            <p className="text-sm font-semibold text-emerald-900">
+            <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
               Vehicle information updated successfully
             </p>
           </div>

@@ -292,7 +292,7 @@ export default function ManagementDashboardShell({
   const userInitial = userName.trim().charAt(0).toUpperCase() || "U";
 
   return (
-    <div className="vi-workspace min-h-screen md:h-screen md:h-[100dvh] md:overflow-hidden bg-slate-50 text-slate-900 transition-colors duration-200 dark:bg-[#0b1120] dark:text-slate-100 md:flex">
+    <div className="vi-workspace vi-workspace-bg min-h-screen md:h-screen md:h-[100dvh] md:overflow-hidden text-slate-900 transition-colors duration-200 dark:bg-[#0b1120] dark:text-slate-100 md:flex">
       {/* Shared Responsive Sidebar & Mobile Drawer */}
       <DashboardSidebar
         brand={brand}
@@ -598,26 +598,26 @@ export default function ManagementDashboardShell({
                   }}
                   aria-expanded={menuOpen}
                   aria-haspopup="menu"
-                  className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-left shadow-xs transition hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#245B85] dark:border-slate-700 dark:bg-slate-800 dark:hover:border-slate-600 dark:hover:bg-slate-700/60"
+                  className="vi-profile-button flex items-center gap-2.5 rounded-xl border px-2.5 py-1.5 text-left shadow-xs transition focus:outline-none focus:ring-2 focus:ring-[#245B85]"
                 >
                   <div className="hidden text-right sm:block">
-                    <p className="max-w-44 truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <p className="max-w-44 truncate text-xs font-semibold vi-profile-button-name">
                       {userName}
                     </p>
-                    <p className="max-w-44 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                    <p className="max-w-44 truncate text-[11px] vi-profile-button-role">
                       {roleLabel}
                     </p>
                   </div>
 
                   <div
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-[#245B85] dark:bg-blue-900/50 dark:text-blue-300"
+                    className="vi-profile-button-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold"
                     aria-hidden="true"
                   >
                     {userInitial}
                   </div>
 
                   <span
-                    className="text-xs text-slate-400 dark:text-slate-500"
+                    className="text-xs vi-profile-button-arrow"
                     aria-hidden="true"
                   >
                     ▾
@@ -627,33 +627,31 @@ export default function ManagementDashboardShell({
                 {menuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl border border-slate-200 bg-white p-2 shadow-xl z-50 dark:border-slate-700 dark:bg-[#1f2937]"
+                    className="vi-profile-dropdown absolute right-0 mt-2 w-72 max-w-[calc(100vw-2rem)] origin-top-right rounded-2xl border shadow-xl z-50"
                   >
                     {/* User Identity Header */}
-                    <div className="border-b border-slate-100 px-3 py-2.5 dark:border-slate-700">
-                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    <div className="vi-profile-header border-b px-3 py-2.5">
+                      <p className="truncate text-sm font-semibold vi-profile-name">
                         {userName}
                       </p>
-                      <p className="mt-0.5 text-xs font-medium text-[#245B85] dark:text-blue-400">
+                      <p className="mt-0.5 text-xs font-medium vi-profile-role">
                         {roleLabel}
                       </p>
                     </div>
 
                     {/* Appearance Controls */}
-                    <div className="border-b border-slate-100 px-3 py-2.5 dark:border-slate-700">
-                      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    <div className="vi-profile-appearance border-b px-3 py-2.5">
+                      <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider vi-profile-label">
                         Appearance
                       </p>
-                      <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                      <div className="vi-profile-theme-toggle grid grid-cols-3 gap-1 rounded-xl p-1">
                         {(["light", "dark", "system"] as const).map((mode) => (
                           <button
                             key={mode}
                             type="button"
                             onClick={() => changeTheme(mode)}
-                            className={`rounded-lg py-1 text-xs font-semibold capitalize transition ${
-                              theme === mode
-                                ? "bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white"
-                                : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
+                            className={`vi-profile-theme-btn rounded-lg py-1 text-xs font-semibold capitalize transition ${
+                              theme === mode ? "vi-theme-active" : ""
                             }`}
                           >
                             {mode}
@@ -663,11 +661,11 @@ export default function ManagementDashboardShell({
                     </div>
 
                     {/* Navigation Links */}
-                    <div className="py-1">
+                    <div className="vi-profile-links py-1">
                       <Link
                         href={resolvedHomeHref}
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                        className="vi-profile-link flex items-center justify-between rounded-lg px-3 py-2 text-sm"
                       >
                         <span>{brand} overview</span>
                         <span className="text-xs text-slate-400">→</span>
@@ -677,7 +675,7 @@ export default function ManagementDashboardShell({
                         <Link
                           href={settingsHref}
                           onClick={() => setMenuOpen(false)}
-                          className="flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                          className="vi-profile-link flex items-center justify-between rounded-lg px-3 py-2 text-sm font-medium"
                         >
                           <span>Organization & account settings</span>
                           <span className="text-xs text-slate-400">⚙</span>
@@ -687,7 +685,7 @@ export default function ManagementDashboardShell({
                       <Link
                         href="/forgot-password"
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                        className="vi-profile-link flex items-center justify-between rounded-lg px-3 py-2 text-sm"
                       >
                         <span>Reset password</span>
                         <span className="text-xs text-slate-400">🔑</span>
@@ -696,7 +694,7 @@ export default function ManagementDashboardShell({
                       <Link
                         href="/"
                         onClick={() => setMenuOpen(false)}
-                        className="flex items-center justify-between rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800/60 dark:hover:text-white"
+                        className="vi-profile-link flex items-center justify-between rounded-lg px-3 py-2 text-sm"
                       >
                         <span>Public home page</span>
                         <span className="text-xs text-slate-400">↗</span>
@@ -704,12 +702,12 @@ export default function ManagementDashboardShell({
                     </div>
 
                     {/* Sign Out */}
-                    <div className="border-t border-slate-100 pt-1 dark:border-slate-700">
+                    <div className="vi-profile-signout border-t pt-1">
                       <button
                         type="button"
                         disabled={signingOut}
                         onClick={handleSignOut}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40"
+                        className="vi-profile-signout-btn flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-semibold disabled:opacity-50"
                       >
                         <span>
                           {signingOut ? "Signing out..." : "Sign out"}

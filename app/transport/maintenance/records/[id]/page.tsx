@@ -7,6 +7,7 @@ import MaintenanceStatusBadge from "@/components/maintenance/maintenance-status"
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import "../../../transport-detail-pages.css";
 
 type Props = {
   params: Promise<{ id: string }>;

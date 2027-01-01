@@ -97,22 +97,22 @@ export default async function MonitoringEventsPage({ searchParams }: PageProps) 
   const acknowledgedCount = events.filter(e => e.acknowledgedAt !== null).length;
 
   return (
-    <main className="space-y-6">
+    <main className="monitoring-page-container">
       {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
           <div className="flex items-center gap-2">
             <Link
               href="/transport/monitoring"
-              className="text-xs font-semibold text-blue-600 hover:underline"
+              className="monitoring-page-breadcrumb"
             >
               ← Monitoring Dashboard
             </Link>
           </div>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
+          <h1 className="monitoring-page-title">
             Vehicle Events & Alerts
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="monitoring-page-subtitle">
             Monitor and manage detected vehicle events requiring attention
           </p>
         </div>
@@ -120,30 +120,30 @@ export default async function MonitoringEventsPage({ searchParams }: PageProps) 
 
       {/* Quick Stats */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Total Events</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">{pagination.total}</p>
-          <p className="mt-0.5 text-xs text-slate-500">Matching current filters</p>
+        <div className="monitoring-mini-card">
+          <p className="monitoring-mini-card-label">Total Events</p>
+          <p className="monitoring-mini-card-value">{pagination.total}</p>
+          <p className="monitoring-mini-card-hint">Matching current filters</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Active</p>
-          <p className="mt-1 text-2xl font-bold text-amber-600">{activeCount}</p>
-          <p className="mt-0.5 text-xs text-slate-500">On current page</p>
+        <div className="monitoring-mini-card">
+          <p className="monitoring-mini-card-label">Active</p>
+          <p className="monitoring-mini-card-value" style={{ color: '#e7a33c' }}>{activeCount}</p>
+          <p className="monitoring-mini-card-hint">On current page</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Acknowledged</p>
-          <p className="mt-1 text-2xl font-bold text-blue-600">{acknowledgedCount}</p>
-          <p className="mt-0.5 text-xs text-slate-500">On current page</p>
+        <div className="monitoring-mini-card">
+          <p className="monitoring-mini-card-label">Acknowledged</p>
+          <p className="monitoring-mini-card-value" style={{ color: '#2b7ff0' }}>{acknowledgedCount}</p>
+          <p className="monitoring-mini-card-hint">On current page</p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-          <p className="text-xs font-semibold text-slate-500 uppercase">Page</p>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
+        <div className="monitoring-mini-card">
+          <p className="monitoring-mini-card-label">Page</p>
+          <p className="monitoring-mini-card-value">
             {currentPage} / {totalPages || 1}
           </p>
-          <p className="mt-0.5 text-xs text-slate-500">{PAGE_SIZE} per page</p>
+          <p className="monitoring-mini-card-hint">{PAGE_SIZE} per page</p>
         </div>
       </div>
 
@@ -163,11 +163,11 @@ export default async function MonitoringEventsPage({ searchParams }: PageProps) 
       />
 
       {/* Events Table */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-        <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-3">
+      <section className="monitoring-card">
+        <div className="mb-4 flex items-center justify-between border-b pb-3" style={{ borderColor: '#a9c8e4' }}>
           <div>
-            <h2 className="text-lg font-bold text-slate-900">Events Log</h2>
-            <p className="mt-0.5 text-xs text-slate-600">
+            <h2 className="text-lg font-bold" style={{ color: '#0e2247' }}>Events Log</h2>
+            <p className="mt-0.5 text-xs" style={{ color: '#3f5580' }}>
               {pagination.total} total events
             </p>
           </div>
@@ -177,8 +177,8 @@ export default async function MonitoringEventsPage({ searchParams }: PageProps) 
 
         {/* Pagination */}
         {totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-4">
-            <p className="text-xs text-slate-500">
+          <div className="mt-4 flex items-center justify-between border-t pt-4" style={{ borderColor: '#a9c8e4' }}>
+            <p className="text-xs" style={{ color: '#64748b' }}>
               Showing {pagination.offset + 1} - {Math.min(pagination.offset + PAGE_SIZE, pagination.total)} of {pagination.total}
             </p>
             <div className="flex gap-2">
@@ -188,7 +188,7 @@ export default async function MonitoringEventsPage({ searchParams }: PageProps) 
                     ...params,
                     page: String(currentPage - 1),
                   }).toString()}`}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="monitoring-pagination-btn"
                 >
                   ← Previous
                 </Link>
@@ -199,7 +199,7 @@ export default async function MonitoringEventsPage({ searchParams }: PageProps) 
                     ...params,
                     page: String(currentPage + 1),
                   }).toString()}`}
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="monitoring-pagination-btn"
                 >
                   Next →
                 </Link>

@@ -1,0 +1,238 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   VI-FLEET TRANSPORT MANAGER PROFILE DROPDOWN - DARK NAVY DESIGN
+   ═══════════════════════════════════════════════════════════════════════════
+   
+   Features:
+   - Deep navy background (#152a45) matching sidebar
+   - Light text for readability
+   - Cool blue borders (#2a4a6f)
+   - Smooth hover effects (#263c5a)
+   - Amber accent for active theme button (#e7a33c)
+   
+   Applied to BOTH light and dark modes identically
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────────────────────
+   PROFILE BUTTON IN HEADER - Deep Navy Background
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vi-profile-button {
+  background: #152a45 !important;
+  border-color: #2a4a6f !important;
+}
+
+.vi-profile-button:hover {
+  background: #263c5a !important;
+  border-color: #3d5a7f !important;
+}
+
+.vi-profile-button-name {
+  color: #ffffff !important;
+}
+
+.vi-profile-button-role {
+  color: #c8d3e1 !important;
+}
+
+.vi-profile-button-avatar {
+  background: rgba(231, 163, 60, 0.2) !important;
+  color: #e7a33c !important;
+}
+
+.vi-profile-button-arrow {
+  color: #c8d3e1 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   DROPDOWN CONTAINER - Deep Navy Background
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vi-profile-dropdown {
+  background: #152a45 !important;
+  border-color: #2a4a6f !important;
+  padding: 0.5rem !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   USER IDENTITY HEADER
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vi-profile-header {
+  border-color: #2a4a6f !important;
+}
+
+.vi-profile-name {
+  color: #ffffff !important;
+}
+
+.vi-profile-role {
+  color: #e7a33c !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   APPEARANCE SECTION
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vi-profile-appearance {
+  border-color: #2a4a6f !important;
+}
+
+.vi-profile-label {
+  color: rgba(200, 211, 225, 0.65) !important;
+}
+
+/* Theme toggle button container */
+.vi-profile-theme-toggle {
+  background: rgba(38, 60, 90, 0.5) !important;
+}
+
+/* Theme buttons - inactive state */
+.vi-profile-theme-btn {
+  color: #c8d3e1 !important;
+  background: transparent !important;
+}
+
+.vi-profile-theme-btn:hover {
+  color: #ffffff !important;
+}
+
+/* Theme button - active state with amber indicator */
+.vi-profile-theme-btn.vi-theme-active {
+  background: #263c5a !important;
+  color: #ffffff !important;
+  box-shadow: 0 0 0 1px #e7a33c !important;
+  border: 1px solid #e7a33c !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   NAVIGATION LINKS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vi-profile-links {
+  /* Container styling if needed */
+}
+
+.vi-profile-link {
+  color: #c8d3e1 !important;
+  transition: all 0.2s ease !important;
+}
+
+.vi-profile-link:hover {
+  background: #263c5a !important;
+  color: #ffffff !important;
+}
+
+/* Icons/arrows in links */
+.vi-profile-link span.text-xs {
+  color: rgba(200, 211, 225, 0.6) !important;
+}
+
+.vi-profile-link:hover span.text-xs {
+  color: rgba(255, 255, 255, 0.8) !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   SIGN OUT SECTION
+   ─────────────────────────────────────────────────────────────────────────── */
+
+.vi-profile-signout {
+  border-color: #2a4a6f !important;
+}
+
+.vi-profile-signout-btn {
+  color: #ff9b93 !important;
+  transition: all 0.2s ease !important;
+}
+
+.vi-profile-signout-btn:hover:not(:disabled) {
+  background: #263c5a !important;
+  color: #ff9b93 !important;
+}
+
+.vi-profile-signout-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   APPLIES TO BOTH LIGHT AND DARK MODE IDENTICALLY
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Profile button in header */
+[data-vi-theme="light"] .vi-profile-button,
+[data-vi-theme="dark"] .vi-profile-button,
+.dark .vi-profile-button {
+  background: #152a45 !important;
+  border-color: #2a4a6f !important;
+}
+
+[data-vi-theme="light"] .vi-profile-button:hover,
+[data-vi-theme="dark"] .vi-profile-button:hover,
+.dark .vi-profile-button:hover {
+  background: #263c5a !important;
+  border-color: #3d5a7f !important;
+}
+
+[data-vi-theme="light"] .vi-profile-button-name,
+[data-vi-theme="dark"] .vi-profile-button-name,
+.dark .vi-profile-button-name {
+  color: #ffffff !important;
+}
+
+[data-vi-theme="light"] .vi-profile-button-role,
+[data-vi-theme="dark"] .vi-profile-button-role,
+.dark .vi-profile-button-role {
+  color: #c8d3e1 !important;
+}
+
+[data-vi-theme="light"] .vi-profile-button-avatar,
+[data-vi-theme="dark"] .vi-profile-button-avatar,
+.dark .vi-profile-button-avatar {
+  background: rgba(231, 163, 60, 0.2) !important;
+  color: #e7a33c !important;
+}
+
+/* Force same appearance in both themes */
+[data-vi-theme="light"] .vi-profile-dropdown,
+[data-vi-theme="dark"] .vi-profile-dropdown,
+.dark .vi-profile-dropdown {
+  background: #152a45 !important;
+  border-color: #2a4a6f !important;
+}
+
+[data-vi-theme="light"] .vi-profile-name,
+[data-vi-theme="dark"] .vi-profile-name,
+.dark .vi-profile-name {
+  color: #ffffff !important;
+}
+
+[data-vi-theme="light"] .vi-profile-role,
+[data-vi-theme="dark"] .vi-profile-role,
+.dark .vi-profile-role {
+  color: #e7a33c !important;
+}
+
+[data-vi-theme="light"] .vi-profile-link,
+[data-vi-theme="dark"] .vi-profile-link,
+.dark .vi-profile-link {
+  color: #c8d3e1 !important;
+}
+
+[data-vi-theme="light"] .vi-profile-link:hover,
+[data-vi-theme="dark"] .vi-profile-link:hover,
+.dark .vi-profile-link:hover {
+  background: #263c5a !important;
+  color: #ffffff !important;
+}
+
+[data-vi-theme="light"] .vi-profile-signout-btn,
+[data-vi-theme="dark"] .vi-profile-signout-btn,
+.dark .vi-profile-signout-btn {
+  color: #ff9b93 !important;
+}
+
+[data-vi-theme="light"] .vi-profile-signout-btn:hover:not(:disabled),
+[data-vi-theme="dark"] .vi-profile-signout-btn:hover:not(:disabled),
+.dark .vi-profile-signout-btn:hover:not(:disabled) {
+  background: #263c5a !important;
+}

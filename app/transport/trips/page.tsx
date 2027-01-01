@@ -20,6 +20,11 @@ import {
   ManagerCompletionReviewControl,
 } from "@/components/transport/report-review-controls";
 import { serializeCompletionReportForReview } from "@/lib/driver-trip/serializer";
+import { DashboardView } from "./dashboard-view";
+import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
+import { MasterTripTable, type MasterTripListItem } from "@/components/trips/master-trip-table";
+import "@/styles/master-table.css";
+import "@/app/transport/trips/trips-page.css";
 
 const TRIP_STATUSES: TripStatus[] = [
   "SCHEDULED",
@@ -29,10 +34,10 @@ const TRIP_STATUSES: TripStatus[] = [
 ];
 
 const tripStatusBadge: Record<TripStatus, string> = {
-  SCHEDULED: "bg-blue-50 text-blue-800 border-blue-200",
-  IN_PROGRESS: "bg-amber-50 text-amber-800 border-amber-200",
-  COMPLETED: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  CANCELLED: "bg-slate-100 text-slate-600 border-slate-200",
+  SCHEDULED: "trips-badge trips-badge-scheduled",
+  IN_PROGRESS: "trips-badge trips-badge-in-progress",
+  COMPLETED: "trips-badge trips-badge-completed",
+  CANCELLED: "trips-badge trips-badge-cancelled",
 };
 
 type PageProps = {
@@ -55,6 +60,66 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
 
   if (!hasAccess) notFound();
 
+  // Parse search params
+  const params = await searchParams;
+  
+  // Navigation items for transport section
+  const navItems = [
+    {
+      label: "Fleet Monitoring",
+      href: "/transport/monitoring",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Vehicles",
+      href: "/transport/vehicles",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M3 13l2-6h14l2 6v6h-2v-2H5v2H3v-6z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13h14M7 17h.01M17 17h.01" />
+        </svg>
+      ),
+    },
+    {
+      label: "Drivers",
+      href: "/transport/drivers",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Trips",
+      href: "/transport/trips",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+        </svg>
+      ),
+    },
+  ];
+  
+  // Show dashboard view by default (no tab, status, or search query)
+  if (!params.tab && !params.status && !params.q) {
+    return (
+      <main className="space-y-6 p-4 sm:p-6">
+        <MasterPageNavigation
+          items={navItems}
+          title="Trip Management"
+          description="Schedule and manage transportation requests, monitor active trips, and review driver reports"
+          organizationName={authContext.organizationName ?? undefined}
+        />
+        <DashboardView authContext={authContext} />
+      </main>
+    );
+  }
+
+  // Otherwise show detailed management view
   const organizationId = authContext.organizationId;
   const viewScope = getAuthorizedTripDepartmentScope(authContext, [
     PERMISSIONS.TRIPS_VIEW,
@@ -85,7 +150,6 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
     "viaTrip",
   );
 
-  const params = await searchParams;
   const activeTab =
     params.tab === "trips"
       ? "trips"
@@ -366,42 +430,42 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
         : Promise.resolve([]),
     ]);
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <p className="text-xs font-semibold tracking-wider text-blue-600 uppercase">
-            Transport Dispatch & Fleet Operations
-          </p>
-          <h1 className="mt-1 text-2xl font-bold text-slate-900">
-            Trip Scheduling & Driver Workflow Review
-          </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Schedule approved requests, monitor active journeys, and review driver interruption & completion reports.
-          </p>
-        </div>
+  // Transform trips data for master table
+  const masterTripsData: MasterTripListItem[] = trips.map((trip) => ({
+    id: trip.id,
+    reference: `TRIP-${trip.id.substring(0, 8)}`,
+    purpose: trip.transportationRequest.purpose,
+    origin: trip.transportationRequest.origin,
+    destination: trip.transportationRequest.destination,
+    scheduledDate: trip.scheduledStart,
+    status: trip.status,
+    departmentName: trip.transportationRequest.department.name,
+    vehicleRegistration: trip.vehicle.registrationNumber,
+    driverName: `${trip.driver.firstName} ${trip.driver.lastName}`,
+  }));
 
-        {(canViewVehicles || canViewDrivers) && (
-          <div className="flex flex-wrap gap-2">
-            {canViewVehicles && (
-              <Link
-                href="/transport/vehicles"
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Fleet Vehicles
-              </Link>
-            )}
-            {canViewDrivers && (
-              <Link
-                href="/transport/drivers"
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Drivers Directory
-              </Link>
-            )}
-          </div>
-        )}
-      </div>
+  return (
+    <main className="space-y-6 p-4 sm:p-6">
+      {/* Master Page Navigation */}
+      <MasterPageNavigation
+        items={navItems}
+        title="Trip Management"
+        description="Schedule and manage transportation requests, monitor active trips, and review driver reports"
+        organizationName={authContext.organizationName ?? undefined}
+      />
+
+      {/* Show master table when viewing trips tab */}
+      {activeTab === "trips" && (
+        <MasterTripTable
+          trips={masterTripsData}
+          canDispatch={hasAnyDispatch}
+          canView={true}
+        />
+      )}
+
+      {/* Keep existing content for other tabs */}
+      {activeTab !== "trips" && (
+        <div className="space-y-6">
 
       {/* KPI Strip */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -731,103 +795,7 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
           )
         )}
 
-        {/* TAB 2: Scheduled & Active Trips */}
-        {activeTab === "trips" && (
-          trips.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-10 text-center">
-              <p className="text-sm font-semibold text-slate-800">
-                No scheduled trips match the current filter.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                <thead>
-                  <tr className="text-xs font-semibold text-slate-500 uppercase">
-                    <th className="py-3 pr-4">Trip & Department</th>
-                    <th className="px-4 py-3">Assigned Vehicle</th>
-                    <th className="px-4 py-3">Assigned Driver</th>
-                    <th className="px-4 py-3">Scheduled Window (EAT)</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="py-3 pl-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {trips.map((trip) => (
-                    <tr key={trip.id} className="hover:bg-slate-50">
-                      <td className="py-3.5 pr-4">
-                        <Link
-                          href={`/transport/trips/${trip.id}`}
-                          className="font-semibold text-slate-900 hover:text-blue-600"
-                        >
-                          {trip.transportationRequest.purpose}
-                        </Link>
-                        <p className="text-xs text-slate-500">
-                          {trip.transportationRequest.department.name} •{" "}
-                          {trip.transportationRequest.origin} →{" "}
-                          {trip.transportationRequest.destination} (
-                          {trip.transportationRequest.passengerCount} pax)
-                        </p>
-                      </td>
-
-                      <td className="px-4 py-3.5 text-xs">
-                        <p className="font-semibold text-slate-900">
-                          {trip.vehicle.registrationNumber}
-                        </p>
-                        <p className="text-slate-500">
-                          {[trip.vehicle.make, trip.vehicle.model]
-                            .filter(Boolean)
-                            .join(" ") || "Fleet Vehicle"}
-                        </p>
-                      </td>
-
-                      <td className="px-4 py-3.5 text-xs">
-                        <p className="font-semibold text-slate-900">
-                          {trip.driver.firstName} {trip.driver.lastName}
-                        </p>
-                        {trip.driver.phone && (
-                          <p className="text-slate-500">{trip.driver.phone}</p>
-                        )}
-                      </td>
-
-                      <td className="px-4 py-3.5 text-xs text-slate-700">
-                        <div>{formatAddisDateTime(trip.scheduledStart)}</div>
-                        <div className="text-slate-400">
-                          to {formatAddisDateTime(trip.scheduledEnd)}
-                        </div>
-                      </td>
-
-                      <td className="px-4 py-3.5">
-                        <span
-                          className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tripStatusBadge[trip.status]}`}
-                        >
-                          {trip.status}
-                        </span>
-                      </td>
-
-                      <td className="py-3.5 pl-4 text-right text-xs font-semibold">
-                        <Link
-                          href={`/transport/trips/${trip.id}`}
-                          className="text-blue-600 hover:underline"
-                        >
-                          {trip.status === "SCHEDULED" &&
-                          hasScopedTripPermission(
-                            authContext,
-                            PERMISSIONS.TRIPS_DISPATCH,
-                            organizationId,
-                            trip.transportationRequest.departmentId,
-                          )
-                            ? "Manage / Reassign"
-                            : "View Details"}
-                        </Link>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )
-        )}
+        {/* TAB 2: Scheduled & Active Trips - Now using Master Table at top of page */}
 
         {/* TAB 3: Interruption Reports */}
         {activeTab === "interruptions" && (
@@ -935,6 +903,9 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
           )
         )}
       </div>
-    </div>
+      </div>
+      )}
+      {/* End of non-trips tabs content */}
+    </main>
   );
 }

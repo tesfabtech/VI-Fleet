@@ -6,6 +6,7 @@ import MaintenanceScheduleForm from "@/components/maintenance/schedule-form";
 import { getMaintenancePageState } from "@/lib/maintenance/access";
 import { prisma } from "@/lib/prisma";
 import { requirePermission, PERMISSIONS } from "@/lib/rbac";
+import "../../../../transport-detail-pages.css";
 
 export default async function EditMaintenanceSchedulePage({
   params,

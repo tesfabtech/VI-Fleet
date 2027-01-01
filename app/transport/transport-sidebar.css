@@ -1,0 +1,477 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   VI-FLEET TRANSPORT MANAGER SIDEBAR - REFERENCE DESIGN
+   ═══════════════════════════════════════════════════════════════════════════
+   
+   Based on: vi-fleet-dashboard-light-priority.html
+   
+   Features:
+   - Deep navy background (#152a45)
+   - Amber left indicator for active items (#e7a33c)
+   - Navy-blue hover background (#263c5a)
+   - Clean, premium enterprise appearance
+   - Smooth transitions
+   
+   Applied to BOTH light and dark modes
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────────────────────
+   SIDEBAR CONTAINER - Deep Navy Background
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Target aside directly with high specificity */
+aside,
+aside.hidden,
+aside.fixed,
+aside[class*="bg-white"] {
+  background: #152a45 !important;
+  background-color: #152a45 !important;
+  border-right-color: #1e3a5f !important;
+}
+
+/* Explicit overrides for both mobile and desktop */
+aside[class*="md:flex"],
+aside[class*="md:h-full"],
+aside[class*="md:w-64"] {
+  background: #152a45 !important;
+  background-color: #152a45 !important;
+}
+
+/* Mobile drawer specific */
+aside.w-72 {
+  background: #152a45 !important;
+  background-color: #152a45 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   BRAND HEADER
+   ─────────────────────────────────────────────────────────────────────────── */
+
+aside .border-b {
+  border-color: #1e3a5f !important;
+  background: transparent !important;
+}
+
+/* Logo container - subtle navy background */
+aside .rounded-xl.border.p-1 {
+  background: rgba(38, 60, 90, 0.4) !important;
+  border-color: #2a4a6f !important;
+}
+
+/* Mobile close button - match sidebar colors */
+aside button[aria-label="Close navigation menu"] {
+  background: transparent !important;
+  border-color: #2a4a6f !important;
+  color: #c8d3e1 !important;
+}
+
+aside button[aria-label="Close navigation menu"]:hover {
+  background: rgba(38, 60, 90, 0.5) !important;
+  color: #ffffff !important;
+}
+
+/* VI-Fleet logo text - target the brand text */
+aside .font-black {
+  color: #ffffff !important;
+}
+
+/* VI-Fleet "Fleet" part - amber accent */
+aside .font-black span {
+  color: #e7a33c !important;
+}
+
+/* Brand subtitle */
+aside p.text-xs,
+aside p.truncate {
+  color: #c8d3e1 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   NAVIGATION SECTION HEADERS - HIDDEN
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Hide section classification headers */
+aside nav + p,
+aside p.uppercase {
+  display: none !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   NAVIGATION ITEMS - Base State - IDENTICAL IN BOTH THEMES
+   ─────────────────────────────────────────────────────────────────────────── */
+
+aside nav a,
+aside nav a.vi-sidebar-link,
+aside nav div[aria-disabled] {
+  color: #c8d3e1 !important;
+  border-radius: 8px !important;
+  transition: background-color 0.2s ease, border-color 0.2s ease !important;
+  border-left: 4px solid transparent !important;
+}
+
+/* Navigation item icons */
+aside nav a svg,
+aside nav a .vi-sidebar-icon,
+aside nav div[aria-disabled] svg {
+  color: #c8d3e1 !important;
+}
+
+/* Navigation item text spans */
+aside nav a span,
+aside nav div[aria-disabled] span {
+  color: #c8d3e1 !important;
+}
+
+/* Fix any input fields, search boxes, or white backgrounds in sidebar */
+aside input,
+aside input[type="text"],
+aside input[type="search"],
+aside .bg-white:not(.rounded-full) {
+  background: rgba(38, 60, 90, 0.5) !important;
+  border-color: #2a4a6f !important;
+  color: #ffffff !important;
+}
+
+aside input::placeholder {
+  color: rgba(200, 211, 225, 0.6) !important;
+}
+
+/* Explicit dark mode overrides for base state */
+[data-vi-theme="dark"] aside nav a,
+[data-vi-theme="dark"] aside nav a.vi-sidebar-link,
+.dark aside nav a,
+.dark aside nav a.vi-sidebar-link {
+  color: #c8d3e1 !important;
+}
+
+[data-vi-theme="dark"] aside nav a svg,
+[data-vi-theme="dark"] aside nav a .vi-sidebar-icon,
+.dark aside nav a svg,
+.dark aside nav a .vi-sidebar-icon {
+  color: #c8d3e1 !important;
+}
+
+[data-vi-theme="dark"] aside nav a span:not(.rounded-full),
+.dark aside nav a span:not(.rounded-full) {
+  color: #c8d3e1 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   HOVER STATE - IDENTICAL IN BOTH THEMES
+   ─────────────────────────────────────────────────────────────────────────── */
+
+aside nav a:not([aria-current]):hover {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  color: #ffffff !important;
+}
+
+aside nav a:not([aria-current]):hover svg {
+  color: #ffffff !important;
+}
+
+aside nav a:not([aria-current]):hover span {
+  color: #ffffff !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   ACTIVE/PRESSED STATE - REMOVE TEMPORARY VISUAL EFFECTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Remove the temporary pressed/active state effect */
+aside nav a:active,
+aside nav a:not([aria-current]):active {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  transform: none !important;
+  box-shadow: none !important;
+  border: none !important;
+  border-left: 4px solid transparent !important;
+  outline: none !important;
+  opacity: 1 !important;
+}
+
+/* Prevent any visual change during click on inactive links */
+aside nav a:not([aria-current]):active {
+  background: #263c5a !important;
+  color: #ffffff !important;
+}
+
+aside nav a:not([aria-current]):active svg,
+aside nav a:not([aria-current]):active span {
+  color: #ffffff !important;
+}
+
+/* Keep active page items looking the same when clicked */
+aside nav a[aria-current="page"]:active,
+aside nav a.vi-sidebar-active:active {
+  background: #263c5a !important;
+  border-left: 4px solid #e7a33c !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+
+/* Force remove any browser default active states */
+aside nav a:active *,
+aside nav a:active span,
+aside nav a:active svg {
+  transform: none !important;
+  opacity: 1 !important;
+}
+
+/* Remove active state from all sidebar buttons and links */
+aside button:active,
+aside a:active {
+  transform: none !important;
+  box-shadow: none !important;
+  opacity: 1 !important;
+  outline: none !important;
+}
+
+/* Prevent focus-visible during active/click */
+aside nav a:focus:not(:focus-visible) {
+  outline: none !important;
+}
+
+/* Remove any Tailwind or browser default active states */
+aside nav a:active,
+aside nav a:active:focus {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+  background-color: #263c5a !important;
+}
+
+/* Ensure hover state is maintained during click for non-current pages */
+aside nav a:not([aria-current]):active:hover {
+  background: #263c5a !important;
+  color: #ffffff !important;
+}
+
+/* Explicit dark mode override for hover */
+[data-vi-theme="dark"] aside nav a:not([aria-current]):hover,
+.dark aside nav a:not([aria-current]):hover {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  color: #ffffff !important;
+}
+
+[data-vi-theme="dark"] aside nav a:not([aria-current]):hover svg,
+.dark aside nav a:not([aria-current]):hover svg {
+  color: #ffffff !important;
+}
+
+[data-vi-theme="dark"] aside nav a:not([aria-current]):hover span,
+.dark aside nav a:not([aria-current]):hover span {
+  color: #ffffff !important;
+}
+
+/* Force override light mode hover - prevent light backgrounds */
+[data-vi-theme="light"] aside nav a:not([aria-current]):hover {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  color: #ffffff !important;
+}
+
+[data-vi-theme="light"] aside nav a:not([aria-current]):hover svg,
+[data-vi-theme="light"] aside nav a:not([aria-current]):hover span {
+  color: #ffffff !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   ACTIVE NAVIGATION STATE - Amber Left Indicator
+   APPLIES TO BOTH LIGHT AND DARK MODE IDENTICALLY
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Target custom class for active state */
+aside nav a.vi-sidebar-active,
+aside nav a[aria-current="page"] {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  border-left: 4px solid #e7a33c !important;
+  border-left-color: #e7a33c !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+aside nav a.vi-sidebar-active span,
+aside nav a[aria-current="page"] span {
+  color: #ffffff !important;
+}
+
+aside nav a.vi-sidebar-active svg,
+aside nav a[aria-current="page"] svg {
+  color: #ffffff !important;
+}
+
+/* Active icon - custom class */
+aside nav .vi-sidebar-active-icon {
+  color: #ffffff !important;
+}
+
+/* Active indicator dot - amber in both themes - custom class */
+aside nav .vi-sidebar-active-dot,
+aside nav a.vi-sidebar-active .rounded-full,
+aside nav a[aria-current="page"] .rounded-full,
+aside nav a[aria-current="page"] span.rounded-full {
+  background: #e7a33c !important;
+  background-color: #e7a33c !important;
+}
+
+/* Override any Tailwind dark: variants on active items */
+[data-vi-theme="dark"] aside nav a.vi-sidebar-active,
+[data-vi-theme="dark"] aside nav a[aria-current="page"],
+.dark aside nav a.vi-sidebar-active,
+.dark aside nav a[aria-current="page"] {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  border-left: 4px solid #e7a33c !important;
+  border-left-color: #e7a33c !important;
+  color: #ffffff !important;
+}
+
+[data-vi-theme="dark"] aside nav a.vi-sidebar-active svg,
+[data-vi-theme="dark"] aside nav a[aria-current="page"] svg,
+.dark aside nav a.vi-sidebar-active svg,
+.dark aside nav a[aria-current="page"] svg {
+  color: #ffffff !important;
+}
+
+[data-vi-theme="dark"] aside nav a.vi-sidebar-active span,
+[data-vi-theme="dark"] aside nav a[aria-current="page"] span,
+.dark aside nav a.vi-sidebar-active span,
+.dark aside nav a[aria-current="page"] span {
+  color: #ffffff !important;
+}
+
+[data-vi-theme="dark"] aside nav .vi-sidebar-active-dot,
+[data-vi-theme="dark"] aside nav a.vi-sidebar-active .rounded-full,
+[data-vi-theme="dark"] aside nav a[aria-current="page"] .rounded-full,
+.dark aside nav .vi-sidebar-active-dot,
+.dark aside nav a.vi-sidebar-active .rounded-full,
+.dark aside nav a[aria-current="page"] .rounded-full {
+  background: #e7a33c !important;
+  background-color: #e7a33c !important;
+}
+
+/* Force override any bg-blue classes in light mode */
+[data-vi-theme="light"] aside nav a.vi-sidebar-active,
+[data-vi-theme="light"] aside nav a[aria-current="page"] {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   BOTTOM PROFILE SECTION - HIDE PROFILE CARD, KEEP SIGN OUT
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Override the white background on bottom section */
+aside .mt-auto,
+aside .border-t,
+aside div[class*="bg-white"] {
+  background: transparent !important;
+  background-color: transparent !important;
+  border-color: #1e3a5f !important;
+}
+
+/* Hide only the profile card (user info), not the entire section */
+aside .space-y-2 > div:first-child {
+  display: none !important;
+}
+
+/* Keep sign-out button visible and styled */
+aside button[type="button"] {
+  color: #ff9b93 !important;
+  display: flex !important;
+  width: 100% !important;
+}
+
+/* Fix sign-out button hover - use same dark navy as active links */
+aside button[type="button"]:hover:not(:disabled) {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  color: #ff9b93 !important;
+}
+
+/* Explicit overrides for both themes */
+[data-vi-theme="light"] aside button[type="button"]:hover:not(:disabled),
+[data-vi-theme="dark"] aside button[type="button"]:hover:not(:disabled),
+.dark aside button[type="button"]:hover:not(:disabled) {
+  background: #263c5a !important;
+  background-color: #263c5a !important;
+  color: #ff9b93 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   FIX ANY WHITE/LIGHT BACKGROUNDS IN SIDEBAR
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Remove any white backgrounds from sidebar elements */
+aside div[class*="bg-white"]:not(.rounded-full):not([role="dialog"]) {
+  background: rgba(38, 60, 90, 0.5) !important;
+  border-color: #2a4a6f !important;
+}
+
+/* Fix any light gray backgrounds */
+aside div[class*="bg-gray"],
+aside div[class*="bg-slate-50"],
+aside div[class*="bg-slate-100"] {
+  background: rgba(38, 60, 90, 0.3) !important;
+}
+
+/* Fix any card-like elements in sidebar */
+aside .rounded-xl:not(a):not(button):not(.rounded-full),
+aside .rounded-lg:not(a):not(button):not(.rounded-full) {
+  background: rgba(38, 60, 90, 0.5) !important;
+  border-color: #2a4a6f !important;
+}
+
+/* Ensure text in these elements is visible */
+aside div[class*="bg-white"] *:not(svg) {
+  color: #ffffff !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   DISABLED/COMING SOON ITEMS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+aside nav div[aria-disabled="true"] {
+  color: rgba(200, 211, 225, 0.4) !important;
+  cursor: not-allowed !important;
+}
+
+aside nav div[aria-disabled="true"] svg {
+  color: rgba(200, 211, 225, 0.3) !important;
+}
+
+aside nav div[aria-disabled="true"] .rounded {
+  background: rgba(38, 60, 90, 0.3) !important;
+  color: rgba(200, 211, 225, 0.5) !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   SCROLLBAR STYLING (for navigation area)
+   ─────────────────────────────────────────────────────────────────────────── */
+
+aside .overflow-y-auto::-webkit-scrollbar {
+  width: 6px;
+}
+
+aside .overflow-y-auto::-webkit-scrollbar-track {
+  background: rgba(30, 58, 95, 0.3);
+  border-radius: 3px;
+}
+
+aside .overflow-y-auto::-webkit-scrollbar-thumb {
+  background: rgba(200, 211, 225, 0.3);
+  border-radius: 3px;
+}
+
+aside .overflow-y-auto::-webkit-scrollbar-thumb:hover {
+  background: rgba(200, 211, 225, 0.5);
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   APPLIES TO BOTH LIGHT AND DARK MODE
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* All styles above apply to both themes - creating a consistent navy sidebar */

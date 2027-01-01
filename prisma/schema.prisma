@@ -403,6 +403,27 @@ enum AlertStatus {
   RESOLVED
 }
 
+enum VehicleEventType {
+  PROLONGED_IDLE
+  UNUSUAL_STOP
+  EXTENDED_INACTIVITY
+  SPEED_THRESHOLD_VIOLATION
+  GPS_OFFLINE_ALERT
+}
+
+enum VehicleEventStatus {
+  ACTIVE
+  RESOLVED
+  DISMISSED
+  ESCALATED
+}
+
+enum VehicleEventSeverity {
+  INFO
+  MEDIUM
+  CRITICAL
+}
+
 enum TripInterruptionReportStatus {
   PENDING_REVIEW
   IN_REVIEW
@@ -588,6 +609,7 @@ enum ArchiveAction {
   RESTORE
   HARD_DELETE
 }
+
 enum PushDevicePlatform {
   ANDROID
   IOS
@@ -651,6 +673,7 @@ enum EnergyAuditAction {
   REQUEST_CANCELLED
   REQUEST_FULFILLED
 }
+
 // ============================================================
 // ORGANIZATION
 // ============================================================
@@ -736,33 +759,36 @@ model Organization {
   locations             Location[]
   routeSnapshots        RouteSnapshot[]
 
-  approvalWorkflows               ApprovalWorkflow[]
-  approvalWorkflowVersions        ApprovalWorkflowVersion[]
-  approvalWorkflowInitiatingRoles ApprovalWorkflowInitiatingRole[]
-  approvalWorkflowStages          ApprovalWorkflowStage[]
-  approvalStageApprovers          ApprovalStageApprover[]
-  approvalWorkflowInstances       ApprovalWorkflowInstance[]
-  approvalWorkflowCycles          ApprovalWorkflowCycle[]
-  approvalStageInstances          ApprovalStageInstance[]
-  approvalDecisions               ApprovalDecision[]
-  approvalWorkflowEvents          ApprovalWorkflowEvent[]
-  workflowConfigAuditEvents       WorkflowConfigAuditEvent[]
-  archiveAuditEvents              ArchiveAuditEvent[]
-  mobileAuthSessions              MobileAuthSession[]
-  mobileRefreshTokens             MobileRefreshToken[]
+  approvalWorkflows                 ApprovalWorkflow[]
+  approvalWorkflowVersions          ApprovalWorkflowVersion[]
+  approvalWorkflowInitiatingRoles   ApprovalWorkflowInitiatingRole[]
+  approvalWorkflowStages            ApprovalWorkflowStage[]
+  approvalStageApprovers            ApprovalStageApprover[]
+  approvalWorkflowInstances         ApprovalWorkflowInstance[]
+  approvalWorkflowCycles            ApprovalWorkflowCycle[]
+  approvalStageInstances            ApprovalStageInstance[]
+  approvalDecisions                 ApprovalDecision[]
+  approvalWorkflowEvents            ApprovalWorkflowEvent[]
+  workflowConfigAuditEvents         WorkflowConfigAuditEvent[]
+  archiveAuditEvents                ArchiveAuditEvent[]
+  mobileAuthSessions                MobileAuthSession[]
+  mobileRefreshTokens               MobileRefreshToken[]
   operationalResponsibilityConfigs  OperationalResponsibilityConfig[]
-  maintenanceScheduleOccurrences   MaintenanceScheduleOccurrence[]
-  maintenanceExecutionEvents       MaintenanceExecutionEvent[]
-  expenditureReportRevisions       ExpenditureReportRevision[]
-  expenditureVerificationDecisions ExpenditureVerificationDecision[]
-  expenditureVerificationReports   ExpenditureVerificationReport[]
-  approvalCertificates             ApprovalCertificate[]
-  expenditureReportDistributions   ExpenditureReportDistribution[]
+  maintenanceScheduleOccurrences    MaintenanceScheduleOccurrence[]
+  maintenanceExecutionEvents        MaintenanceExecutionEvent[]
+  expenditureReportRevisions        ExpenditureReportRevision[]
+  expenditureVerificationDecisions  ExpenditureVerificationDecision[]
+  expenditureVerificationReports    ExpenditureVerificationReport[]
+  approvalCertificates              ApprovalCertificate[]
+  expenditureReportDistributions    ExpenditureReportDistribution[]
   expenditureReportDeliveryAttempts ExpenditureReportDeliveryAttempt[]
-  maintenanceCostReportParts       MaintenanceCostReportPartItem[]
-  statusHistory                    OrganizationStatusHistory[]
+  maintenanceCostReportParts        MaintenanceCostReportPartItem[]
+  statusHistory                     OrganizationStatusHistory[]
 
   application OrganizationApplication?
+
+  monitoringConfig OrganizationMonitoringConfig?
+  vehicleEvents    VehicleEvent[]
 
   @@map("organizations")
 }
@@ -998,10 +1024,10 @@ model User {
   department Department? @relation("UserDepartment", fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
   deletedBy  User?       @relation("UserDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
 
-  deletedUsers       User[]              @relation("UserDeletedBy")
-  deletedDepartments Department[]        @relation("DepartmentDeletedBy")
-  deletedRoles       OrganizationRole[]  @relation("RoleDeletedBy")
-  archiveAuditEvents ArchiveAuditEvent[] @relation("ArchiveAuditActor")
+  deletedUsers              User[]                     @relation("UserDeletedBy")
+  deletedDepartments        Department[]               @relation("DepartmentDeletedBy")
+  deletedRoles              OrganizationRole[]         @relation("RoleDeletedBy")
+  archiveAuditEvents        ArchiveAuditEvent[]        @relation("ArchiveAuditActor")
   rolePermissionAuditEvents RolePermissionAuditEvent[] @relation("RolePermissionAuditActor")
 
   driver Driver?
@@ -1049,44 +1075,47 @@ model User {
   reviewedTripCompletions   TripCompletionReport[]   @relation("TripCompletionReviewedBy")
   uploadedTripEvidence      TripEvidence[]           @relation("TripEvidenceUploadedBy")
 
-  createdApprovalWorkflows      ApprovalWorkflow[]          @relation("CreatedApprovalWorkflows")
-  deletedApprovalWorkflows      ApprovalWorkflow[]          @relation("ApprovalWorkflowDeletedBy")
-  publishedWorkflowVersions     ApprovalWorkflowVersion[]   @relation("PublishedWorkflowVersions")
-  deletedApprovalWorkflowStages ApprovalWorkflowStage[]     @relation("ApprovalWorkflowStageDeletedBy")
-  stageApproverAssignments      ApprovalStageApprover[]     @relation("StageApproverUser")
-  requestedWorkflowInstances    ApprovalWorkflowInstance[]  @relation("InstanceRequester")
-  cancelledWorkflowInstances    ApprovalWorkflowInstance[]  @relation("InstanceCancelledBy")
-  finalDecisionWorkflowInstances ApprovalWorkflowInstance[] @relation("InstanceFinalDecisionBy")
-  startedWorkflowCycles         ApprovalWorkflowCycle[]     @relation("WorkflowCycleStartedBy")
-  approvalDecisions             ApprovalDecision[]          @relation("ApprovalDecisions")
-  approvalWorkflowEvents        ApprovalWorkflowEvent[]     @relation("WorkflowEventActor")
-  workflowConfigAuditEvents     WorkflowConfigAuditEvent[]  @relation("WorkflowConfigAuditActor")
-  receivedAlerts                Alert[]                     @relation("AlertRecipient")
-  pushDeviceRegistrations       PushDeviceRegistration[]
-  pushDeliveries                PushDelivery[]              @relation("PushDeliveryRecipient")
-  createdDriverUnavailabilities DriverUnavailability[]      @relation("DriverUnavailabilityCreatedBy")
-  smartphoneTrackingSessions    SmartphoneTrackingSession[]
-  manualVehicleOverrides        VehicleTrackingState[]      @relation("VehicleTrackingManualOverrideBy")
-  gpsDeviceAuditEvents          GPSDeviceAuditEvent[]       @relation("GPSDeviceAuditActor")
-  requestedEnergyRequests       EnergyRequest[]             @relation("EnergyRequestRequestedBy")
-  reviewedEnergyRequests        EnergyRequest[]             @relation("EnergyRequestReviewedBy")
-  recordedEnergyUsage           EnergyUsageRecord[]         @relation("EnergyUsageRecordedBy")
-  updatedEnergyUsage            EnergyUsageRecord[]         @relation("EnergyUsageUpdatedBy")
-  energyAuditEvents             EnergyAuditEvent[]          @relation("EnergyAuditActor")
-  fuelSettingsUpdates           Organization[]              @relation("FuelSettingsUpdatedBy")
-  changedOrganizationStatuses   OrganizationStatusHistory[] @relation("OrganizationStatusChangedBy")
-  mobileAuthSessions            MobileAuthSession[]
-  authorizedPreventiveOccurrences MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceAuthorizedBy")
-  deferredPreventiveOccurrences   MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceDeferredBy")
-  issuedWorkOrderOccurrences      MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceWorkOrderIssuedBy")
-  reportedMaintenanceEvents       MaintenanceExecutionEvent[]     @relation("MaintenanceEventReportedBy")
-  confirmedMaintenanceEvents      MaintenanceExecutionEvent[]     @relation("MaintenanceEventConfirmedBy")
-  submittedExpenditureRevisions   ExpenditureReportRevision[]     @relation("ExpenditureRevisionSubmittedBy")
-  expenditureVerificationDecisions ExpenditureVerificationDecision[] @relation("ExpenditureDecisionBy")
-  expenditureVerificationReports   ExpenditureVerificationReport[]   @relation("ExpenditureReportGeneratedBy")
-  issuedApprovalCertificates       ApprovalCertificate[]             @relation("ApprovalCertificateIssuedBy")
-  expenditureReportDistributions   ExpenditureReportDistribution[]   @relation("ExpenditureReportRecipient")
+  createdApprovalWorkflows              ApprovalWorkflow[]                @relation("CreatedApprovalWorkflows")
+  deletedApprovalWorkflows              ApprovalWorkflow[]                @relation("ApprovalWorkflowDeletedBy")
+  publishedWorkflowVersions             ApprovalWorkflowVersion[]         @relation("PublishedWorkflowVersions")
+  deletedApprovalWorkflowStages         ApprovalWorkflowStage[]           @relation("ApprovalWorkflowStageDeletedBy")
+  stageApproverAssignments              ApprovalStageApprover[]           @relation("StageApproverUser")
+  requestedWorkflowInstances            ApprovalWorkflowInstance[]        @relation("InstanceRequester")
+  cancelledWorkflowInstances            ApprovalWorkflowInstance[]        @relation("InstanceCancelledBy")
+  finalDecisionWorkflowInstances        ApprovalWorkflowInstance[]        @relation("InstanceFinalDecisionBy")
+  startedWorkflowCycles                 ApprovalWorkflowCycle[]           @relation("WorkflowCycleStartedBy")
+  approvalDecisions                     ApprovalDecision[]                @relation("ApprovalDecisions")
+  approvalWorkflowEvents                ApprovalWorkflowEvent[]           @relation("WorkflowEventActor")
+  workflowConfigAuditEvents             WorkflowConfigAuditEvent[]        @relation("WorkflowConfigAuditActor")
+  receivedAlerts                        Alert[]                           @relation("AlertRecipient")
+  pushDeviceRegistrations               PushDeviceRegistration[]
+  pushDeliveries                        PushDelivery[]                    @relation("PushDeliveryRecipient")
+  createdDriverUnavailabilities         DriverUnavailability[]            @relation("DriverUnavailabilityCreatedBy")
+  smartphoneTrackingSessions            SmartphoneTrackingSession[]
+  manualVehicleOverrides                VehicleTrackingState[]            @relation("VehicleTrackingManualOverrideBy")
+  gpsDeviceAuditEvents                  GPSDeviceAuditEvent[]             @relation("GPSDeviceAuditActor")
+  requestedEnergyRequests               EnergyRequest[]                   @relation("EnergyRequestRequestedBy")
+  reviewedEnergyRequests                EnergyRequest[]                   @relation("EnergyRequestReviewedBy")
+  recordedEnergyUsage                   EnergyUsageRecord[]               @relation("EnergyUsageRecordedBy")
+  updatedEnergyUsage                    EnergyUsageRecord[]               @relation("EnergyUsageUpdatedBy")
+  energyAuditEvents                     EnergyAuditEvent[]                @relation("EnergyAuditActor")
+  fuelSettingsUpdates                   Organization[]                    @relation("FuelSettingsUpdatedBy")
+  changedOrganizationStatuses           OrganizationStatusHistory[]       @relation("OrganizationStatusChangedBy")
+  mobileAuthSessions                    MobileAuthSession[]
+  authorizedPreventiveOccurrences       MaintenanceScheduleOccurrence[]   @relation("PreventiveOccurrenceAuthorizedBy")
+  deferredPreventiveOccurrences         MaintenanceScheduleOccurrence[]   @relation("PreventiveOccurrenceDeferredBy")
+  issuedWorkOrderOccurrences            MaintenanceScheduleOccurrence[]   @relation("PreventiveOccurrenceWorkOrderIssuedBy")
+  reportedMaintenanceEvents             MaintenanceExecutionEvent[]       @relation("MaintenanceEventReportedBy")
+  confirmedMaintenanceEvents            MaintenanceExecutionEvent[]       @relation("MaintenanceEventConfirmedBy")
+  submittedExpenditureRevisions         ExpenditureReportRevision[]       @relation("ExpenditureRevisionSubmittedBy")
+  expenditureVerificationDecisions      ExpenditureVerificationDecision[] @relation("ExpenditureDecisionBy")
+  expenditureVerificationReports        ExpenditureVerificationReport[]   @relation("ExpenditureReportGeneratedBy")
+  issuedApprovalCertificates            ApprovalCertificate[]             @relation("ApprovalCertificateIssuedBy")
+  expenditureReportDistributions        ExpenditureReportDistribution[]   @relation("ExpenditureReportRecipient")
   configuredOperationalResponsibilities OperationalResponsibilityConfig[] @relation("OperationalResponsibilityUpdatedBy")
+
+  acknowledgedVehicleEvents VehicleEvent[] @relation("VehicleEventAcknowledgedBy")
+  dismissedVehicleEvents    VehicleEvent[] @relation("VehicleEventDismissedBy")
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -1181,21 +1210,21 @@ model OrganizationRole {
   createdBy    User?        @relation("CreatedRoles", fields: [organizationId, createdById], references: [organizationId, id], onDelete: Restrict)
   deletedBy    User?        @relation("RoleDeletedBy", fields: [deletedById], references: [id], onDelete: SetNull)
 
-  rolePermissions            RolePermission[]
-  rolePermissionOverrides    RolePermissionOverride[]
-  rolePermissionAuditEvents  RolePermissionAuditEvent[]
-  userAssignments            UserRoleAssignment[]
-  stageApproverAssignments   ApprovalStageApprover[]          @relation("StageApproverRole")
-  workflowInitiatingRoles    ApprovalWorkflowInitiatingRole[] @relation("WorkflowInitiatingRole")
-  initiatedWorkflowInstances ApprovalWorkflowInstance[]       @relation("WorkflowInstanceInitiatingRole")
-  matchedApprovalDecisions   ApprovalDecision[]               @relation("ApprovalDecisionMatchedRole")
-  finalResponsibleWorkflowVersions  ApprovalWorkflowVersion[] @relation("WorkflowVersionFinalResponsibleRole")
-  finalResponsibleWorkflowInstances ApprovalWorkflowInstance[] @relation("WorkflowInstanceFinalResponsibleRole")
-  evidenceVerificationWorkflowVersions  ApprovalWorkflowVersion[] @relation("WorkflowVersionEvidenceVerificationRole")
-  evidenceVerificationWorkflowInstances ApprovalWorkflowInstance[] @relation("WorkflowInstanceEvidenceVerificationRole")
+  rolePermissions                       RolePermission[]
+  rolePermissionOverrides               RolePermissionOverride[]
+  rolePermissionAuditEvents             RolePermissionAuditEvent[]
+  userAssignments                       UserRoleAssignment[]
+  stageApproverAssignments              ApprovalStageApprover[]           @relation("StageApproverRole")
+  workflowInitiatingRoles               ApprovalWorkflowInitiatingRole[]  @relation("WorkflowInitiatingRole")
+  initiatedWorkflowInstances            ApprovalWorkflowInstance[]        @relation("WorkflowInstanceInitiatingRole")
+  matchedApprovalDecisions              ApprovalDecision[]                @relation("ApprovalDecisionMatchedRole")
+  finalResponsibleWorkflowVersions      ApprovalWorkflowVersion[]         @relation("WorkflowVersionFinalResponsibleRole")
+  finalResponsibleWorkflowInstances     ApprovalWorkflowInstance[]        @relation("WorkflowInstanceFinalResponsibleRole")
+  evidenceVerificationWorkflowVersions  ApprovalWorkflowVersion[]         @relation("WorkflowVersionEvidenceVerificationRole")
+  evidenceVerificationWorkflowInstances ApprovalWorkflowInstance[]        @relation("WorkflowInstanceEvidenceVerificationRole")
   operationalResponsibilityConfigs      OperationalResponsibilityConfig[] @relation("OperationalResponsibilityRole")
   expenditureReportDistributions        ExpenditureReportDistribution[]   @relation("ExpenditureReportRecipientRole")
-  authorizedPreventiveOccurrences       MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceAuthorizedByRole")
+  authorizedPreventiveOccurrences       MaintenanceScheduleOccurrence[]   @relation("PreventiveOccurrenceAuthorizedByRole")
 
   @@unique([organizationId, id])
   @@index([organizationId, slug])
@@ -1355,10 +1384,10 @@ model Vehicle {
   currentOdometer    Decimal?               @map("current_odometer") @db.Decimal(12, 2)
 
   // Preventive maintenance mileage tracking
-  lastServiceOdometer    Decimal?   @map("last_service_odometer") @db.Decimal(12, 2)
-  serviceMileage         Decimal?   @map("service_mileage") @db.Decimal(12, 2)
-  nextServiceOdometer    Decimal?   @map("next_service_odometer") @db.Decimal(12, 2)
-  remainingMileage       Decimal?   @map("remaining_mileage") @db.Decimal(12, 2)
+  lastServiceOdometer        Decimal? @map("last_service_odometer") @db.Decimal(12, 2)
+  serviceMileage             Decimal? @map("service_mileage") @db.Decimal(12, 2)
+  nextServiceOdometer        Decimal? @map("next_service_odometer") @db.Decimal(12, 2)
+  remainingMileage           Decimal? @map("remaining_mileage") @db.Decimal(12, 2)
   remainingMileagePercentage Decimal? @map("remaining_mileage_percentage") @db.Decimal(6, 2)
 
   // Expected consumption baselines for intelligence reporting
@@ -1372,8 +1401,8 @@ model Vehicle {
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  organization               Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  preferredDrivers           Driver[]                    @relation("DriverPreferredVehicle")
+  organization               Organization                    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  preferredDrivers           Driver[]                        @relation("DriverPreferredVehicle")
   trips                      Trip[]
   gpsDevices                 GPSDevice[]
   gpsLocations               GPSLocation[]
@@ -1394,6 +1423,8 @@ model Vehicle {
   maintenanceCostReports     MaintenanceCostReport[]
   preventiveOccurrences      MaintenanceScheduleOccurrence[]
   alerts                     Alert[]
+
+  vehicleEvents VehicleEvent[]
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -1437,13 +1468,13 @@ model Driver {
   unavailabilities           DriverUnavailability[]
   smartphoneTrackingSessions SmartphoneTrackingSession[]
 
-  interruptionReports       TripInterruptionReport[]       @relation("TripInterruptionReportedBy")
-  completionReports         TripCompletionReport[]         @relation("TripCompletionSubmittedBy")
-  completionReportRevisions TripCompletionReportRevision[] @relation("TripCompletionRevisionSubmittedBy")
-  fuelRequests              FuelRequest[]                  @relation("FuelRequestDriver")
-  fuelPurchaseActions       FuelRequest[]                  @relation("FuelRequestPurchaseActionBy")
-  maintenanceRequests       MaintenanceRequest[]           @relation("MaintenanceRequestDriver")
-  maintenanceSchedules      MaintenanceSchedule[]          @relation("MaintenanceScheduleDriver")
+  interruptionReports       TripInterruptionReport[]        @relation("TripInterruptionReportedBy")
+  completionReports         TripCompletionReport[]          @relation("TripCompletionSubmittedBy")
+  completionReportRevisions TripCompletionReportRevision[]  @relation("TripCompletionRevisionSubmittedBy")
+  fuelRequests              FuelRequest[]                   @relation("FuelRequestDriver")
+  fuelPurchaseActions       FuelRequest[]                   @relation("FuelRequestPurchaseActionBy")
+  maintenanceRequests       MaintenanceRequest[]            @relation("MaintenanceRequestDriver")
+  maintenanceSchedules      MaintenanceSchedule[]           @relation("MaintenanceScheduleDriver")
   preventiveOccurrences     MaintenanceScheduleOccurrence[] @relation("PreventiveOccurrenceResolvedDriver")
 
   @@unique([organizationId, id])
@@ -1610,6 +1641,8 @@ model Trip {
   energyUsageRecords         EnergyUsageRecord[]
   fuelRequests               FuelRequest[]
   routeSnapshots             RouteSnapshot[]
+
+  vehicleEvents VehicleEvent[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, transportationRequestId])
@@ -1781,6 +1814,8 @@ model GPSDevice {
   activeInVehicleStates   VehicleTrackingState[] @relation("ActiveDeviceStates")
   overrideInVehicleStates VehicleTrackingState[] @relation("OverrideDeviceStates")
   auditEvents             GPSDeviceAuditEvent[]
+
+  vehicleEvents VehicleEvent[]
 
   @@unique([organizationId, id])
   @@index([organizationId])
@@ -2215,7 +2250,7 @@ model MaintenanceSchedule {
 
   driver Driver? @relation("MaintenanceScheduleDriver", fields: [driverId], references: [id], onDelete: SetNull)
 
-  maintenanceRequests MaintenanceRequest[] @relation("MaintenanceRequestLinkedSchedule")
+  maintenanceRequests MaintenanceRequest[]            @relation("MaintenanceRequestLinkedSchedule")
   occurrences         MaintenanceScheduleOccurrence[] @relation("ScheduleOccurrences")
 
   @@unique([organizationId, id])
@@ -2409,10 +2444,12 @@ model Alert {
 
   geofence Geofence? @relation(fields: [organizationId, geofenceId], references: [organizationId, id], onDelete: Restrict)
 
-  recipientUser User? @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
-  pushDeliveries PushDelivery[]
+  recipientUser          User?                              @relation("AlertRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  pushDeliveries         PushDelivery[]
   reportDistributions    ExpenditureReportDistribution[]    @relation("DistributionAlert")
   reportDeliveryAttempts ExpenditureReportDeliveryAttempt[] @relation("DeliveryAttemptAlert")
+
+  vehicleEvents VehicleEvent[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, idempotencyKey])
@@ -2422,6 +2459,97 @@ model Alert {
   @@index([organizationId, occurredAt(sort: Desc)])
   @@index([organizationId, vehicleId, occurredAt(sort: Desc)])
   @@map("alerts")
+}
+
+// ============================================================
+// VEHICLE MONITORING & EVENTS
+// ============================================================
+
+model OrganizationMonitoringConfig {
+  id             String @id @default(uuid()) @db.Uuid
+  organizationId String @unique @map("organization_id") @db.Uuid
+
+  prolongedIdleThresholdMinutes       Int  @default(15) @map("prolonged_idle_threshold_minutes")
+  maxIdleBeforeStopMinutes            Int  @default(5) @map("max_idle_before_stop_minutes")
+  idleContinuityWindowMinutes         Int  @default(10) @map("idle_continuity_window_minutes")
+  maxIdleDurationBeforeInactiveHours  Int  @default(2) @map("max_idle_duration_before_inactive_hours")
+  inactiveThresholdHours              Int  @default(24) @map("inactive_threshold_hours")
+  stopDurationThresholdMinutes        Int  @default(10) @map("stop_duration_threshold_minutes")
+  unusualStopDurationMinutes          Int  @default(60) @map("unusual_stop_duration_minutes")
+  offlineAlertThresholdMinutes        Int  @default(30) @map("offline_alert_threshold_minutes")
+  minDataDurationForStateMinutes      Int  @default(5) @map("min_data_duration_for_state_minutes")
+  speedThresholdKmh                   Int? @map("speed_threshold_kmh")
+  speedViolationDurationSeconds       Int  @default(10) @map("speed_violation_duration_seconds")
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@map("organization_monitoring_configs")
+}
+
+model VehicleEvent {
+  id             String  @id @default(uuid()) @db.Uuid
+  organizationId String  @map("organization_id") @db.Uuid
+  vehicleId      String  @map("vehicle_id") @db.Uuid
+  alertId        String? @map("alert_id") @db.Uuid
+
+  eventType VehicleEventType     @map("event_type")
+  status    VehicleEventStatus   @default(ACTIVE)
+  severity  VehicleEventSeverity @default(MEDIUM)
+
+  // Timing
+  startedAt      DateTime  @map("started_at") @db.Timestamptz(6)
+  detectedAt     DateTime  @default(now()) @map("detected_at") @db.Timestamptz(6)
+  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
+  acknowledgedAt DateTime? @map("acknowledged_at") @db.Timestamptz(6)
+  dismissedAt    DateTime? @map("dismissed_at") @db.Timestamptz(6)
+
+  // Location where event started/ended
+  startLatitude  Decimal? @map("start_latitude") @db.Decimal(10, 7)
+  startLongitude Decimal? @map("start_longitude") @db.Decimal(10, 7)
+  endLatitude    Decimal? @map("end_latitude") @db.Decimal(10, 7)
+  endLongitude   Decimal? @map("end_longitude") @db.Decimal(10, 7)
+
+  // Event measurements
+  durationMinutes Int?     @map("duration_minutes")
+  maxIdleMinutes  Int?     @map("max_idle_minutes")
+  maxSpeedKmh     Decimal? @map("max_speed_kmh") @db.Decimal(10, 2)
+
+  // Configuration and evidence
+  thresholdUsed   Json?   @map("threshold_used")
+  evidenceSummary String? @map("evidence_summary")
+
+  // Associations
+  tripId      String?        @map("trip_id") @db.Uuid
+  gpsDeviceId String?        @map("gps_device_id") @db.Uuid
+  sourceType  GPSSourceType? @map("source_type")
+
+  // Actions
+  acknowledgedById String? @map("acknowledged_by_id") @db.Uuid
+  dismissedById    String? @map("dismissed_by_id") @db.Uuid
+  dismissedReason  String? @map("dismissed_reason")
+
+  metadata Json?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle        Vehicle      @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  trip           Trip?        @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: SetNull)
+  gpsDevice      GPSDevice?   @relation(fields: [organizationId, gpsDeviceId], references: [organizationId, id], onDelete: SetNull)
+  alert          Alert?       @relation(fields: [alertId], references: [id], onDelete: SetNull)
+  acknowledgedBy User?        @relation("VehicleEventAcknowledgedBy", fields: [organizationId, acknowledgedById], references: [organizationId, id], onDelete: SetNull)
+  dismissedBy    User?        @relation("VehicleEventDismissedBy", fields: [organizationId, dismissedById], references: [organizationId, id], onDelete: SetNull)
+
+  @@unique([organizationId, id])
+  @@index([organizationId, vehicleId, startedAt(sort: Desc)])
+  @@index([status, detectedAt(sort: Desc)])
+  @@index([organizationId, eventType, status])
+  @@index([organizationId, tripId])
+  @@map("vehicle_events")
 }
 
 // ============================================================
@@ -2689,31 +2817,31 @@ model ApprovalWorkflow {
 // ============================================================
 
 model ApprovalWorkflowVersion {
-  id                        String                @id @default(uuid()) @db.Uuid
-  organizationId            String                @map("organization_id") @db.Uuid
-  workflowId                String                @map("workflow_id") @db.Uuid
-  versionNumber             Int                   @map("version_number")
-  status                    WorkflowVersionStatus @default(DRAFT)
-  restrictToInitiatingRoles Boolean               @default(false) @map("restrict_to_initiating_roles")
-  finalResponsibleRoleId    String?               @map("final_responsible_role_id") @db.Uuid
-  evidenceVerificationRoleId String?              @map("evidence_verification_role_id") @db.Uuid
-  publishedAt               DateTime?             @map("published_at") @db.Timestamptz(6)
-  publishedById             String?               @map("published_by_id") @db.Uuid
-  archivedAt                DateTime?             @map("archived_at") @db.Timestamptz(6)
-  createdAt                 DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                 DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                         String                @id @default(uuid()) @db.Uuid
+  organizationId             String                @map("organization_id") @db.Uuid
+  workflowId                 String                @map("workflow_id") @db.Uuid
+  versionNumber              Int                   @map("version_number")
+  status                     WorkflowVersionStatus @default(DRAFT)
+  restrictToInitiatingRoles  Boolean               @default(false) @map("restrict_to_initiating_roles")
+  finalResponsibleRoleId     String?               @map("final_responsible_role_id") @db.Uuid
+  evidenceVerificationRoleId String?               @map("evidence_verification_role_id") @db.Uuid
+  publishedAt                DateTime?             @map("published_at") @db.Timestamptz(6)
+  publishedById              String?               @map("published_by_id") @db.Uuid
+  archivedAt                 DateTime?             @map("archived_at") @db.Timestamptz(6)
+  createdAt                  DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization         Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  workflow             ApprovalWorkflow                 @relation("WorkflowVersions", fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Cascade)
-  publishedBy          User?                            @relation("PublishedWorkflowVersions", fields: [organizationId, publishedById], references: [organizationId, id], onDelete: Restrict)
-  finalResponsibleRole OrganizationRole?                @relation("WorkflowVersionFinalResponsibleRole", fields: [organizationId, finalResponsibleRoleId], references: [organizationId, id], onDelete: Restrict)
-  evidenceVerificationRole OrganizationRole?            @relation("WorkflowVersionEvidenceVerificationRole", fields: [organizationId, evidenceVerificationRoleId], references: [organizationId, id], onDelete: Restrict)
-  initiatingRoles      ApprovalWorkflowInitiatingRole[]
-  stages               ApprovalWorkflowStage[]
-  instances            ApprovalWorkflowInstance[]
-  cycles               ApprovalWorkflowCycle[]
-  currentInWorkflows   ApprovalWorkflow[]               @relation("CurrentWorkflowVersion")
-  configAuditEvents    WorkflowConfigAuditEvent[]
+  organization             Organization                     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflow                 ApprovalWorkflow                 @relation("WorkflowVersions", fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Cascade)
+  publishedBy              User?                            @relation("PublishedWorkflowVersions", fields: [organizationId, publishedById], references: [organizationId, id], onDelete: Restrict)
+  finalResponsibleRole     OrganizationRole?                @relation("WorkflowVersionFinalResponsibleRole", fields: [organizationId, finalResponsibleRoleId], references: [organizationId, id], onDelete: Restrict)
+  evidenceVerificationRole OrganizationRole?                @relation("WorkflowVersionEvidenceVerificationRole", fields: [organizationId, evidenceVerificationRoleId], references: [organizationId, id], onDelete: Restrict)
+  initiatingRoles          ApprovalWorkflowInitiatingRole[]
+  stages                   ApprovalWorkflowStage[]
+  instances                ApprovalWorkflowInstance[]
+  cycles                   ApprovalWorkflowCycle[]
+  currentInWorkflows       ApprovalWorkflow[]               @relation("CurrentWorkflowVersion")
+  configAuditEvents        WorkflowConfigAuditEvent[]
 
   @@unique([organizationId, id])
   @@unique([workflowId, id])
@@ -2809,50 +2937,50 @@ model ApprovalStageApprover {
 // ============================================================
 
 model ApprovalWorkflowInstance {
-  id                                String                         @id @default(uuid()) @db.Uuid
-  organizationId                    String                         @map("organization_id") @db.Uuid
-  workflowId                        String                         @map("workflow_id") @db.Uuid
-  workflowVersionId                 String                         @map("workflow_version_id") @db.Uuid
-  entityType                        String                         @map("entity_type") @db.VarChar(100)
-  entityId                          String                         @map("entity_id") @db.VarChar(100)
-  category                          TransportationRequestCategory?
-  initiatingRoleId                  String?                        @map("initiating_role_id") @db.Uuid
-  departmentId                      String?                        @map("department_id") @db.Uuid
-  requesterId                       String                         @map("requester_id") @db.Uuid
-  currentStageId                    String?                        @map("current_stage_id") @db.Uuid
-  currentCycleNumber                Int                            @default(1) @map("current_cycle_number")
-  status                            WorkflowInstanceStatus         @default(PENDING)
-  finalResponsibleRoleId            String?                        @map("final_responsible_role_id") @db.Uuid
-  evidenceVerificationRoleId        String?                        @map("evidence_verification_role_id") @db.Uuid
-  finalResponsibilityEnteredAt      DateTime?                      @map("final_responsibility_entered_at") @db.Timestamptz(6)
-  finalDecisionById                 String?                        @map("final_decision_by_id") @db.Uuid
-  finalDecisionType                 ApprovalDecisionType?          @map("final_decision_type")
-  finalDecisionComment              String?                        @map("final_decision_comment")
-  finalDecisionAt                   DateTime?                      @map("final_decision_at") @db.Timestamptz(6)
-  finalResponsibilityBlockedReason  String?                        @map("final_responsibility_blocked_reason")
-  startedAt                         DateTime                       @default(now()) @map("started_at") @db.Timestamptz(6)
-  completedAt                       DateTime?                      @map("completed_at") @db.Timestamptz(6)
-  cancellationReason                String?                        @map("cancellation_reason")
-  cancelledById                     String?                        @map("cancelled_by_id") @db.Uuid
-  cancelledAt                       DateTime?                      @map("cancelled_at") @db.Timestamptz(6)
-  createdAt                         DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                         DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                               String                         @id @default(uuid()) @db.Uuid
+  organizationId                   String                         @map("organization_id") @db.Uuid
+  workflowId                       String                         @map("workflow_id") @db.Uuid
+  workflowVersionId                String                         @map("workflow_version_id") @db.Uuid
+  entityType                       String                         @map("entity_type") @db.VarChar(100)
+  entityId                         String                         @map("entity_id") @db.VarChar(100)
+  category                         TransportationRequestCategory?
+  initiatingRoleId                 String?                        @map("initiating_role_id") @db.Uuid
+  departmentId                     String?                        @map("department_id") @db.Uuid
+  requesterId                      String                         @map("requester_id") @db.Uuid
+  currentStageId                   String?                        @map("current_stage_id") @db.Uuid
+  currentCycleNumber               Int                            @default(1) @map("current_cycle_number")
+  status                           WorkflowInstanceStatus         @default(PENDING)
+  finalResponsibleRoleId           String?                        @map("final_responsible_role_id") @db.Uuid
+  evidenceVerificationRoleId       String?                        @map("evidence_verification_role_id") @db.Uuid
+  finalResponsibilityEnteredAt     DateTime?                      @map("final_responsibility_entered_at") @db.Timestamptz(6)
+  finalDecisionById                String?                        @map("final_decision_by_id") @db.Uuid
+  finalDecisionType                ApprovalDecisionType?          @map("final_decision_type")
+  finalDecisionComment             String?                        @map("final_decision_comment")
+  finalDecisionAt                  DateTime?                      @map("final_decision_at") @db.Timestamptz(6)
+  finalResponsibilityBlockedReason String?                        @map("final_responsibility_blocked_reason")
+  startedAt                        DateTime                       @default(now()) @map("started_at") @db.Timestamptz(6)
+  completedAt                      DateTime?                      @map("completed_at") @db.Timestamptz(6)
+  cancellationReason               String?                        @map("cancellation_reason")
+  cancelledById                    String?                        @map("cancelled_by_id") @db.Uuid
+  cancelledAt                      DateTime?                      @map("cancelled_at") @db.Timestamptz(6)
+  createdAt                        DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                        DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization         Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  workflow             ApprovalWorkflow        @relation(fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Restrict)
-  workflowVersion      ApprovalWorkflowVersion @relation(fields: [workflowId, workflowVersionId], references: [workflowId, id], onDelete: Restrict)
-  initiatingRole       OrganizationRole?       @relation("WorkflowInstanceInitiatingRole", fields: [organizationId, initiatingRoleId], references: [organizationId, id], onDelete: Restrict)
-  finalResponsibleRole OrganizationRole?       @relation("WorkflowInstanceFinalResponsibleRole", fields: [organizationId, finalResponsibleRoleId], references: [organizationId, id], onDelete: Restrict)
-  evidenceVerificationRole OrganizationRole?   @relation("WorkflowInstanceEvidenceVerificationRole", fields: [organizationId, evidenceVerificationRoleId], references: [organizationId, id], onDelete: Restrict)
-  department           Department?             @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
-  requester            User                    @relation("InstanceRequester", fields: [organizationId, requesterId], references: [organizationId, id], onDelete: Restrict)
-  finalDecisionBy      User?                   @relation("InstanceFinalDecisionBy", fields: [organizationId, finalDecisionById], references: [organizationId, id], onDelete: Restrict)
-  cancelledBy          User?                   @relation("InstanceCancelledBy", fields: [organizationId, cancelledById], references: [organizationId, id], onDelete: Restrict)
-  cycles               ApprovalWorkflowCycle[]
-  stageInstances       ApprovalStageInstance[]
-  decisions            ApprovalDecision[]
-  events               ApprovalWorkflowEvent[]
-  approvalCertificates ApprovalCertificate[]
+  organization             Organization            @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  workflow                 ApprovalWorkflow        @relation(fields: [organizationId, workflowId], references: [organizationId, id], onDelete: Restrict)
+  workflowVersion          ApprovalWorkflowVersion @relation(fields: [workflowId, workflowVersionId], references: [workflowId, id], onDelete: Restrict)
+  initiatingRole           OrganizationRole?       @relation("WorkflowInstanceInitiatingRole", fields: [organizationId, initiatingRoleId], references: [organizationId, id], onDelete: Restrict)
+  finalResponsibleRole     OrganizationRole?       @relation("WorkflowInstanceFinalResponsibleRole", fields: [organizationId, finalResponsibleRoleId], references: [organizationId, id], onDelete: Restrict)
+  evidenceVerificationRole OrganizationRole?       @relation("WorkflowInstanceEvidenceVerificationRole", fields: [organizationId, evidenceVerificationRoleId], references: [organizationId, id], onDelete: Restrict)
+  department               Department?             @relation(fields: [organizationId, departmentId], references: [organizationId, id], onDelete: Restrict)
+  requester                User                    @relation("InstanceRequester", fields: [organizationId, requesterId], references: [organizationId, id], onDelete: Restrict)
+  finalDecisionBy          User?                   @relation("InstanceFinalDecisionBy", fields: [organizationId, finalDecisionById], references: [organizationId, id], onDelete: Restrict)
+  cancelledBy              User?                   @relation("InstanceCancelledBy", fields: [organizationId, cancelledById], references: [organizationId, id], onDelete: Restrict)
+  cycles                   ApprovalWorkflowCycle[]
+  stageInstances           ApprovalStageInstance[]
+  decisions                ApprovalDecision[]
+  events                   ApprovalWorkflowEvent[]
+  approvalCertificates     ApprovalCertificate[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, entityType, entityId])
@@ -2884,11 +3012,11 @@ model ApprovalWorkflowCycle {
   createdAt           DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  instance        ApprovalWorkflowInstance @relation(fields: [organizationId, instanceId], references: [organizationId, id], onDelete: Cascade)
-  workflowVersion ApprovalWorkflowVersion  @relation(fields: [organizationId, workflowVersionId], references: [organizationId, id], onDelete: Restrict)
-  startedBy       User                     @relation("WorkflowCycleStartedBy", fields: [organizationId, startedById], references: [organizationId, id], onDelete: Restrict)
-  stageInstances  ApprovalStageInstance[]
+  organization        Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  instance            ApprovalWorkflowInstance @relation(fields: [organizationId, instanceId], references: [organizationId, id], onDelete: Cascade)
+  workflowVersion     ApprovalWorkflowVersion  @relation(fields: [organizationId, workflowVersionId], references: [organizationId, id], onDelete: Restrict)
+  startedBy           User                     @relation("WorkflowCycleStartedBy", fields: [organizationId, startedById], references: [organizationId, id], onDelete: Restrict)
+  stageInstances      ApprovalStageInstance[]
   approvalCertificate ApprovalCertificate?
 
   @@unique([organizationId, id])
@@ -2937,19 +3065,19 @@ model ApprovalStageInstance {
 // ============================================================
 
 model ApprovalDecision {
-  id              String               @id @default(uuid()) @db.Uuid
-  organizationId  String               @map("organization_id") @db.Uuid
-  instanceId      String               @map("instance_id") @db.Uuid
-  stageInstanceId String               @map("stage_instance_id") @db.Uuid
-  cycleNumber     Int                  @default(1) @map("cycle_number")
+  id                      String               @id @default(uuid()) @db.Uuid
+  organizationId          String               @map("organization_id") @db.Uuid
+  instanceId              String               @map("instance_id") @db.Uuid
+  stageInstanceId         String               @map("stage_instance_id") @db.Uuid
+  cycleNumber             Int                  @default(1) @map("cycle_number")
   approverId              String               @map("approver_id") @db.Uuid
   matchedRoleId           String?              @map("matched_role_id") @db.Uuid
   approverNameSnapshot    String?              @map("approver_name_snapshot") @db.VarChar(200)
   matchedRoleNameSnapshot String?              @map("matched_role_name_snapshot") @db.VarChar(150)
   decisionType            ApprovalDecisionType @map("decision_type")
-  comment         String?
-  decidedAt       DateTime             @default(now()) @map("decided_at") @db.Timestamptz(6)
-  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  comment                 String?
+  decidedAt               DateTime             @default(now()) @map("decided_at") @db.Timestamptz(6)
+  createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
 
   organization  Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   instance      ApprovalWorkflowInstance @relation(fields: [organizationId, instanceId], references: [organizationId, id], onDelete: Cascade)
@@ -3087,45 +3215,45 @@ model FuelRecord {
 // ============================================================
 
 model FuelRequest {
-  id                    String            @id @default(uuid()) @db.Uuid
-  organizationId        String            @map("organization_id") @db.Uuid
-  vehicleId             String            @map("vehicle_id") @db.Uuid
-  driverId              String?           @map("driver_id") @db.Uuid
-  tripId                String?           @map("trip_id") @db.Uuid
-  requestType           FuelRequestType   @map("request_type")
-  fuelType              FuelType          @map("fuel_type")
-  estimatedLiters       Decimal           @map("estimated_liters") @db.Decimal(10, 3)
-  estimatedUnitPrice    Decimal?          @map("estimated_unit_price") @db.Decimal(10, 4)
-  estimatedTotalCost    Decimal           @map("estimated_total_cost") @db.Decimal(12, 2)
-  currentOdometer       Decimal?          @map("current_odometer") @db.Decimal(12, 2)
-  distanceKm            Decimal?          @map("distance_km") @db.Decimal(12, 2)
-  consumptionRate       Decimal?          @map("consumption_rate") @db.Decimal(12, 4)
-  consumptionRateSource String?           @map("consumption_rate_source") @db.VarChar(100)
-  calculationSnapshot   Json?             @map("calculation_snapshot") @db.JsonB
-  purpose               String            @db.VarChar(200)
-  requestedDate         DateTime          @map("requested_date") @db.Timestamptz(6)
-  status               FuelRequestStatus          @default(PENDING) @map("status")
-  lifecycleStage       OperationalLifecycleStage? @map("lifecycle_stage")
-  approvedById         String?                    @map("approved_by_id") @db.Uuid
-  approvedAt            DateTime?         @map("approved_at") @db.Timestamptz(6)
-  rejectionReason       String?           @map("rejection_reason") @db.VarChar(500)
-  purchaseActionAt       DateTime?         @map("purchase_action_at") @db.Timestamptz(6)
-  purchaseActionById     String?           @map("purchase_action_by_id") @db.Uuid
-  purchaseActionByUserId String?           @map("purchase_action_by_user_id") @db.Uuid
-  requestedById         String            @map("requested_by_id") @db.Uuid
-  idempotencyKey        String?           @unique @map("idempotency_key") @db.VarChar(255)
-  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt             DateTime?         @map("deleted_at") @db.Timestamptz(6)
+  id                     String                     @id @default(uuid()) @db.Uuid
+  organizationId         String                     @map("organization_id") @db.Uuid
+  vehicleId              String                     @map("vehicle_id") @db.Uuid
+  driverId               String?                    @map("driver_id") @db.Uuid
+  tripId                 String?                    @map("trip_id") @db.Uuid
+  requestType            FuelRequestType            @map("request_type")
+  fuelType               FuelType                   @map("fuel_type")
+  estimatedLiters        Decimal                    @map("estimated_liters") @db.Decimal(10, 3)
+  estimatedUnitPrice     Decimal?                   @map("estimated_unit_price") @db.Decimal(10, 4)
+  estimatedTotalCost     Decimal                    @map("estimated_total_cost") @db.Decimal(12, 2)
+  currentOdometer        Decimal?                   @map("current_odometer") @db.Decimal(12, 2)
+  distanceKm             Decimal?                   @map("distance_km") @db.Decimal(12, 2)
+  consumptionRate        Decimal?                   @map("consumption_rate") @db.Decimal(12, 4)
+  consumptionRateSource  String?                    @map("consumption_rate_source") @db.VarChar(100)
+  calculationSnapshot    Json?                      @map("calculation_snapshot") @db.JsonB
+  purpose                String                     @db.VarChar(200)
+  requestedDate          DateTime                   @map("requested_date") @db.Timestamptz(6)
+  status                 FuelRequestStatus          @default(PENDING) @map("status")
+  lifecycleStage         OperationalLifecycleStage? @map("lifecycle_stage")
+  approvedById           String?                    @map("approved_by_id") @db.Uuid
+  approvedAt             DateTime?                  @map("approved_at") @db.Timestamptz(6)
+  rejectionReason        String?                    @map("rejection_reason") @db.VarChar(500)
+  purchaseActionAt       DateTime?                  @map("purchase_action_at") @db.Timestamptz(6)
+  purchaseActionById     String?                    @map("purchase_action_by_id") @db.Uuid
+  purchaseActionByUserId String?                    @map("purchase_action_by_user_id") @db.Uuid
+  requestedById          String                     @map("requested_by_id") @db.Uuid
+  idempotencyKey         String?                    @unique @map("idempotency_key") @db.VarChar(255)
+  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt              DateTime?                  @map("deleted_at") @db.Timestamptz(6)
 
-  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  vehicle          Vehicle             @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
-  driver           Driver?             @relation("FuelRequestDriver", fields: [organizationId, driverId], references: [organizationId, id], onDelete: SetNull)
-  trip             Trip?               @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: SetNull)
-  requestedBy      User                @relation("FuelRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
-  approvedBy       User?               @relation("FuelRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  purchaseActionBy     Driver?             @relation("FuelRequestPurchaseActionBy", fields: [organizationId, purchaseActionById], references: [organizationId, id], onDelete: SetNull)
-  purchaseActionByUser User?               @relation("FuelRequestPurchaseActionByUser", fields: [purchaseActionByUserId], references: [id], onDelete: SetNull)
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle              Vehicle               @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  driver               Driver?               @relation("FuelRequestDriver", fields: [organizationId, driverId], references: [organizationId, id], onDelete: SetNull)
+  trip                 Trip?                 @relation(fields: [organizationId, tripId], references: [organizationId, id], onDelete: SetNull)
+  requestedBy          User                  @relation("FuelRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
+  approvedBy           User?                 @relation("FuelRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  purchaseActionBy     Driver?               @relation("FuelRequestPurchaseActionBy", fields: [organizationId, purchaseActionById], references: [organizationId, id], onDelete: SetNull)
+  purchaseActionByUser User?                 @relation("FuelRequestPurchaseActionByUser", fields: [purchaseActionByUserId], references: [id], onDelete: SetNull)
   purchaseReport       FuelPurchaseReport?   @relation("FuelRequestPurchaseReport")
   approvalCertificates ApprovalCertificate[] @relation("FuelRequestApprovalCertificates")
 
@@ -3141,39 +3269,39 @@ model FuelRequest {
 // ============================================================
 
 model FuelPurchaseReport {
-  id                 String               @id @default(uuid()) @db.Uuid
-  organizationId     String               @map("organization_id") @db.Uuid
-  fuelRequestId      String               @map("fuel_request_id") @db.Uuid
-  vehicleId          String               @map("vehicle_id") @db.Uuid
-  fuelRecordId       String?              @map("fuel_record_id") @db.Uuid
-  actualLiters       Decimal              @map("actual_liters") @db.Decimal(10, 3)
-  actualUnitPrice    Decimal              @map("actual_unit_price") @db.Decimal(10, 4)
-  actualTotalCost    Decimal              @map("actual_total_cost") @db.Decimal(12, 2)
-  actualOdometer     Decimal?             @map("actual_odometer") @db.Decimal(12, 2)
-  transactionDate    DateTime             @map("transaction_date") @db.Timestamptz(6)
+  id                    String               @id @default(uuid()) @db.Uuid
+  organizationId        String               @map("organization_id") @db.Uuid
+  fuelRequestId         String               @map("fuel_request_id") @db.Uuid
+  vehicleId             String               @map("vehicle_id") @db.Uuid
+  fuelRecordId          String?              @map("fuel_record_id") @db.Uuid
+  actualLiters          Decimal              @map("actual_liters") @db.Decimal(10, 3)
+  actualUnitPrice       Decimal              @map("actual_unit_price") @db.Decimal(10, 4)
+  actualTotalCost       Decimal              @map("actual_total_cost") @db.Decimal(12, 2)
+  actualOdometer        Decimal?             @map("actual_odometer") @db.Decimal(12, 2)
+  transactionDate       DateTime             @map("transaction_date") @db.Timestamptz(6)
   stationProvider       String?              @map("station_provider") @db.VarChar(200)
   supplierPhone         String?              @map("supplier_phone") @db.VarChar(50)
   receiptNumber         String?              @map("receipt_number") @db.VarChar(100)
   paymentReference      String?              @map("payment_reference") @db.VarChar(200)
   currentRevisionNumber Int                  @default(0) @map("current_revision_number")
   status                PurchaseReportStatus @default(SUBMITTED) @map("status")
-  submittedById      String               @map("submitted_by_id") @db.Uuid
-  submittedAt        DateTime             @default(now()) @map("submitted_at") @db.Timestamptz(6)
-  verifiedById       String?              @map("verified_by_id") @db.Uuid
-  verifiedAt         DateTime?            @map("verified_at") @db.Timestamptz(6)
-  verificationStatus VerificationStatus   @default(PENDING) @map("verification_status")
-  verificationNotes  String?              @map("verification_notes") @db.VarChar(1000)
-  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt          DateTime?            @map("deleted_at") @db.Timestamptz(6)
+  submittedById         String               @map("submitted_by_id") @db.Uuid
+  submittedAt           DateTime             @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  verifiedById          String?              @map("verified_by_id") @db.Uuid
+  verifiedAt            DateTime?            @map("verified_at") @db.Timestamptz(6)
+  verificationStatus    VerificationStatus   @default(PENDING) @map("verification_status")
+  verificationNotes     String?              @map("verification_notes") @db.VarChar(1000)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?            @map("deleted_at") @db.Timestamptz(6)
 
-  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  fuelRequest  FuelRequest           @relation("FuelRequestPurchaseReport", fields: [organizationId, fuelRequestId], references: [organizationId, id], onDelete: Restrict)
-  vehicle      Vehicle               @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
-  fuelRecord   FuelRecord?           @relation("FuelPurchaseReportFuelRecords", fields: [organizationId, fuelRecordId], references: [organizationId, id], onDelete: SetNull)
-  submittedBy  User                  @relation("FuelPurchaseReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
-  verifiedBy   User?                 @relation("FuelPurchaseReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
-  evidence     ExpenditureEvidence[]       @relation("ExpenditureEvidenceFuelPurchaseReport")
+  organization        Organization                    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  fuelRequest         FuelRequest                     @relation("FuelRequestPurchaseReport", fields: [organizationId, fuelRequestId], references: [organizationId, id], onDelete: Restrict)
+  vehicle             Vehicle                         @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  fuelRecord          FuelRecord?                     @relation("FuelPurchaseReportFuelRecords", fields: [organizationId, fuelRecordId], references: [organizationId, id], onDelete: SetNull)
+  submittedBy         User                            @relation("FuelPurchaseReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
+  verifiedBy          User?                           @relation("FuelPurchaseReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  evidence            ExpenditureEvidence[]           @relation("ExpenditureEvidenceFuelPurchaseReport")
   revisions           ExpenditureReportRevision[]     @relation("FuelReportRevisions")
   verificationReports ExpenditureVerificationReport[] @relation("FuelVerificationReports")
 
@@ -3224,19 +3352,19 @@ model MaintenanceRequest {
   updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt            DateTime?                  @map("deleted_at") @db.Timestamptz(6)
 
-  organization      Organization           @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  vehicle           Vehicle                @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
-  requestedBy       User                   @relation("MaintenanceRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
-  beneficiary       User?                  @relation("MaintenanceRequestBeneficiary", fields: [organizationId, beneficiaryId], references: [organizationId, id], onDelete: SetNull)
-  driver            Driver?                @relation("MaintenanceRequestDriver", fields: [organizationId, driverId], references: [organizationId, id], onDelete: SetNull)
-  assignedPersonnel User?                  @relation("MaintenanceRequestAssignedPersonnel", fields: [organizationId, assignedPersonnelId], references: [organizationId, id], onDelete: SetNull)
-  approvedBy        User?                  @relation("MaintenanceRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
-  linkedSchedule    MaintenanceSchedule?   @relation("MaintenanceRequestLinkedSchedule", fields: [organizationId, linkedScheduleId], references: [organizationId, id], onDelete: SetNull)
-  linkedRecord      MaintenanceRecord?     @relation("MaintenanceRequestToRecord", fields: [organizationId, linkedRecordId], references: [organizationId, id], onDelete: SetNull)
-  costReport        MaintenanceCostReport? @relation("MaintenanceRequestCostReport")
+  organization         Organization                   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  vehicle              Vehicle                        @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  requestedBy          User                           @relation("MaintenanceRequestRequestedBy", fields: [organizationId, requestedById], references: [organizationId, id], onDelete: Restrict)
+  beneficiary          User?                          @relation("MaintenanceRequestBeneficiary", fields: [organizationId, beneficiaryId], references: [organizationId, id], onDelete: SetNull)
+  driver               Driver?                        @relation("MaintenanceRequestDriver", fields: [organizationId, driverId], references: [organizationId, id], onDelete: SetNull)
+  assignedPersonnel    User?                          @relation("MaintenanceRequestAssignedPersonnel", fields: [organizationId, assignedPersonnelId], references: [organizationId, id], onDelete: SetNull)
+  approvedBy           User?                          @relation("MaintenanceRequestApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  linkedSchedule       MaintenanceSchedule?           @relation("MaintenanceRequestLinkedSchedule", fields: [organizationId, linkedScheduleId], references: [organizationId, id], onDelete: SetNull)
+  linkedRecord         MaintenanceRecord?             @relation("MaintenanceRequestToRecord", fields: [organizationId, linkedRecordId], references: [organizationId, id], onDelete: SetNull)
+  costReport           MaintenanceCostReport?         @relation("MaintenanceRequestCostReport")
   preventiveOccurrence MaintenanceScheduleOccurrence? @relation("OccurrenceMaintenanceRequest")
-  executionEvents      MaintenanceExecutionEvent[] @relation("RequestExecutionEvents")
-  approvalCertificates ApprovalCertificate[]       @relation("MaintenanceRequestApprovalCertificates")
+  executionEvents      MaintenanceExecutionEvent[]    @relation("RequestExecutionEvents")
+  approvalCertificates ApprovalCertificate[]          @relation("MaintenanceRequestApprovalCertificates")
 
   @@unique([organizationId, id])
   @@index([organizationId, vehicleId, status])
@@ -3252,15 +3380,15 @@ model MaintenanceRequest {
 // ============================================================
 
 model MaintenanceCostReport {
-  id                   String             @id @default(uuid()) @db.Uuid
-  organizationId       String             @map("organization_id") @db.Uuid
-  maintenanceRequestId String             @map("maintenance_request_id") @db.Uuid
-  vehicleId            String             @map("vehicle_id") @db.Uuid
-  maintenanceRecordId  String?            @map("maintenance_record_id") @db.Uuid
-  actualCost           Decimal            @map("actual_cost") @db.Decimal(12, 2)
-  partsCost            Decimal?           @map("parts_cost") @db.Decimal(12, 2)
-  labourCost           Decimal?           @map("labour_cost") @db.Decimal(12, 2)
-  otherCharges         Decimal?           @map("other_charges") @db.Decimal(12, 2)
+  id                    String             @id @default(uuid()) @db.Uuid
+  organizationId        String             @map("organization_id") @db.Uuid
+  maintenanceRequestId  String             @map("maintenance_request_id") @db.Uuid
+  vehicleId             String             @map("vehicle_id") @db.Uuid
+  maintenanceRecordId   String?            @map("maintenance_record_id") @db.Uuid
+  actualCost            Decimal            @map("actual_cost") @db.Decimal(12, 2)
+  partsCost             Decimal?           @map("parts_cost") @db.Decimal(12, 2)
+  labourCost            Decimal?           @map("labour_cost") @db.Decimal(12, 2)
+  otherCharges          Decimal?           @map("other_charges") @db.Decimal(12, 2)
   serviceProvider       String?            @map("service_provider") @db.VarChar(200)
   serviceProviderPhone  String?            @map("service_provider_phone") @db.VarChar(50)
   serviceDate           DateTime           @map("service_date") @db.Timestamptz(6)
@@ -3270,23 +3398,23 @@ model MaintenanceCostReport {
   daysInGarage          Int?               @map("days_in_garage")
   currentRevisionNumber Int                @default(0) @map("current_revision_number")
   status                CostReportStatus   @default(SUBMITTED) @map("status")
-  submittedById        String             @map("submitted_by_id") @db.Uuid
-  submittedAt          DateTime           @default(now()) @map("submitted_at") @db.Timestamptz(6)
-  verifiedById         String?            @map("verified_by_id") @db.Uuid
-  verifiedAt           DateTime?          @map("verified_at") @db.Timestamptz(6)
-  verificationStatus   VerificationStatus @default(PENDING) @map("verification_status")
-  verificationNotes    String?            @map("verification_notes") @db.VarChar(1000)
-  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  deletedAt            DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  submittedById         String             @map("submitted_by_id") @db.Uuid
+  submittedAt           DateTime           @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  verifiedById          String?            @map("verified_by_id") @db.Uuid
+  verifiedAt            DateTime?          @map("verified_at") @db.Timestamptz(6)
+  verificationStatus    VerificationStatus @default(PENDING) @map("verification_status")
+  verificationNotes     String?            @map("verification_notes") @db.VarChar(1000)
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt             DateTime?          @map("deleted_at") @db.Timestamptz(6)
 
-  organization       Organization          @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  maintenanceRequest MaintenanceRequest    @relation("MaintenanceRequestCostReport", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict)
-  vehicle            Vehicle               @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
-  maintenanceRecord  MaintenanceRecord?    @relation("MaintenanceCostReportToRecord", fields: [organizationId, maintenanceRecordId], references: [organizationId, id], onDelete: SetNull)
-  submittedBy        User                  @relation("MaintenanceCostReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
-  verifiedBy         User?                 @relation("MaintenanceCostReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
-  evidence           ExpenditureEvidence[]       @relation("ExpenditureEvidenceMaintenanceCostReport")
+  organization        Organization                    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  maintenanceRequest  MaintenanceRequest              @relation("MaintenanceRequestCostReport", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict)
+  vehicle             Vehicle                         @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict)
+  maintenanceRecord   MaintenanceRecord?              @relation("MaintenanceCostReportToRecord", fields: [organizationId, maintenanceRecordId], references: [organizationId, id], onDelete: SetNull)
+  submittedBy         User                            @relation("MaintenanceCostReportSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict)
+  verifiedBy          User?                           @relation("MaintenanceCostReportVerifiedBy", fields: [verifiedById], references: [id], onDelete: SetNull)
+  evidence            ExpenditureEvidence[]           @relation("ExpenditureEvidenceMaintenanceCostReport")
   revisions           ExpenditureReportRevision[]     @relation("MaintenanceReportRevisions")
   verificationReports ExpenditureVerificationReport[] @relation("MaintenanceVerificationReports")
 
@@ -3382,8 +3510,8 @@ model ExpenditureReportRevision {
   submittedBy           User                             @relation("ExpenditureRevisionSubmittedBy", fields: [organizationId, submittedById], references: [organizationId, id], onDelete: Restrict, map: "exp_report_revisions_org_submitted_by_fkey")
   evidence              ExpenditureEvidence[]            @relation("RevisionEvidence")
   parts                 MaintenanceCostReportPartItem[]  @relation("RevisionParts")
-  decision            ExpenditureVerificationDecision? @relation("RevisionDecision")
-  verificationReports ExpenditureVerificationReport[]  @relation("RevisionVerificationReports")
+  decision              ExpenditureVerificationDecision? @relation("RevisionDecision")
+  verificationReports   ExpenditureVerificationReport[]  @relation("RevisionVerificationReports")
 
   @@unique([organizationId, id])
   @@unique([organizationId, fuelPurchaseReportId, revisionNumber], map: "exp_rev_org_fuel_num_key")
@@ -3564,17 +3692,17 @@ model OperationalResponsibilityConfig {
 // ============================================================
 
 model MaintenanceScheduleOccurrence {
-  id                   String                     @id @default(uuid()) @db.Uuid
-  organizationId       String                     @map("organization_id") @db.Uuid
-  scheduleId           String                     @map("schedule_id") @db.Uuid
-  vehicleId            String                     @map("vehicle_id") @db.Uuid
-  maintenanceType      MaintenanceType            @map("maintenance_type")
-  cycleKey             String                     @map("cycle_key") @db.VarChar(120)
-  cycleSequence        Int                        @default(1) @map("cycle_sequence")
-  status               PreventiveOccurrenceStatus @default(DUE) @map("status")
-  dueDate              DateTime?                  @map("due_date") @db.Date
-  dueOdometer          Decimal?                   @map("due_odometer") @db.Decimal(12, 2)
-  detectedAt           DateTime                   @default(now()) @map("detected_at") @db.Timestamptz(6)
+  id                     String                     @id @default(uuid()) @db.Uuid
+  organizationId         String                     @map("organization_id") @db.Uuid
+  scheduleId             String                     @map("schedule_id") @db.Uuid
+  vehicleId              String                     @map("vehicle_id") @db.Uuid
+  maintenanceType        MaintenanceType            @map("maintenance_type")
+  cycleKey               String                     @map("cycle_key") @db.VarChar(120)
+  cycleSequence          Int                        @default(1) @map("cycle_sequence")
+  status                 PreventiveOccurrenceStatus @default(DUE) @map("status")
+  dueDate                DateTime?                  @map("due_date") @db.Date
+  dueOdometer            Decimal?                   @map("due_odometer") @db.Decimal(12, 2)
+  detectedAt             DateTime                   @default(now()) @map("detected_at") @db.Timestamptz(6)
   resolvedDriverId       String?                    @map("resolved_driver_id") @db.Uuid
   driverResolvedAt       DateTime?                  @map("driver_resolved_at") @db.Timestamptz(6)
   driverResolutionStatus String?                    @map("driver_resolution_status") @db.VarChar(40)
@@ -3592,19 +3720,19 @@ model MaintenanceScheduleOccurrence {
   workOrderIssuedAt      DateTime?                  @map("work_order_issued_at") @db.Timestamptz(6)
   workOrderIssuedById    String?                    @map("work_order_issued_by_id") @db.Uuid
   maintenanceRequestId   String?                    @map("maintenance_request_id") @db.Uuid
-  scheduleSnapshot     Json?                      @map("schedule_snapshot") @db.JsonB
-  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  scheduleSnapshot       Json?                      @map("schedule_snapshot") @db.JsonB
+  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_fkey")
-  schedule           MaintenanceSchedule @relation("ScheduleOccurrences", fields: [organizationId, scheduleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_schedule_fkey")
-  vehicle            Vehicle             @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_vehicle_fkey")
-  resolvedDriver     Driver?             @relation("PreventiveOccurrenceResolvedDriver", fields: [organizationId, resolvedDriverId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_driver_fkey")
-  authorizedByRole   OrganizationRole?   @relation("PreventiveOccurrenceAuthorizedByRole", fields: [organizationId, authorizedByRoleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_auth_role_fkey")
-  authorizedBy       User?               @relation("PreventiveOccurrenceAuthorizedBy", fields: [organizationId, authorizedById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_auth_by_fkey")
-  deferredBy         User?               @relation("PreventiveOccurrenceDeferredBy", fields: [organizationId, deferredById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_deferred_by_fkey")
-  workOrderIssuedBy  User?               @relation("PreventiveOccurrenceWorkOrderIssuedBy", fields: [organizationId, workOrderIssuedById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_wo_issued_by_fkey")
-  maintenanceRequest MaintenanceRequest? @relation("OccurrenceMaintenanceRequest", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_request_fkey")
+  organization       Organization                @relation(fields: [organizationId], references: [id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_fkey")
+  schedule           MaintenanceSchedule         @relation("ScheduleOccurrences", fields: [organizationId, scheduleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_schedule_fkey")
+  vehicle            Vehicle                     @relation(fields: [organizationId, vehicleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_vehicle_fkey")
+  resolvedDriver     Driver?                     @relation("PreventiveOccurrenceResolvedDriver", fields: [organizationId, resolvedDriverId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_driver_fkey")
+  authorizedByRole   OrganizationRole?           @relation("PreventiveOccurrenceAuthorizedByRole", fields: [organizationId, authorizedByRoleId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_auth_role_fkey")
+  authorizedBy       User?                       @relation("PreventiveOccurrenceAuthorizedBy", fields: [organizationId, authorizedById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_auth_by_fkey")
+  deferredBy         User?                       @relation("PreventiveOccurrenceDeferredBy", fields: [organizationId, deferredById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_deferred_by_fkey")
+  workOrderIssuedBy  User?                       @relation("PreventiveOccurrenceWorkOrderIssuedBy", fields: [organizationId, workOrderIssuedById], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_wo_issued_by_fkey")
+  maintenanceRequest MaintenanceRequest?         @relation("OccurrenceMaintenanceRequest", fields: [organizationId, maintenanceRequestId], references: [organizationId, id], onDelete: Restrict, map: "maintenance_schedule_occurrences_org_request_fkey")
   executionEvents    MaintenanceExecutionEvent[] @relation("OccurrenceExecutionEvents")
 
   @@unique([organizationId, id])
@@ -3676,8 +3804,8 @@ model MobileAuthSession {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization  Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  user          User                 @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
+  organization            Organization             @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  user                    User                     @relation(fields: [organizationId, userId], references: [organizationId, id], onDelete: Restrict)
   refreshTokens           MobileRefreshToken[]
   pushDeviceRegistrations PushDeviceRegistration[]
 
@@ -3703,8 +3831,8 @@ model MobileRefreshToken {
   organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   session      MobileAuthSession @relation(fields: [organizationId, sessionId], references: [organizationId, id], onDelete: Cascade)
 
-  replacedByToken MobileRefreshToken?  @relation("MobileRefreshTokenRotation", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
-  replacesToken   MobileRefreshToken?  @relation("MobileRefreshTokenRotation")
+  replacedByToken MobileRefreshToken? @relation("MobileRefreshTokenRotation", fields: [replacedByTokenId], references: [id], onDelete: SetNull)
+  replacesToken   MobileRefreshToken? @relation("MobileRefreshTokenRotation")
 
   @@index([sessionId, revokedAt])
   @@index([organizationId, sessionId])
@@ -3717,10 +3845,10 @@ model MobileRefreshToken {
 // ============================================================
 
 model PushDeviceRegistration {
-  id              String             @id @default(uuid()) @db.Uuid
-  organizationId  String             @map("organization_id") @db.Uuid
-  userId          String             @map("user_id") @db.Uuid
-  mobileSessionId String?            @map("mobile_session_id") @db.Uuid
+  id              String  @id @default(uuid()) @db.Uuid
+  organizationId  String  @map("organization_id") @db.Uuid
+  userId          String  @map("user_id") @db.Uuid
+  mobileSessionId String? @map("mobile_session_id") @db.Uuid
 
   expoPushToken String             @unique @map("expo_push_token") @db.VarChar(255)
   platform      PushDevicePlatform
@@ -3748,11 +3876,11 @@ model PushDeviceRegistration {
 }
 
 model PushDelivery {
-  id              String             @id @default(uuid()) @db.Uuid
-  organizationId  String             @map("organization_id") @db.Uuid
-  alertId         String             @map("alert_id") @db.Uuid
-  registrationId  String             @map("registration_id") @db.Uuid
-  recipientUserId String             @map("recipient_user_id") @db.Uuid
+  id              String @id @default(uuid()) @db.Uuid
+  organizationId  String @map("organization_id") @db.Uuid
+  alertId         String @map("alert_id") @db.Uuid
+  registrationId  String @map("registration_id") @db.Uuid
+  recipientUserId String @map("recipient_user_id") @db.Uuid
 
   status           PushDeliveryStatus @default(PENDING)
   expoTicketId     String?            @map("expo_ticket_id") @db.VarChar(255)

@@ -1,4 +1,5 @@
-﻿import Link from "next/link";
+﻿import "../maintenance-pages.css";
+import Link from "next/link";
 import type { MaintenanceStatus, MaintenanceType } from "@prisma/client";
 import MaintenanceContextPanel from "@/components/maintenance/maintenance-context-panel";
 import MaintenanceFilters from "@/components/maintenance/maintenance-filters";
@@ -99,8 +100,8 @@ export default async function MaintenanceRecordsPage({
     title: r.title,
     maintenanceType: r.maintenanceType,
     maintenanceDate: r.maintenanceDate,
-    odometer: r.odometer,
-    cost: r.actualCost,
+    odometer: r.odometer ? r.odometer.toString() : null,
+    cost: r.actualCost ? r.actualCost.toString() : null,
     serviceProvider: r.serviceProvider,
     status: r.status,
     vehicle: {

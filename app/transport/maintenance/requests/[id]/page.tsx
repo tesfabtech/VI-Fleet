@@ -10,6 +10,7 @@ import { getApprovalCertificatesForRequest } from "@/lib/workflow/approval-certi
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatCurrencyAmount } from "@/components/energy/energy-badges";
 import { prisma } from "@/lib/prisma";
+import "../../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 

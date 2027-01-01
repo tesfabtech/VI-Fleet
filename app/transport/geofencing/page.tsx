@@ -6,6 +6,7 @@ import {
 } from "@/lib/geofences/service";
 import { requireOperationalGpsPageContext } from "@/lib/gps/access";
 import { hasGpsReportsAuthority, PERMISSIONS } from "@/lib/rbac";
+import "@/app/transport/geofencing/geofencing-page.css";
 
 export const dynamic = "force-dynamic";
 

@@ -51,6 +51,25 @@ html {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Global body background - Light mode */
+body {
+  background: #c7dcdd;
+}
+
+/* Preserve dark mode background */
+html[data-vi-theme="dark"] body {
+  background-color: #0b1120;
+}
+
+/* Workspace background - matches body */
+.vi-workspace-bg {
+  background: #c7dcdd !important;
+}
+
+html[data-vi-theme="dark"] .vi-workspace-bg {
+  background-color: #0b1120 !important;
+}
+
 /* Accent Color Palettes */
 html[data-vi-accent="blue"] {
   --vi-accent-50: #eff6ff;

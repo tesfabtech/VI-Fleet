@@ -14,6 +14,7 @@ import {
 import { DriverUnavailabilityCard } from "@/components/transport/driver-unavailability-card";
 import { getCurrentTimestamp } from "@/lib/date-format";
 import { formatAddisDateTimeLocalInput } from "@/lib/request-schedule";
+import "../../transport-detail-pages.css";
 
 type DriverDetailPageProps = {
   params: Promise<{ id: string }>;
@@ -378,217 +379,255 @@ export default async function DriverDetailPage({
     latestInvitation.expiresAt < new Date();
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6">
-      {/* Back and Navigation Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Link
-            href="/transport/drivers"
-            className="inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-700"
-          >
-            ← Back to drivers
-          </Link>
-          <div className="mt-2 flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
-              {displayName}
-            </h1>
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${driverStatus.cls}`}
-            >
-              Driver: {driverStatus.label}
-            </span>
-            <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${accountStage.cls}`}
-            >
-              Account: {accountStage.label}
-            </span>
-          </div>
-          <p className="mt-1 text-sm text-gray-500">
-            Registered on {formatDate(driver.createdAt)}
-          </p>
-        </div>
-
-        {canUpdate && (
-          <div className="flex items-center gap-3">
-            <Link
-              href={`/transport/drivers/${driver.id}/edit`}
-              className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-            >
-              Edit profile
-            </Link>
+    <main className="min-h-screen p-4 pb-12 sm:p-6 lg:p-8">
+      <div className="mx-auto max-w-6xl space-y-6">
+        {/* Success/Error Messages */}
+        {query.message && MESSAGES[query.message] && (
+          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-900/20 p-4 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-800/40">
+              <svg className="h-5 w-5 text-emerald-600 dark:text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            </div>
+            <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-100">
+              {MESSAGES[query.message]}
+            </p>
           </div>
         )}
-      </div>
 
-      {/* Notice Message/Error Banner */}
-      {query.message && MESSAGES[query.message] && (
-        <div
-          role="status"
-          className="rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-800"
-        >
-          {MESSAGES[query.message]}
-        </div>
-      )}
-
-      {query.error && ERRORS[query.error] && (
-        <div
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-        >
-          {query.detail || ERRORS[query.error]}
-        </div>
-      )}
-
-      {/* Top Details Grid */}
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {/* Contact & Personal Info */}
-        <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-semibold text-gray-900">
-            Personal & contact
-          </h2>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                Full name
-              </dt>
-              <dd className="mt-1 font-medium text-gray-900">{displayName}</dd>
+        {query.error && ERRORS[query.error] && (
+          <div className="flex items-center gap-3 rounded-xl border border-red-200 dark:border-red-700/60 bg-red-50 dark:bg-red-900/20 p-4 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-red-100 dark:bg-red-800/40">
+              <svg className="h-5 w-5 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
             </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                Email address
-              </dt>
-              <dd className="mt-1 text-gray-900">
-                {driver.user?.email ? (
-                  <span className="flex items-center gap-1.5">
-                    <span>{driver.user.email}</span>
-                    <span className="rounded bg-green-50 px-1.5 py-0.5 text-[11px] font-semibold text-green-700">
-                      Verified
-                    </span>
-                  </span>
-                ) : driver.user?.pendingEmail ? (
-                  <span className="flex items-center gap-1.5">
-                    <span>{driver.user.pendingEmail}</span>
-                    <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
-                      Unverified
-                    </span>
-                  </span>
-                ) : (
-                  <span className="text-gray-400">No email registered</span>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                Phone number
-              </dt>
-              <dd className="mt-1 text-gray-900">
-                {driver.phone || driver.user?.phone || "—"}
-              </dd>
-            </div>
-          </dl>
-        </div>
-
-        {/* Driver's License Info */}
-        <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-          <div className="flex items-start justify-between">
-            <h2 className="text-base font-semibold text-gray-900">
-              Driver&apos;s license
-            </h2>
-            <span
-              className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-semibold ${licenseValidity.cls}`}
-            >
-              {licenseValidity.label}
-            </span>
-          </div>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                License number
-              </dt>
-              <dd className="mt-1 font-mono text-base font-semibold text-gray-900">
-                {driver.licenseNumber}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                Expiry date
-              </dt>
-              <dd className="mt-1 text-gray-900">
-                {formatDate(driver.licenseExpiryDate)}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
-                Compliance status
-              </dt>
-              <dd className="mt-1 text-xs text-gray-600">
-                {licenseValidity.status === "VALID" &&
-                  "License is current and authorized for trip assignments."}
-                {licenseValidity.status === "EXPIRING_SOON" &&
-                  "License is nearing expiration. Arrange renewal promptly."}
-                {licenseValidity.status === "EXPIRED" &&
-                  "License is expired. The driver should not be assigned to active trips."}
-                {licenseValidity.status === "UNSPECIFIED" &&
-                  "No expiry date on file. Please update the driver's license record."}
-              </dd>
-            </div>
-          </dl>
-        </div>
-
-        {/* Operational Status Control */}
-        <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-semibold text-gray-900">
-            Operational status
-          </h2>
-          <p className="mt-1 text-xs text-gray-500">
-            Controls whether this driver is eligible for trip assignments.
-          </p>
-
-          {canUpdate ? (
-            <form action={updateDriverStatus} className="mt-4 space-y-3">
-              <input type="hidden" name="driverId" value={driver.id} />
-              <input type="hidden" name="returnTo" value={returnTo} />
-
-              <div>
-                <label
-                  htmlFor="status"
-                  className="block text-xs font-medium text-gray-700"
-                >
-                  Driver operational state
-                </label>
-                <select
-                  id="status"
-                  name="status"
-                  defaultValue={driver.status}
-                  className="mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                >
-                  <option value="ACTIVE">ACTIVE (Available for trips)</option>
-                  <option value="INACTIVE">
-                    INACTIVE (Temporarily off-duty / on leave)
-                  </option>
-                  <option value="SUSPENDED">
-                    SUSPENDED (Disqualified from driving)
-                  </option>
-                </select>
-              </div>
-
-              <button
-                type="submit"
-                className="w-full rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
-              >
-                Update operational status
-              </button>
-            </form>
-          ) : (
-            <p className="mt-4 text-xs text-gray-500">
-              Current operational status: <strong>{driver.status}</strong> (read-only view).
+            <p className="text-sm font-semibold text-red-900 dark:text-red-100">
+              {query.detail || ERRORS[query.error]}
             </p>
-          )}
-        </div>
-      </div>
+          </div>
+        )}
 
-      {/* Account & Onboarding Management Section */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Header Card */}
+        <div className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-6 shadow-sm dark:shadow-lg dark:shadow-black/30 lg:p-8">
+          {/* Back Navigation */}
+          <Link
+            href="/transport/drivers"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+            Back to Drivers
+          </Link>
+
+          <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+            {/* Left: Driver Info */}
+            <div className="flex-1">
+              <div className="flex items-start gap-4">
+                {/* Driver Icon */}
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-blue-100/40 dark:bg-blue-900/20">
+                  <svg className="h-8 w-8 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                    {displayName}
+                  </h1>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                    Registered on {formatDate(driver.createdAt)}
+                  </p>
+
+                  {/* Status Badges */}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${driverStatus.cls}`}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                      Driver: {driverStatus.label}
+                    </span>
+                    <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${accountStage.cls}`}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                      Account: {accountStage.label}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Action Button */}
+            {canUpdate && (
+              <div className="flex flex-wrap items-center gap-3">
+                <Link
+                  href={`/transport/drivers/${driver.id}/edit`}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-[#1d4ed8] to-[#0f766e] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/30"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                  </svg>
+                  Edit Profile
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Top Details Grid */}
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {/* Contact & Personal Info */}
+          <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="mb-6">
+              <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Personal & Contact</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Driver identification and contact details</p>
+            </div>
+            <dl className="space-y-5">
+              <div className="rounded-lg bg-indigo-50 dark:bg-indigo-900/20 border-2 border-indigo-200 dark:border-indigo-800/60 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 mb-2">
+                  Full name
+                </dt>
+                <dd className="text-lg font-bold text-indigo-900 dark:text-indigo-100">{displayName}</dd>
+              </div>
+              <div className="rounded-lg bg-teal-50 dark:bg-teal-900/20 border-2 border-teal-200 dark:border-teal-800/60 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 mb-2">
+                  Email address
+                </dt>
+                <dd className="text-base font-semibold text-teal-900 dark:text-teal-100">
+                  {driver.user?.email ? (
+                    <span className="flex items-center gap-2">
+                      <span className="break-all">{driver.user.email}</span>
+                      <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        Verified
+                      </span>
+                    </span>
+                  ) : driver.user?.pendingEmail ? (
+                    <span className="flex items-center gap-2">
+                      <span className="break-all">{driver.user.pendingEmail}</span>
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700/60 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                        Unverified
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-slate-400 dark:text-slate-500">No email registered</span>
+                  )}
+                </dd>
+              </div>
+              <div className="rounded-lg bg-violet-50 dark:bg-violet-900/20 border-2 border-violet-200 dark:border-violet-800/60 p-4">
+                <dt className="text-xs font-bold uppercase tracking-wider text-violet-700 dark:text-violet-400 mb-2">
+                  Phone number
+                </dt>
+                <dd className="text-base font-bold font-mono text-violet-900 dark:text-violet-100">
+                  {driver.phone || driver.user?.phone || "—"}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Driver's License Info */}
+          <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="mb-6 flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Driver's License</h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">License details and validity status</p>
+              </div>
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${licenseValidity.cls}`}>
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {licenseValidity.label}
+              </span>
+            </div>
+            <dl className="space-y-5">
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                  License number
+                </dt>
+                <dd className="font-mono text-lg font-bold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-4 py-3 rounded-lg border-2 border-blue-200 dark:border-blue-800/60">
+                  {driver.licenseNumber}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
+                  Expiry date
+                </dt>
+                <dd className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  {formatDate(driver.licenseExpiryDate)}
+                </dd>
+              </div>
+              
+              {/* Separate Compliance Status Section */}
+              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border-2 border-slate-200 dark:border-slate-700 p-5 mt-6">
+                <dt className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-2">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  Compliance status
+                </dt>
+                <dd className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 font-medium">
+                  {licenseValidity.status === "VALID" &&
+                    "✓ License is current and authorized for trip assignments."}
+                  {licenseValidity.status === "EXPIRING_SOON" &&
+                    "⚠ License is nearing expiration. Arrange renewal promptly."}
+                  {licenseValidity.status === "EXPIRED" &&
+                    "✗ License is expired. The driver should not be assigned to active trips."}
+                  {licenseValidity.status === "UNSPECIFIED" &&
+                    "! No expiry date on file. Please update the driver's license record."}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Operational Status Control */}
+          <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <div className="mb-6">
+              <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Operational Status</h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Controls whether this driver is eligible for trip assignments</p>
+            </div>
+
+            {canUpdate ? (
+              <form action={updateDriverStatus} className="space-y-5">
+                <input type="hidden" name="driverId" value={driver.id} />
+                <input type="hidden" name="returnTo" value={returnTo} />
+
+                <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-200 dark:border-amber-800/60 p-4">
+                  <label
+                    htmlFor="status"
+                    className="block text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 mb-3"
+                  >
+                    Driver operational state
+                  </label>
+                  <select
+                    id="status"
+                    name="status"
+                    defaultValue={driver.status}
+                    className="block w-full rounded-lg border-3 border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-900 dark:text-slate-100 shadow-sm focus:border-amber-500 dark:focus:border-amber-400 focus:outline-none focus:ring-3 focus:ring-amber-500/30 transition-all"
+                  >
+                    <option value="ACTIVE">ACTIVE (Available for trips)</option>
+                    <option value="INACTIVE">
+                      INACTIVE (Temporarily off-duty / on leave)
+                    </option>
+                    <option value="SUSPENDED">
+                      SUSPENDED (Disqualified from driving)
+                    </option>
+                  </select>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-[#1d4ed8] to-[#0f766e] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/30"
+                >
+                  Update operational status
+                </button>
+              </form>
+            ) : (
+              <div className="rounded-lg bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4">
+                <p className="text-sm text-slate-600 dark:text-slate-400">
+                  Current operational status: <strong className="text-slate-900 dark:text-slate-100">{driver.status}</strong> (read-only view).
+                </p>
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Account & Onboarding Management Section */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Onboarding Stage & System Account Control */}
         <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
           <div className="flex items-center justify-between">
@@ -724,14 +763,11 @@ export default async function DriverDetailPage({
         </div>
 
         {/* Invitation & Security Audit Card */}
-        <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-          <h2 className="text-base font-semibold text-gray-900">
-            Invitation monitoring
-          </h2>
-          <p className="mt-1 text-xs text-gray-500">
-            Monitoring account activation attempts and invitation tokens without
-            revealing sensitive secrets.
-          </p>
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <div className="mb-6">
+            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Invitation Monitoring</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Account activation attempts and invitation tokens</p>
+          </div>
 
           <dl className="mt-4 space-y-3 text-sm">
             <div>
@@ -784,26 +820,28 @@ export default async function DriverDetailPage({
               </div>
             )}
           </dl>
-        </div>
+        </section>
       </div>
 
       {/* Preferred Vehicle Section */}
-      <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+        <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h2 className="text-base font-semibold text-gray-900">
-              Preferred vehicle
+            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
+              Preferred Vehicle
             </h2>
-            <p className="mt-1 text-xs text-gray-500">
-              Recommended vehicle for future trip assignments. This does not restrict assigning other vehicles for a specific trip.
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Recommended vehicle for future trip assignments
             </p>
           </div>
           {driver.preferredVehicle ? (
-            <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-700/60 bg-blue-50 dark:bg-blue-900/30 px-3 py-1 text-xs font-semibold text-blue-700 dark:text-blue-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
               Assigned
             </span>
           ) : (
-            <span className="inline-flex items-center rounded-full border border-gray-200 bg-gray-50 px-2.5 py-0.5 text-xs font-semibold text-gray-600">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-3 py-1 text-xs font-semibold text-slate-600 dark:text-slate-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
               No preferred vehicle
             </span>
           )}
@@ -935,7 +973,7 @@ export default async function DriverDetailPage({
           </form>
         </div>
         )}
-      </div>
+      </section>
 
       {/* Leave & Unavailability Management Section */}
       {(() => {
@@ -969,32 +1007,32 @@ export default async function DriverDetailPage({
       })()}
 
       {/* Recent Trips Section */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-6 py-4">
-          <h2 className="font-semibold text-gray-900">
-            Recent trip assignments ({driver.trips.length})
+      <section className="overflow-hidden rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 shadow-sm dark:shadow-lg dark:shadow-black/30">
+        <div className="border-b border-slate-200 dark:border-slate-700 px-8 py-6">
+          <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
+            Recent Trip Assignments ({driver.trips.length})
           </h2>
-          <p className="mt-1 text-xs text-gray-500">
-            Review recent trips driven or scheduled for this driver.
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+            Review recent trips driven or scheduled for this driver
           </p>
         </div>
 
         {driver.trips.length === 0 ? (
-          <div className="px-6 py-10 text-center text-sm text-gray-500">
+          <div className="px-8 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
             No trips have been assigned to this driver yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-left text-sm">
-              <thead className="bg-gray-50 text-xs font-semibold uppercase tracking-wider text-gray-500">
+            <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700 text-left text-sm">
+              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 <tr>
-                  <th className="px-6 py-3">Purpose / Route</th>
-                  <th className="px-6 py-3">Vehicle</th>
-                  <th className="px-6 py-3">Scheduled start</th>
-                  <th className="px-6 py-3">Status</th>
+                  <th className="px-8 py-4">Purpose / Route</th>
+                  <th className="px-8 py-4">Vehicle</th>
+                  <th className="px-8 py-4">Scheduled start</th>
+                  <th className="px-8 py-4">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-100 bg-white">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900/40">
                 {driver.trips.map((trip) => (
                   <tr key={trip.id} className="hover:bg-gray-50">
                     <td className="px-6 py-4">
@@ -1032,8 +1070,9 @@ export default async function DriverDetailPage({
             </table>
           </div>
         )}
+      </section>
       </div>
-    </div>
+    </main>
   );
 }
 

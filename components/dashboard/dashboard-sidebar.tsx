@@ -615,7 +615,7 @@ function getDefaultNavIcon(label: string): ReactNode {
   }
 }
 
-function isRouteActive(pathname: string, href?: string): boolean {
+function isRouteActive(pathname: string, href?: string, allHrefs?: string[]): boolean {
   if (!href) return false;
 
   const rootRoutes = [
@@ -626,11 +626,35 @@ function isRouteActive(pathname: string, href?: string): boolean {
     "/workspace",
   ];
 
+  // Exact match for root routes
   if (rootRoutes.includes(href)) {
     return pathname === href;
   }
 
-  return pathname === href || pathname.startsWith(`${href}/`);
+  // Exact match
+  if (pathname === href) {
+    return true;
+  }
+
+  // Check if pathname starts with this href
+  if (!pathname.startsWith(`${href}/`)) {
+    return false;
+  }
+
+  // If we have a list of all hrefs, check if any longer href is a better match
+  if (allHrefs) {
+    const longerMatch = allHrefs.some(
+      (otherHref) =>
+        otherHref !== href &&
+        otherHref.startsWith(href) &&
+        (pathname === otherHref || pathname.startsWith(`${otherHref}/`))
+    );
+    // If a longer/more specific route matches, this route is NOT active
+    return !longerMatch;
+  }
+
+  // Otherwise, it's active if pathname starts with href
+  return true;
 }
 
 export default function DashboardSidebar({
@@ -691,7 +715,11 @@ export default function DashboardSidebar({
     await signOut({ redirectTo: "/login" });
   }
 
-  const renderSidebarContent = (isMobile: boolean) => (
+  const renderSidebarContent = (isMobile: boolean) => {
+    // Extract all hrefs for route matching
+    const allHrefs = navigation.map((item) => item.href).filter(Boolean) as string[];
+
+    return (
     <div className="flex h-full w-full flex-col">
       {/* Brand Header */}
       <div className="flex h-20 shrink-0 items-center justify-between border-b border-slate-200 px-6 dark:border-slate-800">
@@ -700,7 +728,7 @@ export default function DashboardSidebar({
           onClick={isMobile ? onMobileClose : undefined}
           className="group flex items-center gap-3 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#245B85]"
         >
-          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-xs dark:border-slate-700">
+          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 p-1 shadow-xs dark:border-slate-700">
             <Image
               src="/logo.jfif"
               alt="VI-Fleet Logo"
@@ -758,7 +786,7 @@ export default function DashboardSidebar({
         >
           {navigation.map((item, idx) => {
             const icon = item.icon ?? getDefaultNavIcon(item.label);
-            const active = isRouteActive(pathname, item.href);
+            const active = isRouteActive(pathname, item.href, allHrefs);
             const prevGroup = idx > 0 ? navigation[idx - 1]?.group : undefined;
             const showGroupHeader = Boolean(item.group && item.group !== prevGroup);
 
@@ -771,8 +799,8 @@ export default function DashboardSidebar({
                 onClick={isMobile ? onMobileClose : undefined}
                 className={`${baseClass} ${
                   active
-                    ? "bg-blue-50 text-[#245B85] font-semibold dark:bg-blue-950/40 dark:text-blue-300"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100"
+                    ? "vi-sidebar-active"
+                    : "vi-sidebar-link"
                 }`}
                 aria-current={active ? "page" : undefined}
               >
@@ -780,8 +808,8 @@ export default function DashboardSidebar({
                   <span
                     className={`shrink-0 transition ${
                       active
-                        ? "text-[#245B85] dark:text-blue-400"
-                        : "text-slate-400 group-hover:text-slate-600 dark:text-slate-500 dark:group-hover:text-slate-300"
+                        ? "vi-sidebar-active-icon"
+                        : "vi-sidebar-icon"
                     }`}
                     aria-hidden="true"
                   >
@@ -790,7 +818,7 @@ export default function DashboardSidebar({
                   <span className="truncate">{item.label}</span>
                 </div>
                 {active && (
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#245B85] dark:bg-blue-400" />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full vi-sidebar-active-dot" />
                 )}
               </Link>
             ) : (
@@ -829,7 +857,7 @@ export default function DashboardSidebar({
       </div>
 
       {/* Stationary Bottom Profile & Sign-Out */}
-      <div className="mt-auto shrink-0 border-t border-slate-200 p-4 space-y-2 bg-white dark:border-slate-800 dark:bg-[#111827]">
+      <div className="mt-auto shrink-0 border-t border-slate-200 p-4 space-y-2 dark:border-slate-800">
         <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2.5 dark:bg-slate-800/60">
           <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-[#245B85] dark:bg-blue-900/50 dark:text-blue-300">
             {userName.trim().charAt(0).toUpperCase() || "U"}
@@ -848,19 +876,20 @@ export default function DashboardSidebar({
           type="button"
           disabled={signingOut}
           onClick={handleSignOut}
-          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950/40"
+          className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-xs font-semibold text-red-600 transition disabled:opacity-50 dark:text-red-400"
         >
           <span>{signingOut ? "Signing out..." : "Sign out"}</span>
           <span aria-hidden="true">↪</span>
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <>
       {/* Desktop Stationary Sidebar */}
-      <aside className="hidden md:flex md:h-full md:w-64 md:shrink-0 md:flex-col md:overflow-hidden border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111827]">
+      <aside className="hidden md:flex md:h-full md:w-64 md:shrink-0 md:flex-col md:overflow-hidden border-r border-slate-200 dark:border-slate-800">
         {renderSidebarContent(false)}
       </aside>
 
@@ -881,7 +910,7 @@ export default function DashboardSidebar({
         role="dialog"
         aria-modal="true"
         aria-label={`${brand} navigation drawer`}
-        className={`fixed inset-y-0 left-0 z-50 flex h-full w-72 flex-col border-r border-slate-200 bg-white shadow-2xl transition-transform duration-300 ease-in-out dark:border-slate-800 dark:bg-[#111827] md:hidden ${
+        className={`fixed inset-y-0 left-0 z-50 flex h-full w-72 flex-col border-r border-slate-200 shadow-2xl transition-transform duration-300 ease-in-out dark:border-slate-800 md:hidden ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >

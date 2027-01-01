@@ -1,44 +1,38 @@
+import { requireAuthorizationContext } from "@/lib/rbac";
+import { getCostAnalytics, type CostPeriod } from "@/lib/maintenance/cost-analytics";
+import { PremiumKPICard } from "@/components/maintenance/cost-reports/premium-kpi-card";
+import { ExpenditureTrendChart } from "@/components/maintenance/cost-reports/expenditure-trend-chart";
+import { CostDistributionDonut } from "@/components/maintenance/cost-reports/cost-distribution-donut";
+import { CategoryCostDonut } from "@/components/maintenance/cost-reports/category-cost-donut";
+import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
+import "@/app/transport/chart-panels-light.css";
+import "@/styles/master-table.css";
 import Link from "next/link";
-import EnergyContextPanel from "@/components/energy/energy-context-panel";
-import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import "./cost-reports.css";
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-const statusValues = ["SUBMITTED", "VERIFIED", "RETURNED", "REJECTED"] as const;
-const verificationValues = ["PENDING", "VERIFIED", "RETURNED"] as const;
-
 function value(input: string | string[] | undefined): string {
   return typeof input === "string" ? input : "";
 }
 
-function isValidUuid(value: string | undefined): value is string {
-  return Boolean(value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value));
+function formatCurrency(amount: number, currency: string = "ETB"): string {
+  return `${currency} ${amount.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 }
 
-function formatCurrencyAmount(amount: number | string | null | undefined): string {
-  if (amount === null || amount === undefined) return "—";
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return "—";
-  return num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function formatDate(date: Date): string {
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(date);
 }
 
-function formatDate(date: string | null | undefined): string {
-  if (!date) return "—";
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return "—";
-  return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(d);
-}
-
-function reportStatusStyles(status: string): string {
-  switch (status) {
-    case "SUBMITTED": return "bg-amber-100 text-amber-800 border-amber-200";
-    case "VERIFIED": return "bg-emerald-100 text-emerald-800 border-emerald-200";
-    case "RETURNED": return "bg-orange-100 text-orange-800 border-orange-200";
-    case "REJECTED": return "bg-red-100 text-red-800 border-red-200";
-    default: return "bg-slate-100 text-slate-700 border-slate-200";
-  }
+function calculateChange(current: number, previous: number | undefined): { value: number; isPositive: boolean } | undefined {
+  if (!previous || previous === 0) return undefined;
+  const change = ((current - previous) / previous) * 100;
+  return {
+    value: Math.abs(change),
+    isPositive: change >= 0,
+  };
 }
 
 export default async function MaintenanceCostReportsPage({
@@ -53,337 +47,331 @@ export default async function MaintenanceCostReportsPage({
 
   if (!context.organizationId) {
     return (
-      <main className="space-y-6 p-4 sm:p-6">
-        <h1 className="text-2xl font-bold text-slate-950">Maintenance Cost Reports</h1>
-        <p className="text-sm text-slate-600">
-          Organization context is required to view cost reports.
-        </p>
+      <main className="cost-reports-page">
+        <div className="cost-reports-header">
+          <h1 className="cost-reports-title">Maintenance Cost Reports</h1>
+          <p className="cost-reports-description">
+            Organization context is required to view cost reports.
+          </p>
+        </div>
       </main>
     );
   }
 
-  const { organizationId, isSystemAdministrator } = context;
+  const { organizationId } = context;
+  const currency = "ETB"; // TODO: Get from organization settings
 
-  const pageInput = Number(value(params.page) || "1");
-  const page = Number.isSafeInteger(pageInput) ? Math.max(1, Math.min(pageInput, 100000)) : 1;
+  // Parse period
+  const periodInput = value(params.period).toUpperCase();
+  const period: CostPeriod = ["MONTHLY", "QUARTERLY", "YEARLY", "CUSTOM"].includes(periodInput)
+    ? (periodInput as CostPeriod)
+    : "YEARLY";
 
-  const search = value(params.search).trim().slice(0, 100);
-  const vehicleIdInput = value(params.vehicleId).trim();
-  const statusInput = value(params.status).toUpperCase();
-  const verificationInput = value(params.verificationStatus).toUpperCase();
-  const submittedByIdInput = value(params.submittedById).trim();
-  const fromInput = value(params.from).trim();
-  const toInput = value(params.to).trim();
-
-  let fromDate: Date | undefined;
-  let toDate: Date | undefined;
-  if (fromInput) {
-    fromDate = new Date(fromInput);
-    if (isNaN(fromDate.getTime())) fromDate = undefined;
-  }
-  if (toInput) {
-    toDate = new Date(toInput);
-    if (isNaN(toDate.getTime())) toDate = undefined;
-  }
-
-  const filters: Record<string, string> = {};
-  if (search) filters.search = search;
-  if (isValidUuid(vehicleIdInput)) filters.vehicleId = vehicleIdInput;
-  if (statusValues.includes(statusInput as any)) filters.status = statusInput;
-  if (verificationValues.includes(verificationInput as any)) filters.verificationStatus = verificationInput;
-  if (isValidUuid(submittedByIdInput)) filters.submittedById = submittedByIdInput;
-  if (fromDate) filters.from = fromDate.toISOString();
-  if (toDate) filters.to = toDate.toISOString();
-
-  const queryString = new URLSearchParams(filters).toString();
-
-  let reports: any = { reports: [], total: 0, page: 1, pageSize: 20, totalPages: 0 };
-  let fetchError: string | null = null;
-
-  try {
-    const hasViewPermission = isSystemAdministrator || context.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_VIEW, { organizationId });
-    if (hasViewPermission) {
-      const res = await fetch(
-        `${process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"}/api/v1/transport/maintenance/cost-reports?${queryString}`,
-        { cache: "no-store" },
-      );
-      if (res.ok) {
-        reports = await res.json();
-      } else {
-        const err = await res.json().catch(() => ({}));
-        fetchError = err.error || `Failed to load cost reports (${res.status}).`;
-      }
-    } else {
-      fetchError = "You do not have permission to view cost reports.";
+  // Parse custom dates
+  let customFrom: Date | undefined;
+  let customTo: Date | undefined;
+  if (period === "CUSTOM") {
+    const fromStr = value(params.from);
+    const toStr = value(params.to);
+    if (fromStr) {
+      const parsed = new Date(fromStr);
+      if (!isNaN(parsed.getTime())) customFrom = parsed;
     }
-  } catch (err) {
-    fetchError = err instanceof Error ? err.message : "Failed to load cost reports.";
+    if (toStr) {
+      const parsed = new Date(toStr);
+      if (!isNaN(parsed.getTime())) customTo = parsed;
+    }
   }
 
-  const filterValues = {
-    search,
-    vehicleId: filters.vehicleId ?? "",
-    status: filters.status ?? "",
-    verificationStatus: filters.verificationStatus ?? "",
-    submittedById: filters.submittedById ?? "",
-    from: fromInput,
-    to: toInput,
+  // Fetch analytics
+  const analytics = await getCostAnalytics(organizationId, period, customFrom, customTo, true);
+
+  // Calculate period display
+  const getPeriodDisplay = () => {
+    const now = new Date();
+    const year = now.getFullYear();
+    const month = now.getMonth();
+
+    switch (period) {
+      case "MONTHLY": {
+        const monthName = now.toLocaleDateString('en', { month: 'long', year: 'numeric' });
+        return `Showing verified costs for ${monthName}`;
+      }
+      case "QUARTERLY": {
+        const quarter = Math.floor(month / 3) + 1;
+        return `Showing verified costs for Q${quarter} ${year}`;
+      }
+      case "YEARLY":
+        return `Showing verified costs for ${year}`;
+      case "CUSTOM":
+        if (customFrom && customTo) {
+          return `Showing verified costs from ${formatDate(customFrom)} to ${formatDate(customTo)}`;
+        }
+        return `Showing verified costs for ${year}`;
+    }
   };
 
-  const canCreate = isSystemAdministrator || context.hasPermission(PERMISSIONS.MAINTENANCE_COST_REPORT_CREATE, { organizationId });
+  const { kpis, previousPeriod, monthlyTrend: rawMonthlyTrend, typeDistribution, categoryDistribution: rawCategoryDistribution, vehicleRankings, financialSummary } = analytics;
+
+  // Transform monthlyTrend to match component interface
+  const monthlyTrend = rawMonthlyTrend.map(item => ({
+    month: item.month,
+    monthName: item.month, // Use month as monthName (format: YYYY-MM)
+    totalCost: item.total,
+    preventiveCost: item.preventive,
+    correctiveCost: item.corrective,
+  }));
+
+  // Transform categoryDistribution to include percentage
+  const totalCategoryCost = rawCategoryDistribution.reduce((sum, item) => sum + item.cost, 0);
+  const categoryDistribution = rawCategoryDistribution.map(item => ({
+    category: item.category,
+    cost: item.cost,
+    count: item.count,
+    percentage: totalCategoryCost > 0 ? (item.cost / totalCategoryCost) * 100 : 0,
+  }));
+
+  // Calculate KPI changes
+  const totalChange = calculateChange(kpis.totalVerified, previousPeriod?.totalVerified);
+  const preventiveChange = calculateChange(kpis.preventiveCost, previousPeriod?.preventiveCost);
+  const correctiveChange = calculateChange(kpis.correctiveCost, previousPeriod?.correctiveCost);
+
+  // Navigation items
+  const navigationItems = [
+    {
+      label: 'Maintenance Dashboard',
+      href: '/transport/maintenance',
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Maintenance Requests',
+      href: '/transport/maintenance/requests',
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Cost Reports',
+      href: '/transport/maintenance/cost-reports',
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        </svg>
+      ),
+    },
+  ];
 
   return (
-    <main className="space-y-5 p-4 sm:space-y-6 sm:p-6">
-      <EnergyContextPanel
-        isSystemAdministrator={isSystemAdministrator}
-        organizationId={organizationId}
-        organizationName={undefined}
-        organizations={[]}
+    <main className="space-y-6 p-4 sm:p-6">
+      {/* Master Navigation */}
+      <MasterPageNavigation
+        items={navigationItems}
+        eyebrow="Vehicle Maintenance"
+        title="Maintenance Cost Reports"
+        description="Monitor maintenance expenditure, analyze preventive and corrective costs, and track verified maintenance spending across your fleet."
       />
 
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <Link
-            href="/transport"
-            className="text-sm font-semibold text-blue-700 hover:underline"
+      {/* Reporting Period Selector */}
+      <section className="cost-report-period-panel">
+        <div className="cost-report-period-header">
+          <div>
+            <h2 className="cost-report-period-title">Reporting Period</h2>
+            <p className="cost-report-period-description">{getPeriodDisplay()}</p>
+          </div>
+        </div>
+        
+        <div className="cost-report-period-buttons">
+          <Link 
+            href="/transport/maintenance/cost-reports?period=MONTHLY"
+            className={`cost-report-period-btn ${period === 'MONTHLY' ? 'cost-report-period-btn-active' : ''}`}
           >
-            ← Back to Transport Overview
+            Last 30 Days
           </Link>
-          <h1 className="mt-2 text-2xl font-bold text-slate-950">Maintenance Cost Reports</h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Record and verify actual maintenance costs. Compares actual vs estimated values.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {canCreate && (
-            <Link
-              href="/transport/maintenance/cost-reports/new"
-              className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
-            >
-              Submit Report
-            </Link>
-          )}
-        </div>
-      </header>
-
-      {fetchError && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-sm text-red-800">{fetchError}</p>
-        </div>
-      )}
-
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-amber-800">
-            Pending Verification
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-950">
-            {reports.reports.filter((r: any) => r.status === "SUBMITTED").length}
-          </p>
-        </div>
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
-            Verified
-          </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-950">
-            {reports.reports.filter((r: any) => r.status === "VERIFIED").length}
-          </p>
-        </div>
-        <div className="rounded-xl border border-red-200 bg-red-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-red-800">
-            Rejected / Returned
-          </p>
-          <p className="mt-1 text-2xl font-bold text-red-950">
-            {reports.reports.filter((r: any) => r.status === "REJECTED" || r.status === "RETURNED").length}
-          </p>
+          <Link 
+            href="/transport/maintenance/cost-reports?period=QUARTERLY"
+            className={`cost-report-period-btn ${period === 'QUARTERLY' ? 'cost-report-period-btn-active' : ''}`}
+          >
+            Last 90 Days
+          </Link>
+          <Link 
+            href="/transport/maintenance/cost-reports?period=YEARLY"
+            className={`cost-report-period-btn ${period === 'YEARLY' ? 'cost-report-period-btn-active' : ''}`}
+          >
+            Last 12 Months
+          </Link>
+          <Link 
+            href="/transport/maintenance/cost-reports?period=CUSTOM"
+            className={`cost-report-period-btn ${period === 'CUSTOM' ? 'cost-report-period-btn-active' : ''}`}
+          >
+            All Time
+          </Link>
         </div>
       </section>
 
-      {/* Filters */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <form className="grid grid-cols-1 gap-4 sm:grid-cols-4 lg:grid-cols-6" action={""} method="get">
-          <div className="col-span-1 sm:col-span-2">
-            <label className="mb-1 block text-xs font-medium text-slate-700">Search</label>
-            <input
-              name="search"
-              defaultValue={filterValues.search}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Vehicle</label>
-            <input
-              name="vehicleId"
-              defaultValue={filterValues.vehicleId}
-              placeholder="Vehicle UUID"
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Status</label>
-            <select
-              name="status"
-              defaultValue={filterValues.status}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="">All</option>
-              {statusValues.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Verification</label>
-            <select
-              name="verificationStatus"
-              defaultValue={filterValues.verificationStatus}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            >
-              <option value="">All</option>
-              {verificationValues.map((v) => (
-                <option key={v} value={v}>{v}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">From</label>
-            <input
-              name="from"
-              type="date"
-              defaultValue={filterValues.from}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">To</label>
-            <input
-              name="to"
-              type="date"
-              defaultValue={filterValues.to}
-              className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          <div className="col-span-1 sm:col-span-2 flex items-end">
-            <button
-              type="submit"
-              className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
-            >
-              Apply Filters
-            </button>
-          </div>
-        </form>
-      </section>
+      {/* KPI Cards */}
+      <div className="fuel-kpi-grid">
+        <PremiumKPICard
+          label="Preventive Cost"
+          value={formatCurrency(kpis.preventiveCost, currency)}
+          note={`${kpis.preventivePercent.toFixed(1)}% of total`}
+          icon={
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+            </svg>
+          }
+          change={preventiveChange}
+        />
+        <PremiumKPICard
+          label="Corrective Cost"
+          value={formatCurrency(kpis.correctiveCost, currency)}
+          note={`${kpis.correctivePercent.toFixed(1)}% of total`}
+          icon={
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+              <line x1="12" y1="9" x2="12" y2="13" />
+              <line x1="12" y1="17" x2="12.01" y2="17" />
+            </svg>
+          }
+          change={correctiveChange}
+        />
+        <PremiumKPICard
+          label="Total Cost"
+          value={formatCurrency(kpis.totalVerified, currency)}
+          note="Total verified expenditure"
+          icon={
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="12" y1="1" x2="12" y2="23" />
+              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+            </svg>
+          }
+          change={totalChange}
+        />
+        <PremiumKPICard
+          label="Verified Records"
+          value={kpis.verifiedCount.toString()}
+          note="Maintenance records"
+          icon={
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+              <polyline points="22 4 12 14.01 9 11.01" />
+            </svg>
+          }
+        />
+      </div>
 
-      {/* Cost Reports Table */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-            <thead>
-              <tr className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                <th className="py-3 pr-4">Vehicle</th>
-                <th className="px-3 py-3">Service Provider</th>
-                <th className="px-3 py-3 text-right">Actual Cost</th>
-                <th className="px-3 py-3 text-right">Estimated Cost</th>
-                <th className="px-3 py-3 text-right">Cost Variance</th>
-                <th className="px-3 py-3 text-center">Status</th>
-                <th className="px-3 py-3 text-center">Service Date</th>
-                <th className="py-3 pl-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {reports.reports.length === 0 ? (
+      {/* Chart Section */}
+      <div className="premium-charts-section">
+        {/* Row 1: Trend and Distribution */}
+        <div className="premium-charts-row">
+          <div className="chart-panel-navy">
+            <h3 className="chart-title-navy">Maintenance Expenditure Trend</h3>
+            <p className="chart-subtitle-navy">Track monthly verified preventive and corrective maintenance expenditure</p>
+            <ExpenditureTrendChart data={monthlyTrend} currency={currency} />
+          </div>
+          <div className="chart-panel-navy">
+            <h3 className="chart-title-navy">Maintenance Cost Distribution</h3>
+            <p className="chart-subtitle-navy">Preventive vs Corrective breakdown</p>
+            <CostDistributionDonut
+              preventiveCost={kpis.preventiveCost}
+              correctiveCost={kpis.correctiveCost}
+              currency={currency}
+            />
+          </div>
+        </div>
+
+        {/* Row 2: Category Distribution and Summary */}
+        <div className="premium-charts-row">
+          <div className="chart-panel-navy">
+            <h3 className="chart-title-navy">Cost by Vehicle Category</h3>
+            <p className="chart-subtitle-navy">Distribution across vehicle types</p>
+            <CategoryCostDonut data={categoryDistribution} currency={currency} />
+          </div>
+          <div className="chart-panel-navy">
+            <h3 className="chart-title-navy">Maintenance Financial Summary</h3>
+            <div className="financial-summary">
+              <div className="summary-item">
+                <span className="summary-label">Total Preventive</span>
+                <span className="summary-value">{formatCurrency(financialSummary.totalPreventive, currency)}</span>
+              </div>
+              <div className="summary-item">
+                <span className="summary-label">Total Corrective</span>
+                <span className="summary-value">{formatCurrency(financialSummary.totalCorrective, currency)}</span>
+              </div>
+              <div className="summary-item">
+                <span className="summary-label">Total Verified</span>
+                <span className="summary-value">{formatCurrency(financialSummary.totalVerified, currency)}</span>
+              </div>
+              <div className="summary-item">
+                <span className="summary-label">Average Cost</span>
+                <span className="summary-value">{formatCurrency(financialSummary.averageCost, currency)}</span>
+              </div>
+              <div className="summary-item">
+                <span className="summary-label">Record Count</span>
+                <span className="summary-value">{financialSummary.recordCount}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Vehicle Rankings Table */}
+      {vehicleRankings.length > 0 && (
+        <div className="premium-table-card">
+          <div className="premium-table-header">
+            <h3 className="premium-table-title">Vehicle Maintenance Cost Analysis</h3>
+          </div>
+          <div className="premium-table-container">
+            <table className="premium-table">
+              <thead>
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-sm text-slate-500">
-                    No maintenance cost reports found.
-                    {canCreate && (
-                      <p className="mt-2 text-sm">
-                        <Link
-                          href="/transport/maintenance/cost-reports/new"
-                          className="text-blue-700 hover:underline font-medium"
-                        >
-                          Submit your first cost report
-                        </Link>
-                      </p>
-                    )}
-                  </td>
+                  <th>Vehicle</th>
+                  <th>Category</th>
+                  <th>Preventive</th>
+                  <th>Corrective</th>
+                  <th>Total Verified</th>
+                  <th></th>
                 </tr>
-              ) : (
-                reports.reports.map((r: any) => (
-                  <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="py-3 pr-4">
-                      <Link
-                        href={`/transport/vehicles/${r.vehicleId}`}
-                        className="font-semibold text-slate-900 hover:text-blue-700"
-                      >
-                        {r.vehicleRegistration || "—"}
-                      </Link>
-                    </td>
-                    <td className="px-3 py-3 text-slate-700">
-                      {r.serviceProvider || "—"}
-                    </td>
-                    <td className="px-3 py-3 text-right font-medium text-slate-900">
-                      {formatCurrencyAmount(r.actualCost)}
-                    </td>
-                    <td className="px-3 py-3 text-right text-slate-700">
-                      {formatCurrencyAmount(r.estimatedCost)}
-                    </td>
-                    <td className="px-3 py-3 text-right text-sm">
-                      {r.costVariance !== null
-                        ? (Number(r.costVariance) >= 0 ? "+" : "") + formatCurrencyAmount(r.costVariance)
-                        : "—"}
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <span
-                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${reportStatusStyles(r.status)}`}
-                      >
-                        {r.status}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-slate-700">
-                      {formatDate(r.serviceDate)}
-                    </td>
-                    <td className="py-3 pl-3 text-right">
-                      <Link
-                        href={`/transport/maintenance/cost-reports/${r.id}`}
-                        className="text-xs font-semibold text-blue-700 hover:underline"
-                      >
-                        View
+              </thead>
+              <tbody>
+                {vehicleRankings.map((vehicle) => (
+                  <tr key={vehicle.vehicleId}>
+                    <td className="font-semibold">{vehicle.registration}</td>
+                    <td>{vehicle.category}</td>
+                    <td>{formatCurrency(vehicle.preventiveCost, currency)}</td>
+                    <td>{formatCurrency(vehicle.correctiveCost, currency)}</td>
+                    <td className="font-semibold">{formatCurrency(vehicle.totalCost, currency)}</td>
+                    <td>
+                      <Link href={`/transport/vehicles/${vehicle.vehicleId}`}>
+                        <button className="premium-view-button">
+                          👁️ View
+                        </button>
                       </Link>
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {reports.totalPages > 1 && (
-          <div className="mt-4 flex items-center justify-between">
-            <p className="text-xs text-slate-500">
-              Showing {reports.page} of {reports.totalPages} pages ({reports.total} total)
-            </p>
-            <div className="flex gap-1">
-              {reports.page > 1 && (
-                <Link
-                  href={`?${new URLSearchParams({ ...filterValues, page: String(reports.page - 1) }).toString()}`}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Prev
-                </Link>
-              )}
-              {reports.page < reports.totalPages && (
-                <Link
-                  href={`?${new URLSearchParams({ ...filterValues, page: String(reports.page + 1) }).toString()}`}
-                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Next
-                </Link>
-              )}
-            </div>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
-      </section>
+        </div>
+      )}
+
+      {/* Empty State */}
+      {kpis.verifiedCount === 0 && (
+        <div className="premium-empty">
+          <div className="premium-empty-icon">📋</div>
+          <h3 className="premium-empty-title">No Verified Cost Records</h3>
+          <p className="premium-empty-description">
+            There are no verified maintenance cost records for the selected period. Cost records must be submitted and verified by a manager before they appear in this report.
+          </p>
+        </div>
+      )}
     </main>
   );
 }

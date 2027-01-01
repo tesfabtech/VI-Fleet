@@ -1,8 +1,10 @@
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { DriverStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
+import { MasterDriverTable } from "@/components/drivers/master-driver-table";
+import "@/styles/master-table.css";
+import "@/app/transport/drivers/drivers-page.css";
 
 type DriversPageProps = {
   searchParams: Promise<{
@@ -11,15 +13,8 @@ type DriversPageProps = {
     error?: string;
     detail?: string;
     message?: string;
-    q?: string;
-    status?: string;
-    accountStatus?: string;
-    licenseStatus?: string;
-    page?: string;
   }>;
 };
-
-const PAGE_SIZE = 15;
 
 function formatDate(date: Date | null): string {
   if (!date) return "—";
@@ -30,107 +25,6 @@ function formatDate(date: Date | null): string {
     day: "numeric",
     timeZone: "UTC",
   }).format(date);
-}
-
-function getDriverStatusBadge(status: string) {
-  switch (status) {
-    case "ACTIVE":
-      return {
-        label: "Active",
-        cls: "bg-green-100 text-green-800",
-      };
-    case "SUSPENDED":
-      return {
-        label: "Suspended",
-        cls: "bg-red-100 text-red-800",
-      };
-    default:
-      return {
-        label: "Inactive",
-        cls: "bg-gray-100 text-gray-700",
-      };
-  }
-}
-
-function getLicenseValidity(expiryDate: Date | null) {
-  if (!expiryDate) {
-    return {
-      label: "No date",
-      cls: "bg-gray-100 text-gray-600",
-    };
-  }
-
-  const now = new Date();
-  const expiry = new Date(expiryDate);
-  const diffDays = Math.ceil(
-    (expiry.getTime() - now.getTime()) / (1000 * 60 * 60 * 24),
-  );
-
-  if (diffDays < 0) {
-    return {
-      label: "Expired",
-      cls: "bg-red-100 text-red-800",
-    };
-  }
-
-  if (diffDays <= 30) {
-    return {
-      label: `Expiring (${diffDays}d)`,
-      cls: "bg-amber-100 text-amber-800",
-    };
-  }
-
-  return {
-    label: "Valid",
-    cls: "bg-green-100 text-green-800",
-  };
-}
-
-function getAccountStage(u: {
-  status: string;
-  passwordHash: string | null;
-  email: string | null;
-  pendingEmail: string | null;
-} | null) {
-  if (!u) {
-    return {
-      label: "No account",
-      cls: "bg-gray-100 text-gray-700",
-    };
-  }
-
-  if (!u.passwordHash) {
-    return {
-      label: "Pending password",
-      cls: "bg-amber-100 text-amber-800",
-    };
-  }
-
-  if (u.pendingEmail || !u.email) {
-    return {
-      label: "Pending verify",
-      cls: "bg-blue-100 text-blue-800",
-    };
-  }
-
-  if (u.status === "ACTIVE") {
-    return {
-      label: "Active",
-      cls: "bg-green-100 text-green-800",
-    };
-  }
-
-  if (u.status === "SUSPENDED") {
-    return {
-      label: "Suspended",
-      cls: "bg-red-100 text-red-800",
-    };
-  }
-
-  return {
-    label: "Inactive",
-    cls: "bg-gray-100 text-gray-700",
-  };
 }
 
 function getNotice(searchParams: {
@@ -239,14 +133,8 @@ export default async function DriversPage({
   const params = await searchParams;
   const notice = getNotice(params);
 
-  const q = params.q?.trim() ?? "";
-  const statusParam = params.status?.trim() ?? "";
-  const accountStatusParam = params.accountStatus?.trim() ?? "";
-  const licenseStatusParam = params.licenseStatus?.trim() ?? "";
-  const page = Math.max(1, Number(params.page) || 1);
-
-  // Base counts across the entire organization (unfiltered)
-  const [totalOrgDrivers, activeCount, inactiveCount, suspendedCount] =
+  // Fetch all drivers - filtering handled client-side
+  const [totalOrgDrivers, activeCount, inactiveCount, suspendedCount, drivers] =
     await Promise.all([
       prisma.driver.count({
         where: { organizationId, deletedAt: null },
@@ -260,602 +148,187 @@ export default async function DriversPage({
       prisma.driver.count({
         where: { organizationId, status: "SUSPENDED", deletedAt: null },
       }),
+      prisma.driver.findMany({
+        where: { organizationId, deletedAt: null },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          licenseNumber: true,
+          licenseExpiryDate: true,
+          status: true,
+          createdAt: true,
+          preferredVehicle: {
+            select: {
+              id: true,
+              registrationNumber: true,
+              make: true,
+              model: true,
+            },
+          },
+          user: {
+            select: {
+              id: true,
+              middleName: true,
+              email: true,
+              pendingEmail: true,
+              status: true,
+              passwordHash: true,
+            },
+          },
+        },
+        orderBy: [{ createdAt: "desc" }],
+      }),
     ]);
 
-  // Construct filtered where clause
-  const where: Prisma.DriverWhereInput = {
-    organizationId,
-    deletedAt: null,
-  };
-
-  if (
-    statusParam &&
-    ["ACTIVE", "INACTIVE", "SUSPENDED"].includes(statusParam)
-  ) {
-    where.status = statusParam as DriverStatus;
-  }
-
-  if (q) {
-    where.OR = [
-      { firstName: { contains: q, mode: "insensitive" } },
-      { lastName: { contains: q, mode: "insensitive" } },
-      { phone: { contains: q, mode: "insensitive" } },
-      { licenseNumber: { contains: q, mode: "insensitive" } },
-      {
-        preferredVehicle: {
-          is: {
-            OR: [
-              { registrationNumber: { contains: q, mode: "insensitive" } },
-              { make: { contains: q, mode: "insensitive" } },
-              { model: { contains: q, mode: "insensitive" } },
-            ],
-          },
-        },
-      },
-      {
-        user: {
-          is: {
-            OR: [
-              { firstName: { contains: q, mode: "insensitive" } },
-              { middleName: { contains: q, mode: "insensitive" } },
-              { lastName: { contains: q, mode: "insensitive" } },
-              { email: { contains: q, mode: "insensitive" } },
-              { pendingEmail: { contains: q, mode: "insensitive" } },
-              { phone: { contains: q, mode: "insensitive" } },
-            ],
-          },
-        },
-      },
-    ];
-  }
-
-  // Account status filtering
-  if (accountStatusParam === "ACTIVE") {
-    where.user = {
-      is: {
-        status: "ACTIVE",
-        passwordHash: { not: null },
-        pendingEmail: null,
-        email: { not: null },
-      },
-    };
-  } else if (accountStatusParam === "PENDING_PASSWORD") {
-    where.user = {
-      is: {
-        passwordHash: null,
-      },
-    };
-  } else if (accountStatusParam === "PENDING_VERIFY") {
-    where.user = {
-      is: {
-        passwordHash: { not: null },
-        pendingEmail: { not: null },
-      },
-    };
-  } else if (accountStatusParam === "SUSPENDED") {
-    where.user = {
-      is: {
-        status: "SUSPENDED",
-      },
-    };
-  } else if (accountStatusParam === "INACTIVE") {
-    where.user = {
-      is: {
-        status: "INACTIVE",
-      },
-    };
-  }
-
-  // License status filtering
-  const now = new Date();
-  const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  if (licenseStatusParam === "EXPIRED") {
-    where.licenseExpiryDate = {
-      lt: now,
-    };
-  } else if (licenseStatusParam === "EXPIRING_SOON") {
-    where.licenseExpiryDate = {
-      gte: now,
-      lte: in30Days,
-    };
-  } else if (licenseStatusParam === "VALID") {
-    where.licenseExpiryDate = {
-      gt: in30Days,
-    };
-  }
-
-  const [filteredCount, drivers] = await Promise.all([
-    prisma.driver.count({ where }),
-    prisma.driver.findMany({
-      where,
-      select: {
-        id: true,
-        firstName: true,
-        lastName: true,
-        phone: true,
-        licenseNumber: true,
-        licenseExpiryDate: true,
-        status: true,
-        createdAt: true,
-        preferredVehicle: {
-          select: {
-            id: true,
-            registrationNumber: true,
-            make: true,
-            model: true,
-          },
-        },
-        user: {
-          select: {
-            id: true,
-            middleName: true,
-            email: true,
-            pendingEmail: true,
-            status: true,
-            passwordHash: true,
-          },
-        },
-      },
-      orderBy: [{ createdAt: "desc" }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-    }),
-  ]);
-
-  const totalPages = Math.ceil(filteredCount / PAGE_SIZE) || 1;
-  const isFiltered = Boolean(
-    q || statusParam || accountStatusParam || licenseStatusParam,
-  );
-
-  function createQueryString(newParams: Record<string, string | null>) {
-    const next = new URLSearchParams();
-    if (q) next.set("q", q);
-    if (statusParam) next.set("status", statusParam);
-    if (accountStatusParam) next.set("accountStatus", accountStatusParam);
-    if (licenseStatusParam) next.set("licenseStatus", licenseStatusParam);
-
-    for (const [key, value] of Object.entries(newParams)) {
-      if (value === null) {
-        next.delete(key);
-      } else {
-        next.set(key, value);
-      }
-    }
-    const str = next.toString();
-    return str ? `?${str}` : "";
-  }
+  // Navigation items for transport section
+  const navItems = [
+    {
+      label: "Fleet Monitoring",
+      href: "/transport/monitoring",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Vehicles",
+      href: "/transport/vehicles",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M3 13l2-6h14l2 6v6h-2v-2H5v2H3v-6z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13h14M7 17h.01M17 17h.01" />
+        </svg>
+      ),
+    },
+    {
+      label: "Drivers",
+      href: "/transport/drivers",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+      ),
+    },
+    {
+      label: "Trips",
+      href: "/transport/trips",
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+        </svg>
+      ),
+    },
+  ];
 
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-6">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-gray-900 sm:text-3xl">
-            Drivers
-          </h1>
-          <p className="mt-1 text-sm text-gray-600">
-            Manage driver profiles, licenses, operational statuses, and account
-            invitations.
-          </p>
-        </div>
+    <main className="space-y-6 p-4 sm:p-6">
+      {/* Master Page Navigation */}
+      <MasterPageNavigation
+        items={navItems}
+        title="Driver Management"
+        description="Manage driver profiles, licenses, operational statuses, and account invitations"
+        organizationName={authContext.organizationName ?? undefined}
+        actionButton={canCreate ? {
+          label: "Add Driver",
+          href: "/transport/drivers/new",
+          icon: (
+            <svg fill="none" viewBox="0 0 20 20" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 4V16M4 10H16" />
+            </svg>
+          ),
+        } : undefined}
+      />
 
-        {canCreate && (
-          <Link
-            href="/transport/drivers/new"
-            className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-          >
-            + Add driver
-          </Link>
-        )}
-      </div>
-
-      {/* Notice Banner */}
-      {notice && (
-        <div
-          role="status"
-          className={`rounded-lg border px-4 py-3 text-sm ${notice.type === "success"
-              ? "border-green-200 bg-green-50 text-green-800"
-              : "border-red-200 bg-red-50 text-red-800"
-            }`}
-        >
-          {notice.message}
-        </div>
-      )}
-
-      {/* Metric Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-medium text-gray-500">Total drivers</p>
-          <p className="mt-2 text-3xl font-bold text-gray-900">
-            {totalOrgDrivers}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-medium text-gray-500">Active</p>
-          <p className="mt-2 text-3xl font-bold text-green-700">
-            {activeCount}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-medium text-gray-500">Inactive</p>
-          <p className="mt-2 text-3xl font-bold text-gray-700">
-            {inactiveCount}
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-medium text-gray-500">Suspended</p>
-          <p className="mt-2 text-3xl font-bold text-red-700">
-            {suspendedCount}
-          </p>
-        </div>
-      </div>
-
-      {/* Search and Filters Bar */}
-      <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-        <form
-          method="GET"
-          action="/transport/drivers"
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5"
-        >
-          {/* Keyword Search */}
-          <div className="lg:col-span-2">
-            <label htmlFor="q" className="sr-only">
-              Search drivers
-            </label>
-            <input
-              id="q"
-              name="q"
-              type="search"
-              defaultValue={q}
-              placeholder="Search by name, email, phone, license..."
-              className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
-
-          {/* Driver Operational Status Filter */}
-          <div>
-            <label htmlFor="status" className="sr-only">
-              Driver Status
-            </label>
-            <select
-              id="status"
-              name="status"
-              defaultValue={statusParam}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
+      <div className="drivers-page-wrapper">
+        <div className="drivers-page-container">
+          {/* Notice Banner */}
+          {notice && (
+            <div
+              role="status"
+              className={`drivers-notice ${
+                notice.type === "success"
+                  ? "drivers-notice-success"
+                  : "drivers-notice-error"
+              }`}
             >
-              <option value="">All driver statuses</option>
-              <option value="ACTIVE">Driver: Active</option>
-              <option value="INACTIVE">Driver: Inactive</option>
-              <option value="SUSPENDED">Driver: Suspended</option>
-            </select>
-          </div>
+              {notice.message}
+            </div>
+          )}
 
-          {/* Account Status Filter */}
-          <div>
-            <label htmlFor="accountStatus" className="sr-only">
-              Account Status
-            </label>
-            <select
-              id="accountStatus"
-              name="accountStatus"
-              defaultValue={accountStatusParam}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="">All account stages</option>
-              <option value="ACTIVE">Account: Active</option>
-              <option value="PENDING_PASSWORD">Pending password</option>
-              <option value="PENDING_VERIFY">Pending verification</option>
-              <option value="SUSPENDED">Account: Suspended</option>
-              <option value="INACTIVE">Account: Inactive</option>
-            </select>
-          </div>
+          {/* KPI Cards */}
+          <div className="drivers-metrics-grid">
+            <div className="drivers-metric-card">
+              <div className="drivers-metric-icon">
+                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                  <circle cx="9" cy="7" r="4" />
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </div>
+              <div className="drivers-metric-content">
+                <div className="drivers-metric-label">Total Drivers</div>
+                <div className="drivers-metric-value">{totalOrgDrivers}</div>
+                <div className="drivers-metric-description">All registered drivers</div>
+              </div>
+            </div>
 
-          {/* License Status Filter */}
-          <div>
-            <label htmlFor="licenseStatus" className="sr-only">
-              License Status
-            </label>
-            <select
-              id="licenseStatus"
-              name="licenseStatus"
-              defaultValue={licenseStatusParam}
-              className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="">All license statuses</option>
-              <option value="VALID">License: Valid</option>
-              <option value="EXPIRING_SOON">Expiring soon (30d)</option>
-              <option value="EXPIRED">License: Expired</option>
-            </select>
-          </div>
+            <div className="drivers-metric-card">
+              <div className="drivers-metric-icon">
+                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
+                  <polyline points="22 4 12 14.01 9 11.01" />
+                </svg>
+              </div>
+              <div className="drivers-metric-content">
+                <div className="drivers-metric-label">Active</div>
+                <div className="drivers-metric-value">{activeCount}</div>
+                <div className="drivers-metric-description">Ready for assignment</div>
+              </div>
+            </div>
 
-          <div className="flex items-center gap-2 sm:col-span-2 lg:col-span-5">
-            <button
-              type="submit"
-              className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
-            >
-              Apply filters
-            </button>
+            <div className="drivers-metric-card">
+              <div className="drivers-metric-icon">
+                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="8" x2="12" y2="12" />
+                  <line x1="12" y1="16" x2="12.01" y2="16" />
+                </svg>
+              </div>
+              <div className="drivers-metric-content">
+                <div className="drivers-metric-label">Inactive</div>
+                <div className="drivers-metric-value">{inactiveCount}</div>
+                <div className="drivers-metric-description">Off duty</div>
+              </div>
+            </div>
 
-            {isFiltered && (
-              <Link
-                href="/transport/drivers"
-                className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 transition hover:bg-gray-50"
-              >
-                Clear filters
-              </Link>
-            )}
-
-            <span className="ml-auto text-xs text-gray-500">
-              Found {filteredCount} {filteredCount === 1 ? "driver" : "drivers"}
-            </span>
-          </div>
-        </form>
-      </div>
-
-      {/* Directory Table */}
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm">
-        <div className="border-b border-gray-200 px-5 py-4">
-          <h2 className="font-semibold text-gray-900">Driver directory</h2>
-          <p className="mt-1 text-sm text-gray-500">
-            Showing {drivers.length} of {filteredCount}{" "}
-            {filteredCount === 1 ? "driver" : "drivers"}
-          </p>
-        </div>
-
-        {drivers.length === 0 ? (
-          <div className="px-6 py-14 text-center">
-            {isFiltered ? (
-              <>
-                <h3 className="text-lg font-semibold text-gray-900">
-                  No matching drivers
-                </h3>
-                <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
-                  No drivers in your organization match the specified search
-                  and filter criteria.
-                </p>
-                <Link
-                  href="/transport/drivers"
-                  className="mt-5 inline-flex items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
-                >
-                  Reset filters
-                </Link>
-              </>
-            ) : (
-              <>
-                <h3 className="text-lg font-semibold text-gray-900">
-                  No drivers yet
-                </h3>
-                <p className="mx-auto mt-2 max-w-md text-sm text-gray-500">
-                  {canCreate
-                    ? "Add your first driver to register their license details and invite them to set up a VI-Fleet account."
-                    : "No drivers have been registered in your organization yet."}
-                </p>
-                {canCreate && (
-                  <Link
-                    href="/transport/drivers/new"
-                    className="mt-5 inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
-                  >
-                    Add your first driver
-                  </Link>
-                )}
-              </>
-            )}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="min-w-full divide-y divide-gray-200 text-left">
-              <thead className="bg-gray-50 text-xs font-semibold uppercase tracking-wider text-gray-500">
-                <tr>
-                  <th className="px-5 py-3">Driver</th>
-                  <th className="px-5 py-3">Contact</th>
-                  <th className="px-5 py-3">License</th>
-                  <th className="px-5 py-3">Preferred vehicle</th>
-                  <th className="px-5 py-3">Driver status</th>
-                  <th className="px-5 py-3">Account status</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-gray-100 bg-white text-sm">
-                {drivers.map((driver) => {
-                  const accountEmail =
-                    driver.user?.email ??
-                    driver.user?.pendingEmail ??
-                    "No email";
-
-                  const emailPending =
-                    !driver.user?.email &&
-                    Boolean(driver.user?.pendingEmail);
-
-                  const driverStatus = getDriverStatusBadge(driver.status);
-                  const licenseValidity = getLicenseValidity(
-                    driver.licenseExpiryDate,
-                  );
-                  const accountStage = getAccountStage(driver.user);
-
-                  const fullName = [
-                    driver.firstName,
-                    driver.user?.middleName,
-                    driver.lastName,
-                  ]
-                    .filter(Boolean)
-                    .join(" ");
-
-                  const initials =
-                    (driver.firstName.charAt(0) + driver.lastName.charAt(0))
-                      .toUpperCase() || "D";
-
-                  return (
-                    <tr key={driver.id} className="hover:bg-gray-50">
-                      {/* Driver Name & Initials */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700"
-                            aria-hidden="true"
-                          >
-                            {initials}
-                          </div>
-                          <div>
-                            <Link
-                              href={`/transport/drivers/${driver.id}`}
-                              className="font-medium text-gray-900 hover:text-blue-600 hover:underline"
-                            >
-                              {fullName}
-                            </Link>
-                            <p className="mt-0.5 text-xs text-gray-500">
-                              Added {formatDate(driver.createdAt)}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* Contact Info */}
-                      <td className="px-5 py-4">
-                        <p className="text-gray-900">{accountEmail}</p>
-                        {driver.phone && (
-                          <p className="mt-0.5 text-xs text-gray-500">
-                            {driver.phone}
-                          </p>
-                        )}
-                        {emailPending && (
-                          <p className="mt-0.5 text-xs font-medium text-amber-700">
-                            Email unverified
-                          </p>
-                        )}
-                      </td>
-
-                      {/* License Details */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <p className="font-mono text-xs font-semibold text-gray-900">
-                          {driver.licenseNumber}
-                        </p>
-                        <div className="mt-1 flex items-center gap-2">
-                          <span
-                            className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${licenseValidity.cls}`}
-                          >
-                            {licenseValidity.label}
-                          </span>
-                          <span className="text-xs text-gray-500">
-                            {formatDate(driver.licenseExpiryDate)}
-                          </span>
-                        </div>
-                      </td>
-
-                      {/* Preferred Vehicle */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        {driver.preferredVehicle ? (
-                          <div>
-                            <Link
-                              href={`/transport/vehicles/${driver.preferredVehicle.id}`}
-                              className="font-mono text-xs font-semibold text-blue-600 hover:text-blue-800 hover:underline"
-                            >
-                              {driver.preferredVehicle.registrationNumber}
-                            </Link>
-                            <p className="mt-0.5 text-xs text-gray-500">
-                              {[
-                                driver.preferredVehicle.make,
-                                driver.preferredVehicle.model,
-                              ]
-                                .filter(Boolean)
-                                .join(" ") || "Vehicle"}
-                            </p>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-gray-400">None</span>
-                        )}
-                      </td>
-
-                      {/* Operational Driver Status */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${driverStatus.cls}`}
-                        >
-                          {driverStatus.label}
-                        </span>
-                      </td>
-
-                      {/* System Account Status */}
-                      <td className="whitespace-nowrap px-5 py-4">
-                        <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${accountStage.cls}`}
-                        >
-                          {accountStage.label}
-                        </span>
-                      </td>
-
-                      {/* Actions */}
-                      <td className="whitespace-nowrap px-5 py-4 text-right text-sm">
-                        <div className="flex items-center justify-end gap-3">
-                          <Link
-                            href={`/transport/drivers/${driver.id}`}
-                            className="font-medium text-blue-600 hover:text-blue-800 hover:underline"
-                          >
-                            View
-                          </Link>
-                          {canUpdate && (
-                            <Link
-                              href={`/transport/drivers/${driver.id}/edit`}
-                              className="font-medium text-gray-600 hover:text-gray-900 hover:underline"
-                            >
-                              Edit
-                            </Link>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        {/* Pagination Bar */}
-        {totalPages > 1 && (
-          <div className="flex items-center justify-between border-t border-gray-200 px-5 py-3">
-            <p className="text-xs text-gray-500">
-              Page <span className="font-medium text-gray-900">{page}</span> of{" "}
-              <span className="font-medium text-gray-900">{totalPages}</span>
-            </p>
-
-            <div className="flex items-center gap-2">
-              {page > 1 ? (
-                <Link
-                  href={`/transport/drivers${createQueryString({
-                    page: String(page - 1),
-                  })}`}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                >
-                  Previous
-                </Link>
-              ) : (
-                <span className="cursor-not-allowed rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-400">
-                  Previous
-                </span>
-              )}
-
-              {page < totalPages ? (
-                <Link
-                  href={`/transport/drivers${createQueryString({
-                    page: String(page + 1),
-                  })}`}
-                  className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
-                >
-                  Next
-                </Link>
-              ) : (
-                <span className="cursor-not-allowed rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-400">
-                  Next
-                </span>
-              )}
+            <div className="drivers-metric-card">
+              <div className="drivers-metric-icon">
+                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
+                  <line x1="12" y1="9" x2="12" y2="13" />
+                  <line x1="12" y1="17" x2="12.01" y2="17" />
+                </svg>
+              </div>
+              <div className="drivers-metric-content">
+                <div className="drivers-metric-label">Suspended</div>
+                <div className="drivers-metric-value">{suspendedCount}</div>
+                <div className="drivers-metric-description">Under review</div>
+              </div>
             </div>
           </div>
-        )}
+
+          {/* Master Driver Table with Filters */}
+          <MasterDriverTable
+            drivers={drivers}
+            canCreate={canCreate}
+            canEdit={canUpdate}
+          />
+        </div>
       </div>
-    </div>
+    </main>
   );
 }

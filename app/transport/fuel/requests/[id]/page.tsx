@@ -17,6 +17,7 @@ import {
   rejectFuelRequestAction,
   resubmitFuelRequestAction,
 } from "../actions";
+import "../../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 

@@ -1,0 +1,1033 @@
+/* VI-FLEET Premium Dashboard - Maintenance Cost Reports */
+
+/* Light Theme (Default) */
+.cost-reports-page {
+  --premium-bg: #f6f7f9;
+  --premium-card: #ffffff;
+  --premium-card-secondary: #f6f7f9;
+  --premium-card-gradient-start: #e6f1fd;
+  --premium-border: #e5e9ef;
+  --premium-text: #152943;
+  --premium-muted: #64748b;
+  --premium-primary: #2b7ff0;
+  --premium-cyan: #22d3ee;
+  --premium-blue: #2b7ff0;
+  --premium-teal: #0f9d8a;
+  --premium-accent: #e7a33c;
+}
+
+/* Dark Theme */
+html[data-vi-theme="dark"] .cost-reports-page {
+  --premium-bg: #0a1426;
+  --premium-card: #111f38;
+  --premium-card-secondary: #172844;
+  --premium-card-gradient-start: #172844;
+  --premium-border: #223658;
+  --premium-text: #e8eefb;
+  --premium-muted: #94a6c6;
+  --premium-primary: #4c97ff;
+  --premium-cyan: #22d3ee;
+  --premium-blue: #4c97ff;
+  --premium-teal: #2ee6c9;
+  --premium-accent: #efae48;
+}
+
+/* Page Container */
+.cost-reports-page {
+  background-color: var(--premium-bg);
+  min-height: 100vh;
+  padding: 2rem 1.5rem;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+/* Header */
+.cost-reports-header {
+  margin-bottom: 2rem;
+}
+
+.cost-reports-title {
+  font-size: 28px;
+  font-weight: 700;
+  color: #152943;
+  margin: 0 0 0.75rem 0;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+html[data-vi-theme="dark"] .cost-reports-title {
+  color: #e8eefb;
+}
+
+.cost-reports-description {
+  font-size: 15px;
+  color: #64748b;
+  line-height: 1.6;
+  max-width: 800px;
+  margin: 0;
+}
+
+html[data-vi-theme="dark"] .cost-reports-description {
+  color: #94a6c6;
+}
+
+/* Period Display */
+.period-display {
+  font-size: 14px;
+  color: #64748b;
+  margin-bottom: 1.25rem;
+  font-weight: 500;
+}
+
+html[data-vi-theme="dark"] .period-display {
+  color: #94a6c6;
+}
+
+/* KPI Cards - Exact Match to Fuel Request Design */
+.fuel-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+  margin-bottom: 48px;
+}
+
+.fuel-kpi-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 20px;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+  position: relative;
+  text-decoration: none;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-card {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-top-width: 3px;
+  border-top-color: #4c97ff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.fuel-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  border-color: #2b7ff0;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-card:hover {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.fuel-kpi-icon {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(239, 174, 72, 0.1);
+  border: 1.5px solid rgba(239, 174, 72, 0.3);
+  border-radius: 10px;
+  padding: 8px;
+  box-shadow: 0 2px 6px rgba(239, 174, 72, 0.12);
+  transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.fuel-kpi-card:hover .fuel-kpi-icon {
+  transform: scale(1.05);
+  background: rgba(239, 174, 72, 0.15);
+  border-color: rgba(239, 174, 72, 0.45);
+  box-shadow: 0 3px 10px rgba(239, 174, 72, 0.2);
+}
+
+.fuel-kpi-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+}
+
+.fuel-kpi-label {
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
+  letter-spacing: 0.01em;
+  text-align: left;
+  line-height: 1.3;
+  margin: 0;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-label {
+  color: #c5d3e8;
+}
+
+.fuel-kpi-value {
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin: 0;
+  transition: color 0.2s ease;
+  text-align: left;
+  color: #2b7ff0;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-value {
+  color: #f1f5ff;
+  font-weight: 500;
+}
+
+.fuel-kpi-currency {
+  font-size: 14px;
+  font-weight: 500;
+  opacity: 0.6;
+  letter-spacing: 0;
+}
+
+.fuel-kpi-amount {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-amount {
+  font-weight: 700;
+}
+
+.fuel-kpi-subtitle {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+  margin: 0;
+  text-align: left;
+  line-height: 1.4;
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-subtitle {
+  color: #94a6c6;
+}
+
+.fuel-kpi-change {
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.fuel-kpi-change.positive {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.15);
+}
+
+.fuel-kpi-change.negative {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.15);
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-change.positive {
+  background: rgba(16, 185, 129, 0.2);
+}
+
+html[data-vi-theme="dark"] .fuel-kpi-change.negative {
+  background: rgba(239, 68, 68, 0.2);
+}
+
+/* Period Selector - Dark Mode VI-FLEET Design */
+.cost-report-period-panel {
+  background: linear-gradient(145deg, #17385f, #0c1d35 65%, #12304f);
+  border: 1px solid #223658;
+  border-radius: 16px;
+  padding: 20px;
+  margin-bottom: 24px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+}
+
+html[data-vi-theme="dark"] .cost-report-period-panel {
+  background: #111F38;
+  border-color: #223658;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+.cost-report-period-header {
+  margin-bottom: 16px;
+}
+
+.cost-report-period-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #E8EEFB;
+  margin-bottom: 4px;
+  letter-spacing: -0.01em;
+}
+
+html[data-vi-theme="light"] .cost-report-period-title {
+  color: #E8EEFB;
+}
+
+.cost-report-period-description {
+  font-size: 12px;
+  color: #94A6C6;
+  line-height: 1.4;
+}
+
+html[data-vi-theme="light"] .cost-report-period-description {
+  color: #C7D6E9;
+}
+
+.cost-report-period-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cost-report-period-btn {
+  padding: 9px 18px;
+  border-radius: 8px;
+  border: 1px solid rgba(76, 151, 255, 0.2);
+  background: rgba(23, 56, 95, 0.4);
+  color: #94A6C6;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 200ms ease;
+  white-space: nowrap;
+  text-decoration: none;
+  display: inline-block;
+}
+
+html[data-vi-theme="dark"] .cost-report-period-btn {
+  background: rgba(23, 40, 68, 0.5);
+  border-color: #2d4463;
+  color: #94A6C6;
+}
+
+.cost-report-period-btn:hover:not(.cost-report-period-btn-active) {
+  background: rgba(76, 151, 255, 0.15);
+  border-color: rgba(76, 151, 255, 0.3);
+  color: #E8EEFB;
+  transform: translateY(-1px);
+}
+
+html[data-vi-theme="dark"] .cost-report-period-btn:hover:not(.cost-report-period-btn-active) {
+  background: rgba(76, 151, 255, 0.2);
+  border-color: #4c97ff;
+}
+
+.cost-report-period-btn-active {
+  background: linear-gradient(135deg, #2b7ff0 0%, #1e5fc7 100%);
+  color: #ffffff;
+  border-color: #2b7ff0;
+  box-shadow: 0 4px 12px rgba(43, 127, 240, 0.4),
+              0 2px 6px rgba(43, 127, 240, 0.3),
+              inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+}
+
+html[data-vi-theme="dark"] .cost-report-period-btn-active {
+  background: linear-gradient(135deg, #2b7ff0 0%, #1e5fc7 100%);
+  color: #ffffff;
+  border-color: #2b7ff0;
+  box-shadow: 0 4px 12px rgba(43, 127, 240, 0.4),
+              0 2px 6px rgba(43, 127, 240, 0.3),
+              inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+html[data-vi-theme="light"] .cost-report-period-btn-active {
+  background: linear-gradient(135deg, #2b7ff0 0%, #1e5fc7 100%);
+}
+
+/* Period Selector (Legacy - keep for backwards compat) */
+.premium-period-selector {
+  margin-bottom: 2.5rem;
+}
+
+.premium-period-buttons {
+  display: inline-flex;
+  gap: 0;
+  background: var(--premium-card);
+  border: 1px solid var(--premium-border);
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+html[data-vi-theme="dark"] .premium-period-buttons {
+  background: #172844;
+  border-color: #223658;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.premium-period-button {
+  padding: 10px 20px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+html[data-vi-theme="dark"] .premium-period-button {
+  color: #94a6c6;
+}
+
+.premium-period-button:hover:not(.active) {
+  color: #152943;
+  background: rgba(43, 127, 240, 0.1);
+}
+
+html[data-vi-theme="dark"] .premium-period-button:hover:not(.active) {
+  color: #e8eefb;
+  background: rgba(76, 151, 255, 0.15);
+}
+
+.premium-period-button.active {
+  background: linear-gradient(135deg, #2b7ff0 0%, #1e5fc7 100%);
+  color: white;
+  box-shadow: 0 2px 8px rgba(43, 127, 240, 0.4), 
+              0 1px 2px rgba(43, 127, 240, 0.3),
+              inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+}
+
+html[data-vi-theme="dark"] .premium-period-button.active {
+  background: linear-gradient(135deg, #4c97ff 0%, #2b7ff0 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(76, 151, 255, 0.5),
+              0 1px 2px rgba(76, 151, 255, 0.4),
+              inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+.premium-custom-dates {
+  display: flex;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.premium-date-input {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.premium-date-input label {
+  font-size: 11px;
+  color: var(--premium-muted);
+  font-weight: 600;
+}
+
+.premium-input {
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--premium-border);
+  background: var(--premium-card);
+  color: var(--premium-text);
+  font-size: 13px;
+}
+
+/* KPI Cards */
+.premium-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px;
+  margin-bottom: 2.5rem;
+}
+
+@media (max-width: 1200px) {
+  .premium-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .premium-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.premium-kpi-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  text-align: left;
+  min-height: 170px;
+  padding: 28px;
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid var(--premium-border);
+  border-radius: 20px;
+  border-top-width: 3px;
+  border-top-color: var(--premium-primary);
+  box-shadow: 0 20px 40px -20px rgba(18,51,107,0.35), inset 0 1px 0 #fff;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  cursor: default;
+}
+
+html[data-vi-theme="dark"] .premium-kpi-card {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-top-width: 3px;
+  border-top-color: #4c97ff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+.premium-kpi-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 24px 48px -20px rgba(18,51,107,0.45), inset 0 1px 0 #fff;
+}
+
+html[data-vi-theme="dark"] .premium-kpi-card:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 0 32px -8px rgba(76, 151, 255, 0.5);
+}
+
+.premium-kpi-content {
+  width: 100%;
+  padding-right: 60px;
+}
+
+.premium-kpi-label {
+  font-size: 14px;
+  color: #334155;
+  margin-bottom: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+html[data-vi-theme="dark"] .premium-kpi-label {
+  color: #c5d3e8;
+}
+
+.premium-kpi-value {
+  font-size: 36px;
+  font-weight: 700;
+  color: #2b7ff0;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+html[data-vi-theme="dark"] .premium-kpi-value {
+  color: #f1f5ff;
+}
+
+.premium-kpi-note {
+  font-size: 13px;
+  color: #64748b;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+html[data-vi-theme="dark"] .premium-kpi-note {
+  color: #94a6c6;
+}
+
+.premium-kpi-change {
+  font-size: 12px;
+  margin-top: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
+.premium-kpi-change.positive {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.premium-kpi-change.negative {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
+
+html[data-vi-theme="dark"] .premium-kpi-change.positive {
+  background: rgba(16, 185, 129, 0.15);
+}
+
+html[data-vi-theme="dark"] .premium-kpi-change.negative {
+  background: rgba(239, 68, 68, 0.15);
+}
+
+.premium-kpi-icon {
+  position: absolute;
+  top: 28px;
+  right: 28px;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26px;
+  background: rgba(43, 127, 240, 0.12);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  transition: transform 0.3s ease;
+}
+
+html[data-vi-theme="dark"] .premium-kpi-icon {
+  background: rgba(76, 151, 255, 0.18);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+}
+
+.premium-kpi-card:hover .premium-kpi-icon {
+  transform: scale(1.1) rotate(5deg);
+}
+
+/* Chart Section - Navy Gradient Panels */
+.premium-charts-section {
+  margin-bottom: 2.5rem;
+}
+
+.premium-charts-row {
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+@media (max-width: 1000px) {
+  .premium-charts-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Navy gradient chart panels matching Transport Overview */
+.chart-panel-navy {
+  color: #f2f6ff;
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, rgba(59, 130, 246, 0.2), transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430);
+  border: 1px solid rgba(127, 184, 255, 0.12);
+  border-radius: 16px;
+  padding: 28px;
+  min-height: 400px;
+  box-shadow: 0 20px 40px -20px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.chart-panel-navy:hover {
+  transform: translateY(-4px);
+  border-color: rgba(94, 234, 212, 0.5);
+  box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.6),
+              0 0 32px -8px rgba(46, 230, 201, 0.4);
+}
+
+.chart-title-navy {
+  font-size: 17px;
+  font-weight: 700;
+  color: #f2f6ff;
+  margin-bottom: 6px;
+  letter-spacing: -0.01em;
+}
+
+.chart-subtitle-navy {
+  font-size: 13px;
+  color: #c3d6f2;
+  margin-bottom: 24px;
+  line-height: 1.5;
+}
+
+.premium-chart-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 280px;
+  color: #94a6c6;
+  font-size: 13px;
+  text-align: center;
+}
+
+/* Donut Chart */
+.premium-donut-container {
+  position: relative;
+}
+
+.premium-donut-center {
+  position: absolute;
+  top: 85px;
+  left: 50%;
+  transform: translateX(-50%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.premium-donut-center-value {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--premium-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.premium-donut-center-label {
+  font-size: 11px;
+  color: var(--premium-muted);
+  margin-top: 2px;
+}
+
+.premium-donut-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.premium-donut-legend-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.premium-donut-legend-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--premium-text);
+}
+
+.premium-donut-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.premium-donut-legend-values {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.premium-donut-legend-amount {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--premium-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.premium-donut-legend-percent {
+  font-size: 11px;
+  color: var(--premium-muted);
+}
+
+.premium-donut-legend-more {
+  font-size: 11px;
+  color: var(--premium-muted);
+  text-align: center;
+  margin-top: 4px;
+}
+
+/* Financial Summary - Works within navy chart panels */
+.financial-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  margin-top: 10px;
+}
+
+.summary-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.summary-item:last-child {
+  border-bottom: none;
+}
+
+.summary-label {
+  font-size: 13px;
+  color: #c3d6f2;
+  font-weight: 500;
+}
+
+.summary-value {
+  font-size: 15px;
+  font-weight: 700;
+  color: #f1f5ff;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Table Styles - Matching VI-Fleet Design */
+.premium-table-card {
+  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.18), transparent),
+              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.17), transparent),
+              linear-gradient(150deg, #fff, #e6f1fd);
+  border: 1px solid #e5e9ef;
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 18px 34px -18px rgba(18,51,107,0.4), inset 0 1px 0 #fff;
+  border-top-width: 3px;
+  border-top-color: #2b7ff0;
+  margin-bottom: 20px;
+}
+
+html[data-vi-theme="dark"] .premium-table-card {
+  background: #111f38;
+  border: 1px solid #223658;
+  border-top-width: 3px;
+  border-top-color: #4c97ff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.premium-table-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.premium-table-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #152943;
+}
+
+html[data-vi-theme="dark"] .premium-table-title {
+  color: #e8eefb;
+}
+
+.premium-table-container {
+  overflow-x: auto;
+}
+
+.premium-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13px;
+}
+
+.premium-table thead {
+  background: linear-gradient(135deg, rgba(14, 34, 71, 0.04), rgba(43, 127, 240, 0.08));
+}
+
+html[data-vi-theme="dark"] .premium-table thead {
+  background: rgba(23, 40, 68, 0.5);
+}
+
+.premium-table th {
+  padding: 14px 20px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  border-bottom: 1px solid #e5e9ef;
+}
+
+html[data-vi-theme="dark"] .premium-table th {
+  color: #94a6c6;
+  border-bottom-color: #223658;
+}
+
+.premium-table td {
+  padding: 12px 20px;
+  font-size: 13px;
+  color: #152943;
+  border-bottom: 1px solid #e5e9ef;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-vi-theme="dark"] .premium-table td {
+  color: #e8eefb;
+  border-bottom-color: #223658;
+}
+
+.premium-table tbody tr:hover {
+  background: rgba(43, 127, 240, 0.05);
+}
+
+html[data-vi-theme="dark"] .premium-table tbody tr:hover {
+  background: rgba(76, 151, 255, 0.1);
+}
+
+.premium-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* View Button */
+.premium-view-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: #2b7ff0;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+html[data-vi-theme="dark"] .premium-view-button {
+  background: #4c97ff;
+  color: #08111f;
+}
+
+.premium-view-button:hover {
+  transform: translateY(-1px);
+  background: #1f5a9e;
+}
+
+html[data-vi-theme="dark"] .premium-view-button:hover {
+  background: #3b82f6;
+}
+
+/* Status Badges */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.status-badge.verified {
+  background: rgba(34, 211, 238, 0.15);
+  color: #22D3EE;
+}
+
+html[data-vi-theme="dark"] .status-badge.verified {
+  background: rgba(34, 211, 238, 0.2);
+  color: #22D3EE;
+}
+
+.status-badge.pending {
+  background: rgba(251, 191, 36, 0.15);
+  color: #FBBF24;
+}
+
+html[data-vi-theme="dark"] .status-badge.pending {
+  background: rgba(251, 191, 36, 0.2);
+  color: #FBBF24;
+}
+
+.status-badge.returned {
+  background: rgba(249, 115, 22, 0.15);
+  color: #F97316;
+}
+
+html[data-vi-theme="dark"] .status-badge.returned {
+  background: rgba(249, 115, 22, 0.2);
+  color: #F97316;
+}
+
+.status-badge.rejected {
+  background: rgba(239, 68, 68, 0.15);
+  color: #EF4444;
+}
+
+html[data-vi-theme="dark"] .status-badge.rejected {
+  background: rgba(239, 68, 68, 0.2);
+  color: #EF4444;
+}
+
+/* Loading State */
+.premium-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 400px;
+  color: var(--premium-muted);
+  font-size: 14px;
+}
+
+/* Empty State */
+.premium-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.premium-empty-icon {
+  font-size: 64px;
+  margin-bottom: 16px;
+  opacity: 0.5;
+}
+
+.premium-empty-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #152943;
+  margin-bottom: 8px;
+}
+
+html[data-vi-theme="dark"] .premium-empty-title {
+  color: #e8eefb;
+}
+
+.premium-empty-description {
+  font-size: 13px;
+  color: #64748b;
+  max-width: 400px;
+  line-height: 1.5;
+}
+
+html[data-vi-theme="dark"] .premium-empty-description {
+  color: #94a6c6;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .cost-reports-page {
+    padding: 1rem;
+  }
+
+  .premium-kpi-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .premium-charts-row {
+    grid-template-columns: 1fr;
+  }
+
+  .financial-summary {
+    gap: 8px;
+  }
+}

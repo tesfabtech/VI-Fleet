@@ -18,6 +18,8 @@ import {
 } from "@/lib/navigation";
 import { userHasAssignedVerificationReport } from "@/lib/evidence/verification-report-queries";
 import ManagementDashboardShell from "@/components/dashboard/management-dashboard-shell";
+import "./transport-sidebar.css";
+import "./transport-profile-dropdown.css";
 
 export default async function TransportLayout({
   children,

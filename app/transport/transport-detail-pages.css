@@ -1,0 +1,463 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   VI-FLEET TRANSPORT DETAIL PAGES - PROPER LIGHT/DARK MODE STYLING
+   ═══════════════════════════════════════════════════════════════════════════
+   
+   Applied to all detail pages in Transport Manager Workspace
+   Design: Only specific content sections get styling, NOT page or container backgrounds
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────────────────────────────────────────────────────────────────────
+   LIGHT MODE - Clean sections with subtle gradient
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Target ONLY specific section cards - Light mode */
+[data-vi-theme="light"] section.rounded-2xl {
+  background: linear-gradient(135deg, rgba(248, 250, 252, 0.5), rgba(255, 255, 255, 1), rgba(239, 246, 255, 0.3)) !important;
+  border: 1px solid rgba(226, 232, 240, 0.6) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+}
+
+/* Section titles - Light mode */
+[data-vi-theme="light"] section h2 {
+  color: #1E293B !important;
+}
+
+/* Section subtitles - Light mode */
+[data-vi-theme="light"] section p.text-slate-600 {
+  color: #64748B !important;
+}
+
+/* Text Colors - Inside sections only */
+[data-vi-theme="light"] section .text-slate-900,
+[data-vi-theme="light"] section .text-slate-950 {
+  color: #0F172A !important;
+}
+
+[data-vi-theme="light"] section .text-slate-700 {
+  color: #334155 !important;
+}
+
+[data-vi-theme="light"] section .text-slate-600 {
+  color: #475569 !important;
+}
+
+[data-vi-theme="light"] section .text-slate-500 {
+  color: #64748B !important;
+}
+
+[data-vi-theme="light"] section .text-slate-400 {
+  color: #94A3B8 !important;
+}
+
+/* Labels - Light mode */
+[data-vi-theme="light"] section dt {
+  color: #64748B !important;
+}
+
+[data-vi-theme="light"] section dd {
+  color: #0F172A !important;
+}
+
+/* Status Badge Colors - Light mode (inside sections only) */
+[data-vi-theme="light"] section .text-emerald-700,
+[data-vi-theme="light"] section .text-emerald-800,
+[data-vi-theme="light"] section .text-emerald-900 {
+  color: #059669 !important;
+}
+
+[data-vi-theme="light"] section .text-amber-700,
+[data-vi-theme="light"] section .text-amber-800 {
+  color: #D97706 !important;
+}
+
+[data-vi-theme="light"] section .text-red-700,
+[data-vi-theme="light"] section .text-red-800 {
+  color: #DC2626 !important;
+}
+
+[data-vi-theme="light"] section .text-blue-700,
+[data-vi-theme="light"] section .text-blue-600 {
+  color: #2563EB !important;
+}
+
+[data-vi-theme="light"] section .text-violet-700 {
+  color: #7C3AED !important;
+}
+
+[data-vi-theme="light"] section .text-orange-700 {
+  color: #EA580C !important;
+}
+
+/* Badge backgrounds - Light mode (inside sections only) */
+[data-vi-theme="light"] section .bg-emerald-50 {
+  background-color: #D1FAE5 !important;
+  border: 1px solid #10B981 !important;
+}
+
+[data-vi-theme="light"] section .bg-amber-50 {
+  background-color: #FEF3C7 !important;
+  border: 1px solid #F59E0B !important;
+}
+
+[data-vi-theme="light"] section .bg-red-50 {
+  background-color: #FEE2E2 !important;
+  border: 1px solid #EF4444 !important;
+}
+
+[data-vi-theme="light"] section .bg-blue-50 {
+  background-color: #DBEAFE !important;
+  border: 1px solid #3B82F6 !important;
+}
+
+[data-vi-theme="light"] section .bg-violet-50 {
+  background-color: #EDE9FE !important;
+  border: 1px solid #8B5CF6 !important;
+}
+
+[data-vi-theme="light"] section .bg-orange-50 {
+  background-color: #FFEDD5 !important;
+  border: 1px solid #F97316 !important;
+}
+
+[data-vi-theme="light"] section .bg-slate-50 {
+  background-color: #F8FAFC !important;
+  border: 1px solid #94A3B8 !important;
+}
+
+/* Buttons - Inside sections only */
+[data-vi-theme="light"] section a.bg-blue-700,
+[data-vi-theme="light"] section button.bg-blue-700 {
+  background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
+  border: none !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+[data-vi-theme="light"] section a.bg-blue-700:hover,
+[data-vi-theme="light"] section button.bg-blue-700:hover {
+  opacity: 0.9 !important;
+}
+
+[data-vi-theme="light"] section button.bg-emerald-600,
+[data-vi-theme="light"] section button.bg-emerald-700 {
+  background: linear-gradient(135deg, #059669, #047857) !important;
+  border: none !important;
+  color: #ffffff !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
+}
+
+[data-vi-theme="light"] section button.bg-red-600,
+[data-vi-theme="light"] section button.bg-red-700 {
+  background: linear-gradient(135deg, #dc2626, #b91c1c) !important;
+  border: none !important;
+  color: #ffffff !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
+}
+
+[data-vi-theme="light"] section button.bg-slate-600,
+[data-vi-theme="light"] section button.bg-slate-700 {
+  background: #475569 !important;
+  border: none !important;
+  color: #ffffff !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   TOAST MESSAGES / ALERTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Success messages */
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 {
+  background: rgba(16, 185, 129, 0.15) !important;
+  border: 2px solid #10b981 !important;
+  color: #10b981 !important;
+}
+
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 p,
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 .text-emerald-900,
+[data-vi-theme="light"] main div.border-emerald-200.bg-emerald-50 .text-emerald-800 {
+  color: #10b981 !important;
+}
+
+/* Error messages */
+[data-vi-theme="light"] main div.border-red-200.bg-red-50,
+[data-vi-theme="light"] main p.border-red-200.bg-red-50 {
+  background: rgba(239, 68, 68, 0.15) !important;
+  border: 2px solid #ef4444 !important;
+  color: #ef4444 !important;
+}
+
+[data-vi-theme="light"] main div.border-red-200.bg-red-50 p,
+[data-vi-theme="light"] main div.border-red-200.bg-red-50 .text-red-800 {
+  color: #ef4444 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   SPECIAL COMPONENTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Icons within cards */
+[data-vi-theme="light"] main .text-emerald-600 {
+  color: #10b981 !important;
+}
+
+[data-vi-theme="light"] main .text-red-600 {
+  color: #ef4444 !important;
+}
+
+[data-vi-theme="light"] main .text-amber-600 {
+  color: #fbbf24 !important;
+}
+
+/* Border colors - Light mode */
+[data-vi-theme="light"] main .border-slate-200,
+[data-vi-theme="light"] main .border-slate-300 {
+  border-color: #E5E9EF !important;
+}
+
+/* Dividers */
+[data-vi-theme="light"] main .divide-slate-200 > * + * {
+  border-color: #E5E9EF !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   FORMS AND INPUTS
+   ─────────────────────────────────────────────────────────────────────────── */
+
+[data-vi-theme="light"] main input.bg-white,
+[data-vi-theme="light"] main select.bg-white,
+[data-vi-theme="light"] main textarea.bg-white {
+  background: #FFFFFF !important;
+  border-color: #E5E9EF !important;
+  color: #0F172A !important;
+}
+
+[data-vi-theme="light"] main input::placeholder,
+[data-vi-theme="light"] main textarea::placeholder {
+  color: #94A3B8 !important;
+}
+
+[data-vi-theme="light"] main input:focus,
+[data-vi-theme="light"] main select:focus,
+[data-vi-theme="light"] main textarea:focus {
+  border-color: #2563EB !important;
+  outline: none !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1) !important;
+}
+
+[data-vi-theme="light"] main label {
+  color: #334155 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   DARK MODE - Dark sections with subtle gradient
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* Target ONLY specific section cards - Dark mode */
+[data-vi-theme="dark"] section.rounded-2xl {
+  background: linear-gradient(135deg, rgba(17, 31, 56, 0.9), rgba(26, 42, 72, 1), rgba(34, 54, 88, 0.6)) !important;
+  border: 1px solid rgba(52, 73, 108, 0.6) !important;
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* Section titles - Dark mode */
+[data-vi-theme="dark"] section h2 {
+  color: #E8EEFB !important;
+}
+
+/* Section subtitles - Dark mode */
+[data-vi-theme="dark"] section p.text-slate-400 {
+  color: #94A6C6 !important;
+}
+
+/* Text Colors - Dark mode */
+[data-vi-theme="dark"] section .text-slate-900,
+[data-vi-theme="dark"] section .text-slate-950 {
+  color: #E8EEFB !important;
+}
+
+[data-vi-theme="dark"] section .text-slate-800 {
+  color: #E8EEFB !important;
+}
+
+[data-vi-theme="dark"] section .text-slate-700 {
+  color: #CBD5E1 !important;
+}
+
+[data-vi-theme="dark"] section .text-slate-600 {
+  color: #94A6C6 !important;
+}
+
+[data-vi-theme="dark"] section .text-slate-500 {
+  color: #64748B !important;
+}
+
+[data-vi-theme="dark"] section .text-slate-400 {
+  color: #94A6C6 !important;
+}
+
+/* Labels - Dark mode */
+[data-vi-theme="dark"] section dt {
+  color: #94A6C6 !important;
+}
+
+[data-vi-theme="dark"] section dd {
+  color: #E8EEFB !important;
+}
+
+/* Badge backgrounds - Dark mode */
+[data-vi-theme="dark"] section .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  border: 1px solid rgba(16, 185, 129, 0.4) !important;
+}
+
+[data-vi-theme="dark"] section .bg-amber-50 {
+  background-color: rgba(251, 191, 36, 0.15) !important;
+  border: 1px solid rgba(251, 191, 36, 0.4) !important;
+}
+
+[data-vi-theme="dark"] section .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+  border: 1px solid rgba(239, 68, 68, 0.4) !important;
+}
+
+[data-vi-theme="dark"] section .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.15) !important;
+  border: 1px solid rgba(59, 130, 246, 0.4) !important;
+}
+
+[data-vi-theme="dark"] section .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.15) !important;
+  border: 1px solid rgba(139, 92, 246, 0.4) !important;
+}
+
+[data-vi-theme="dark"] section .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.15) !important;
+  border: 1px solid rgba(249, 115, 22, 0.4) !important;
+}
+
+[data-vi-theme="dark"] section .bg-slate-50 {
+  background-color: rgba(148, 163, 184, 0.15) !important;
+  border: 1px solid rgba(148, 163, 184, 0.4) !important;
+}
+
+/* Status Badge Text Colors - Dark mode */
+[data-vi-theme="dark"] section .text-emerald-700,
+[data-vi-theme="dark"] section .text-emerald-800 {
+  color: #34D399 !important;
+}
+
+[data-vi-theme="dark"] section .text-amber-700,
+[data-vi-theme="dark"] section .text-amber-800 {
+  color: #FBBF24 !important;
+}
+
+[data-vi-theme="dark"] section .text-red-700,
+[data-vi-theme="dark"] section .text-red-800 {
+  color: #F87171 !important;
+}
+
+[data-vi-theme="dark"] section .text-blue-700,
+[data-vi-theme="dark"] section .text-blue-600 {
+  color: #60A5FA !important;
+}
+
+[data-vi-theme="dark"] section .text-violet-700 {
+  color: #A78BFA !important;
+}
+
+[data-vi-theme="dark"] section .text-orange-700 {
+  color: #FB923C !important;
+}
+
+/* Borders - Dark mode */
+[data-vi-theme="dark"] section .border-slate-200,
+[data-vi-theme="dark"] section .border-slate-300 {
+  border-color: #34496C !important;
+}
+
+/* Dividers - Dark mode */
+[data-vi-theme="dark"] section .divide-slate-200 > * + * {
+  border-color: #34496C !important;
+}
+
+/* Inner card backgrounds (notes section, etc) - Dark mode */
+[data-vi-theme="dark"] section .bg-slate-50 {
+  background-color: rgba(17, 31, 56, 0.6) !important;
+  border-color: rgba(52, 73, 108, 0.6) !important;
+}
+
+/* Forms - Dark mode */
+[data-vi-theme="dark"] section input,
+[data-vi-theme="dark"] section select,
+[data-vi-theme="dark"] section textarea {
+  background: rgba(10, 20, 38, 0.8) !important;
+  border-color: #34496C !important;
+  color: #E8EEFB !important;
+}
+
+[data-vi-theme="dark"] section input::placeholder,
+[data-vi-theme="dark"] section textarea::placeholder {
+  color: #64748B !important;
+}
+
+[data-vi-theme="dark"] section input:focus,
+[data-vi-theme="dark"] section select:focus,
+[data-vi-theme="dark"] section textarea:focus {
+  border-color: #60A5FA !important;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2) !important;
+}
+
+[data-vi-theme="dark"] section label {
+  color: #CBD5E1 !important;
+}
+
+/* Buttons - Inside sections - Dark mode */
+[data-vi-theme="dark"] section a.bg-blue-600,
+[data-vi-theme="dark"] section button.bg-blue-600,
+[data-vi-theme="dark"] section a.bg-blue-700,
+[data-vi-theme="dark"] section button.bg-blue-700 {
+  background: linear-gradient(135deg, #2563EB, #1E40AF) !important;
+  border: none !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+[data-vi-theme="dark"] section a.bg-blue-600:hover,
+[data-vi-theme="dark"] section button.bg-blue-600:hover,
+[data-vi-theme="dark"] section a.bg-blue-700:hover,
+[data-vi-theme="dark"] section button.bg-blue-700:hover {
+  opacity: 0.9 !important;
+}
+
+[data-vi-theme="dark"] section a.border-slate-300,
+[data-vi-theme="dark"] section button.border-slate-300 {
+  background: rgba(17, 31, 56, 0.6) !important;
+  border: 1px solid #34496C !important;
+  color: #E8EEFB !important;
+}
+
+[data-vi-theme="dark"] section a.border-slate-300:hover,
+[data-vi-theme="dark"] section button.border-slate-300:hover {
+  background: rgba(26, 42, 72, 0.8) !important;
+  border-color: #60A5FA !important;
+  color: #60A5FA !important;
+}

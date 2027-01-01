@@ -1,4 +1,11 @@
+import "../maintenance-pages.css";
+import "../maintenance-pages-dark.css";
+import "@/styles/master-table.css";
 import Link from "next/link";
+import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
+import { MasterPreventiveTable } from "@/components/maintenance/master-preventive-table";
+import { MasterCorrectiveTable } from "@/components/maintenance/master-corrective-table";
+import { MaintenanceToggleButtons } from "@/components/maintenance/maintenance-toggle-buttons";
 import EnergyContextPanel from "@/components/energy/energy-context-panel";
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { getEligiblePreventiveVehicleCount } from "@/lib/maintenance/schedule-service";
@@ -33,34 +40,6 @@ function formatDate(date: string | Date | null | undefined): string {
 
 function formatDecimal(v: { toString(): string } | null | undefined): string {
   return v ? v.toString() : "—";
-}
-
-function cls(...parts: (string | false | undefined)[]): string {
-  return parts.filter(Boolean).join(" ");
-}
-
-// ─── Status styling ───────────────────────────────────────────────────────────
-
-function requestStatusCls(status: string): string {
-  switch (status) {
-    case "PENDING":   return "border-amber-200 bg-amber-100 text-amber-800";
-    case "APPROVED":  return "border-blue-200 bg-blue-100 text-blue-800";
-    case "REJECTED":  return "border-red-200 bg-red-100 text-red-800";
-    case "COMPLETED": return "border-emerald-200 bg-emerald-100 text-emerald-800";
-    case "CANCELLED": return "border-slate-200 bg-slate-100 text-slate-700";
-    default:          return "border-slate-200 bg-slate-100 text-slate-700";
-  }
-}
-
-function scheduleStatusCls(status: string): string {
-  switch (status) {
-    case "UPCOMING":  return "border-amber-200 bg-amber-50 text-amber-800";
-    case "DUE":       return "border-orange-200 bg-orange-50 text-orange-800";
-    case "OVERDUE":   return "border-red-200 bg-red-50 text-red-700";
-    case "COMPLETED": return "border-emerald-200 bg-emerald-50 text-emerald-700";
-    case "VERIFIED":  return "border-slate-200 bg-slate-100 text-slate-600";
-    default:          return "border-slate-200 bg-slate-100 text-slate-700";
-  }
 }
 
 function cap(s: string) {
@@ -243,8 +222,39 @@ export default async function MaintenanceRequestsPage({
     return `/transport/maintenance/requests?${qs.toString()}`;
   }
 
+  const navigationItems = [
+    {
+      label: 'Maintenance Dashboard',
+      href: '/transport/maintenance',
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Maintenance Requests',
+      href: '/transport/maintenance/requests',
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+        </svg>
+      ),
+    },
+    {
+      label: 'Cost Reports',
+      href: '/transport/maintenance/cost-reports',
+      icon: (
+        <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        </svg>
+      ),
+    },
+  ];
+
   return (
-    <main className="space-y-5 p-4 sm:space-y-6 sm:p-6">
+    <main className="space-y-6 p-4 sm:p-6">
       <EnergyContextPanel
         isSystemAdministrator={isSystemAdministrator}
         organizationId={organizationId}
@@ -252,213 +262,53 @@ export default async function MaintenanceRequestsPage({
         organizations={[]}
       />
 
-      {/* ── Page header ────────────────────────────────────────────────────── */}
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-        <div>
-          <Link href="/transport" className="text-sm font-semibold text-blue-700 hover:underline">
-            ← Back to Transport Overview
-          </Link>
-          <h1 className="mt-2 text-2xl font-bold text-slate-950">Maintenance Requests</h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canCreate && tab === "corrective" && (
-            <Link
-              href="/transport/maintenance/requests/new?maintenanceType=CORRECTIVE"
-              className="rounded-lg bg-[#142B45] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1a3658]"
-            >
-              New Corrective Request
-            </Link>
-          )}
-          {tab === "preventive" && eligibleCount > 0 && (
-            <Link
-              href="/transport/maintenance/schedule/eligible"
-              className="group relative inline-flex items-center gap-3 rounded-xl border-2 border-blue-600 bg-gradient-to-br from-blue-600 to-blue-700 px-5 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/30 transition-all duration-200 hover:scale-105 hover:shadow-xl hover:shadow-blue-600/40 focus:outline-none focus:ring-4 focus:ring-blue-500/50"
-            >
-              <span className="relative flex items-center justify-center">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-20"></span>
-                <span className="relative inline-flex items-center justify-center rounded-full bg-white px-3 py-1.5 text-base font-black text-blue-700 shadow-inner min-w-[32px]">
-                  {eligibleCount}
-                </span>
-              </span>
-              <span className="flex flex-col items-start">
-                <span className="text-xs font-semibold uppercase tracking-wider text-blue-100">Ready to Schedule</span>
-                <span className="text-sm font-bold leading-tight">
-                  {eligibleCount === 1 ? '1 Vehicle' : `${eligibleCount} Vehicles`} Due for Service
-                </span>
-              </span>
-              <svg className="h-5 w-5 transition-transform duration-200 group-hover:translate-x-1" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
-              </svg>
-            </Link>
-          )}
-        </div>
-      </header>
+      <MasterPageNavigation
+        items={navigationItems}
+        eyebrow="Vehicle Maintenance"
+        title="Maintenance Requests"
+        description="Manage preventive schedules and corrective maintenance requests for your fleet"
+        actionButton={canCreate && tab === "corrective" ? {
+          label: "New Corrective Request",
+          href: "/transport/maintenance/requests/new?maintenanceType=CORRECTIVE",
+          icon: (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          ),
+        } : tab === "preventive" ? {
+          label: "Vehicle Due for Service",
+          href: "/transport/maintenance/schedule/eligible",
+          badge: eligibleCount,
+        } : undefined}
+      />
 
       {/* ── Maintenance category toggle ────────────────────────────────────── */}
-      <div role="tablist" aria-label="Maintenance category" className="flex gap-2">
-
-        {/* Preventive tab */}
-        <Link
-          href={tabLink("preventive")}
-          role="tab"
-          aria-selected={tab === "preventive"}
-          className={cls(
-            "relative flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3",
-            "text-sm font-semibold transition-colors",
-            "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#142B45]",
-            tab === "preventive"
-              ? "border-[#142B45] bg-[#142B45] text-white shadow-sm"
-              : "border-slate-300 bg-white text-slate-600 hover:border-[#142B45] hover:text-[#142B45]",
-          )}
-        >
-          <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.9 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-          </svg>
-          Preventive Maintenance
-          {tab === "preventive" && (
-            <span className="absolute bottom-0 left-1/2 h-0.5 w-8 -translate-x-1/2 rounded-full bg-white/60" />
-          )}
-        </Link>
-
-        {/* Corrective tab */}
-        <Link
-          href={tabLink("corrective")}
-          role="tab"
-          aria-selected={tab === "corrective"}
-          className={cls(
-            "relative flex flex-1 items-center justify-center gap-2 rounded-xl border px-4 py-3",
-            "text-sm font-semibold transition-colors",
-            "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#142B45]",
-            tab === "corrective"
-              ? "border-[#142B45] bg-[#142B45] text-white shadow-sm"
-              : "border-slate-300 bg-white text-slate-600 hover:border-[#142B45] hover:text-[#142B45]",
-          )}
-        >
-          <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10.3 4.2 3.1 17a2 2 0 0 0 1.7 3h14.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" />
-            <path d="M12 9v4M12 17h.01" />
-          </svg>
-          Corrective Maintenance
-          {tab === "corrective" && (
-            <span className="absolute bottom-0 left-1/2 h-0.5 w-8 -translate-x-1/2 rounded-full bg-white/60" />
-          )}
-        </Link>
-      </div>
+      <MaintenanceToggleButtons 
+        tab={tab} 
+        preventiveHref={tabLink("preventive")}
+        correctiveHref={tabLink("corrective")}
+      />
 
       {/* ══════════════════════════════════════════════════════════════════════
           PREVENTIVE TAB
       ══════════════════════════════════════════════════════════════════════ */}
       {tab === "preventive" && (
         <>
-          {/* Preventive maintenance filters */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <h2 className="mb-3 text-sm font-semibold text-slate-700">Filter Schedules</h2>
-            <form className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5" method="get" action="/transport/maintenance/requests">
-              <input type="hidden" name="tab" value="preventive" />
-              <div className="lg:col-span-2">
-                <label className="mb-1 block text-xs font-medium text-slate-600">Search</label>
-                <input name="search" defaultValue={search} placeholder="Vehicle, description…" className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]" />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">Service Condition</label>
-                <select name="scheduleStatus" defaultValue={schedSvcStatusIn} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]">
-                  <option value="">All</option>
-                  {SCHEDULE_STATUS_VALUES.map((s) => <option key={s} value={s}>{cap(s)}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">From</label>
-                <input name="from" type="date" defaultValue={fromIn} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]" />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-slate-600">To</label>
-                <input name="to" type="date" defaultValue={toIn} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]" />
-              </div>
-              <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-5">
-                <button type="submit" className="rounded-lg bg-[#142B45] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1a3658]">Apply</button>
-                <Link href={tabLink("preventive")} className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Clear</Link>
-              </div>
-            </form>
-          </section>
-
-          {/* Scheduled Preventive Maintenance table */}
-          {schedError && <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{schedError}</div>}
-          <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
-            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-              <h2 className="text-sm font-semibold text-slate-700">Scheduled Preventive Maintenance</h2>
-              <Link href="/transport/maintenance/scheduled" className="text-xs font-semibold text-blue-700 hover:underline">View full page →</Link>
-            </div>
-
-            {schedError && <div className="px-5 py-4 text-sm text-red-700">{schedError}</div>}
-
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-slate-100 bg-slate-50">
-                  <tr>
-                    <th className="py-3 pl-5 pr-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Schedule #</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Vehicle</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Description</th>
-                    <th className="px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Service Date</th>
-                    <th className="px-3 py-3 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Remaining KM</th>
-                    <th className="px-3 py-3 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">Status</th>
-                    <th className="py-3 pl-3 pr-5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {schedResult.schedules.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-12 text-center text-sm text-slate-500">
-                        No active preventive maintenance schedules.
-                        {canCreate && (
-                          <p className="mt-2">
-                            <Link href="/transport/maintenance/schedule/eligible" className="font-medium text-blue-700 hover:underline">
-                              Schedule eligible vehicles
-                            </Link>
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    (schedResult.schedules as any[]).map((s) => (
-                      <tr key={s.id} className="transition-colors hover:bg-slate-50/60">
-                        <td className="py-3.5 pl-5 pr-3 font-mono text-xs font-semibold text-slate-700">{s.id.slice(0, 8).toUpperCase()}</td>
-                        <td className="px-3 py-3.5">
-                          <p className="font-medium text-slate-900">{s.vehicle?.registrationNumber || "—"}</p>
-                          {(s.vehicle?.make || s.vehicle?.model) && (
-                            <p className="mt-0.5 text-[11px] text-slate-400">{[s.vehicle.make, s.vehicle.model].filter(Boolean).join(" ")}</p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3.5">
-                          <p className="max-w-[180px] truncate text-sm text-slate-700" title={s.title}>{s.title || "—"}</p>
-                        </td>
-                        <td className="px-3 py-3.5 text-right text-sm tabular-nums text-slate-600">{formatDate(s.nextServiceDate)}</td>
-                        <td className="px-3 py-3.5 text-right text-sm tabular-nums text-slate-600">
-                          {s.vehicle?.remainingMileage != null ? `${formatDecimal(s.vehicle.remainingMileage)} km` : "—"}
-                        </td>
-                        <td className="px-3 py-3.5 text-center">
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${scheduleStatusCls(s.serviceStatus || "SCHEDULED")}`}>
-                            {s.serviceStatus ? cap(s.serviceStatus) : "Scheduled"}
-                          </span>
-                        </td>
-                        <td className="py-3.5 pl-3 pr-5 text-right">
-                          <ScheduleActions schedule={s} canComplete={canComplete} canVerify={canVerify} />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {schedResult.pageCount > 1 && (
-              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-4">
-                <p className="text-xs text-slate-500">Page {schedResult.page} of {schedResult.pageCount} · {schedResult.total} total</p>
-                <div className="flex gap-1.5">
-                  {schedResult.page > 1 && <Link href={pageLink(schedResult.page - 1)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">← Prev</Link>}
-                  {schedResult.page < schedResult.pageCount && <Link href={pageLink(schedResult.page + 1)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Next →</Link>}
-                </div>
-              </div>
-            )}
-          </section>
+          <MasterPreventiveTable
+            schedules={schedResult.schedules.map((s: any) => ({
+              id: s.id,
+              vehicleRegistration: s.vehicle?.registrationNumber || null,
+              vehicleMake: s.vehicle?.make || null,
+              vehicleModel: s.vehicle?.model || null,
+              title: s.title,
+              nextServiceDate: s.nextServiceDate,
+              remainingMileage: s.vehicle?.remainingMileage || null,
+              serviceStatus: s.serviceStatus || 'UPCOMING',
+            }))}
+            canComplete={canComplete}
+            canVerify={canVerify}
+          />
         </>
       )}
 
@@ -467,164 +317,24 @@ export default async function MaintenanceRequestsPage({
       ══════════════════════════════════════════════════════════════════════ */}
       {tab === "corrective" && (
         <>
-          {/* Quick-filter buttons
-              ─────────────────────────────────────────────────────────────────
-              • All Corrective Maintenance  → no corrStatus filter (shows all active)
-              • Need Approval               → corrStatus=PENDING
-              • Uncompleted                 → corrStatus=APPROVED
-          */}
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Corrective maintenance filter">
-            {(
-              [
-                { label: "All Corrective Maintenance", value: "",         title: "All active corrective requests (excludes verified)" },
-                { label: "Need Approval",              value: "PENDING",  title: "Requests waiting for Transport Manager approval" },
-                { label: "Uncompleted",                value: "APPROVED", title: "Approved requests where actual maintenance has not been submitted" },
-              ] as const
-            ).map(({ label, value, title }) => {
-              const isActive = corrStatusIn === value;
-              const href = (() => {
-                const qs = new URLSearchParams({ tab: "corrective" });
-                if (value) qs.set("corrStatus", value);
-                if (search) qs.set("search", search);
-                if (fromIn) qs.set("from", fromIn);
-                if (toIn)   qs.set("to",   toIn);
-                return `/transport/maintenance/requests?${qs.toString()}`;
-              })();
-              return (
-                <Link
-                  key={label}
-                  href={href}
-                  title={title}
-                  aria-pressed={isActive}
-                  className={cls(
-                    "inline-flex items-center rounded-lg border px-4 py-2 text-sm font-semibold transition-colors",
-                    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#142B45]",
-                    isActive
-                      ? "border-[#142B45] bg-[#142B45] text-white shadow-sm"
-                      : "border-slate-300 bg-white text-slate-600 hover:border-[#142B45] hover:text-[#142B45]",
-                  )}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </div>
-
-          {/* Search & date filter */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
-            <form className="flex flex-wrap gap-3" method="get" action="/transport/maintenance/requests">
-              <input type="hidden" name="tab" value="corrective" />
-              {corrStatusIn && <input type="hidden" name="corrStatus" value={corrStatusIn} />}
-              <input
-                name="search"
-                defaultValue={search}
-                placeholder="Vehicle, problem description…"
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm placeholder:text-slate-400 focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]"
-              />
-              <input name="from" type="date" defaultValue={fromIn} title="From date" className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]" />
-              <input name="to"   type="date" defaultValue={toIn}   title="To date"   className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-[#245B85] focus:outline-none focus:ring-1 focus:ring-[#245B85]" />
-              <button type="submit" className="rounded-lg bg-[#142B45] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1a3658]">Search</button>
-              {(search || fromIn || toIn) && (
-                <Link
-                  href={(() => {
-                    const qs = new URLSearchParams({ tab: "corrective" });
-                    if (corrStatusIn) qs.set("corrStatus", corrStatusIn);
-                    return `/transport/maintenance/requests?${qs.toString()}`;
-                  })()}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Clear
-                </Link>
-              )}
-            </form>
-          </section>
-
-          {/* Corrective requests table */}
-          {reqError && <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{reqError}</div>}
-          <section className="rounded-xl border border-slate-200 bg-white shadow-xs">
-            <div className="border-b border-slate-100 px-5 py-4">
-              <h2 className="text-sm font-semibold text-slate-700">Corrective Maintenance Requests</h2>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="min-w-full text-left text-sm">
-                <thead className="border-b border-slate-100 bg-slate-50">
-                  <tr>
-                    <th className="py-3 pl-5 pr-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Request ID</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Vehicle</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Problem</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Priority</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Requested</th>
-                    <th className="px-3 py-3 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Requested By</th>
-                    <th className="px-3 py-3 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-500">Status</th>
-                    <th className="py-3 pl-3 pr-5 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-500">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {requests.requests.length === 0 ? (
-                    <tr>
-                      <td colSpan={8} className="py-12 text-center text-sm text-slate-500">
-                        No corrective maintenance requests found.
-                        {canCreate && (
-                          <p className="mt-2">
-                            <Link href="/transport/maintenance/requests/new?maintenanceType=CORRECTIVE" className="font-medium text-blue-700 hover:underline">
-                              Create the first corrective request
-                            </Link>
-                          </p>
-                        )}
-                      </td>
-                    </tr>
-                  ) : (
-                    (requests.requests as any[]).map((r) => (
-                      <tr key={r.id} className="transition-colors hover:bg-slate-50/60">
-                        <td className="py-3.5 pl-5 pr-3 font-mono text-xs font-semibold text-slate-700">{r.id.slice(0, 8).toUpperCase()}</td>
-                        <td className="px-3 py-3.5">
-                          <p className="font-medium text-slate-900">{r.vehicleRegistration || "—"}</p>
-                          {(r.vehicleMake || r.vehicleModel) && (
-                            <p className="mt-0.5 text-[11px] text-slate-400">{[r.vehicleMake, r.vehicleModel].filter(Boolean).join(" ")}</p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3.5">
-                          <p className="max-w-[200px] truncate text-sm text-slate-700" title={r.title}>{r.title || "—"}</p>
-                          {r.issueCategory && (
-                            <p className="mt-0.5 text-[11px] text-slate-400">{r.issueCategory}</p>
-                          )}
-                        </td>
-                        <td className="px-3 py-3.5">
-                          <UrgencyBadge urgency={r.urgency || "MEDIUM"} />
-                        </td>
-                        <td className="px-3 py-3.5 text-sm tabular-nums text-slate-600">{formatDate(r.requestedDate)}</td>
-                        <td className="px-3 py-3.5 text-sm text-slate-600">{r.requestedByName || "—"}</td>
-                        <td className="px-3 py-3.5 text-center">
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${requestStatusCls(r.status)}`}>
-                            {cap(r.status)}
-                          </span>
-                        </td>
-                        <td className="py-3.5 pl-3 pr-5 text-right">
-                          <CorrectiveRequestActions
-                            request={r}
-                            canApprove={canApprove}
-                            canReject={canReject}
-                            canCancel={canCreate}
-                            canVerify={canVerify}
-                            canComplete={canComplete}
-                          />
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-            {requests.totalPages > 1 && (
-              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-4">
-                <p className="text-xs text-slate-500">Page {requests.page} of {requests.totalPages} · {requests.total} total</p>
-                <div className="flex gap-1.5">
-                  {requests.page > 1 && <Link href={pageLink(requests.page - 1)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">← Prev</Link>}
-                  {requests.page < requests.totalPages && <Link href={pageLink(requests.page + 1)} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">Next →</Link>}
-                </div>
-              </div>
-            )}
-          </section>
+          <MasterCorrectiveTable
+            requests={requests.requests.map((r: any) => ({
+              id: r.id,
+              vehicleRegistration: r.vehicleRegistration || null,
+              title: r.title,
+              issueCategory: r.issueCategory || null,
+              urgency: r.urgency || 'MEDIUM',
+              requestedDate: r.requestedDate,
+              requestedByName: r.requestedByName || null,
+              status: r.status,
+              estimatedCost: r.estimatedCost || null,
+            }))}
+            canApprove={canApprove}
+            canReject={canReject}
+            canCancel={canCreate}
+            canVerify={canVerify}
+            canComplete={canComplete}
+          />
         </>
       )}
     </main>
@@ -634,14 +344,8 @@ export default async function MaintenanceRequestsPage({
 // ─── Urgency badge ─────────────────────────────────────────────────────────────
 
 function UrgencyBadge({ urgency }: { urgency: string }) {
-  const map: Record<string, string> = {
-    LOW:    "border-slate-200 bg-slate-50 text-slate-600",
-    MEDIUM: "border-blue-200 bg-blue-50 text-blue-700",
-    HIGH:   "border-orange-200 bg-orange-50 text-orange-700",
-    URGENT: "border-red-200 bg-red-50 text-red-700",
-  };
   return (
-    <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold capitalize ${map[urgency] ?? "border-slate-200 bg-slate-50 text-slate-600"}`}>
+    <span className={`maintenance-badge maintenance-badge-${urgency.toLowerCase()}`}>
       {urgency.toLowerCase()}
     </span>
   );
@@ -662,12 +366,18 @@ function ScheduleActions({
   const isCompleted = ss === "COMPLETED";
   const isVerified  = ss === "VERIFIED";
   return (
-    <div className="flex flex-col items-end gap-1">
-      <Link href={`/transport/maintenance/schedules/${schedule.id}`} className="text-xs font-semibold text-blue-700 hover:underline">View</Link>
+    <div className="maintenance-actions">
+      <Link href={`/transport/maintenance/schedules/${schedule.id}`} className="maintenance-btn-view">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        View
+      </Link>
       {!isCompleted && !isVerified && canComplete && (
         <Link
           href={`/transport/maintenance/scheduled/complete?scheduleId=${schedule.id}&vehicleId=${schedule.vehicleId}`}
-          className="text-xs font-semibold text-emerald-700 hover:underline"
+          className="maintenance-btn-complete"
         >
           Complete
         </Link>
@@ -675,7 +385,7 @@ function ScheduleActions({
       {isCompleted && !isVerified && canVerify && (
         <Link
           href={`/transport/maintenance/scheduled/verify?scheduleId=${schedule.id}`}
-          className="text-xs font-semibold text-blue-700 hover:underline"
+          className="maintenance-btn-primary"
         >
           Verify
         </Link>
@@ -685,16 +395,6 @@ function ScheduleActions({
 }
 
 // ─── Corrective request action cell ───────────────────────────────────────────
-//
-// Lifecycle:
-//   PENDING   → Verify (opens approve/reject on detail page), Track
-//   APPROVED  → Complete (opens completion form on detail page), Track
-//   COMPLETED → Verify (opens cost-report verify on detail page), Track
-//   Other     → View only
-//
-// "Verify" is the same label for both the initial approval step and the final
-// cost-report verification step, because both open the detail page which shows
-// the appropriate actions based on status.
 
 function CorrectiveRequestActions({
   request,
@@ -718,58 +418,53 @@ function CorrectiveRequestActions({
 
   if (isPending) {
     return (
-      <div className="flex flex-col items-end gap-1">
-        {/* "Verify" = open the detail page to review and approve/reject */}
+      <div className="maintenance-actions">
         {canApprove && (
-          <Link
-            href={href}
-            className="inline-flex items-center rounded-lg bg-[#142B45] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1a3658]"
-          >
+          <Link href={href} className="maintenance-btn-primary">
             Verify
           </Link>
         )}
-        <Link href={href} className="text-[11px] font-semibold text-slate-500 hover:underline">Track</Link>
+        <Link href={href} className="maintenance-btn-secondary">Track</Link>
       </div>
     );
   }
 
   if (isApproved) {
     return (
-      <div className="flex flex-col items-end gap-1">
+      <div className="maintenance-actions">
         {canComplete && (
-          <Link
-            href={href}
-            className="inline-flex items-center rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-800"
-          >
+          <Link href={href} className="maintenance-btn-primary" style={{ background: '#059669' }}>
             Complete
           </Link>
         )}
-        <Link href={href} className="text-[11px] font-semibold text-slate-500 hover:underline">Track</Link>
+        <Link href={href} className="maintenance-btn-secondary">Track</Link>
       </div>
     );
   }
 
   if (isCompleted) {
     return (
-      <div className="flex flex-col items-end gap-1">
-        {/* "Verify" = open the detail page to verify/return the cost report */}
+      <div className="maintenance-actions">
         {canVerify && (
-          <Link
-            href={href}
-            className="inline-flex items-center rounded-lg bg-blue-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-blue-800"
-          >
+          <Link href={href} className="maintenance-btn-primary">
             Verify
           </Link>
         )}
-        <Link href={href} className="text-[11px] font-semibold text-slate-500 hover:underline">Track</Link>
+        <Link href={href} className="maintenance-btn-secondary">Track</Link>
       </div>
     );
   }
 
   // REJECTED, CANCELLED, or other terminal states
   return (
-    <div className="flex flex-col items-end gap-1">
-      <Link href={href} className="text-[11px] font-semibold text-blue-700 hover:underline">View</Link>
+    <div className="maintenance-actions">
+      <Link href={href} className="maintenance-btn-view">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+        View
+      </Link>
     </div>
   );
 }

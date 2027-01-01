@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { updateDriverProfile } from "../../management-actions";
+import "../../../transport-detail-pages.css";
 
 type EditDriverPageProps = {
   params: Promise<{ id: string }>;

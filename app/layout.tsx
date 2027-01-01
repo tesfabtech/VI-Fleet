@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import "@/styles/global-button-reset.css";
 import { LoginModalProvider } from "@/components/auth/login-modal-context";
 import LoginModal from "@/components/auth/login-modal";
 import WorkspaceThemeSync from "@/components/dashboard/workspace-theme-sync";
