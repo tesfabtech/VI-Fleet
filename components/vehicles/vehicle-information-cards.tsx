@@ -63,7 +63,7 @@ export function VehicleInformationCards({
   return (
     <div className="space-y-6">
       {/* General Information */}
-      <section className="rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
         <div className="mb-6">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">General Information</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Basic vehicle details and registration information</p>
@@ -90,7 +90,7 @@ export function VehicleInformationCards({
       </section>
 
       {/* Vehicle Specifications */}
-      <section className="rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
         <div className="mb-6">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Vehicle Specifications</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Technical details and vehicle characteristics</p>
@@ -106,7 +106,7 @@ export function VehicleInformationCards({
       </section>
 
       {/* Fuel and Maintenance Information */}
-      <section className="rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 p-8 shadow-sm">
+      <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
         <div className="mb-6">
           <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Fuel & Maintenance</h2>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Odometer readings and service schedule tracking</p>
@@ -142,7 +142,7 @@ export function VehicleInformationCards({
 
       {/* GPS Tracking Information */}
       {canViewGps && (
-        <section className="rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 p-8 shadow-sm">
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
           <div className="mb-6 flex items-start justify-between gap-4">
             <div>
               <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">GPS Tracking Information</h2>
