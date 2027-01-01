@@ -1,7 +1,6 @@
 'use client';
 
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { useEffect, useState } from 'react';
 import type { MonthlyExpenditureData } from '@/lib/fuel/analytics-data';
 
 type MonthlyExpenditureChartProps = {
@@ -10,52 +9,37 @@ type MonthlyExpenditureChartProps = {
 };
 
 export function MonthlyExpenditureChart({ data, currency = 'ETB' }: MonthlyExpenditureChartProps) {
-  const [isDark, setIsDark] = useState(false);
-
-  useEffect(() => {
-    const checkTheme = () => {
-      const theme = document.documentElement.getAttribute('data-vi-theme');
-      setIsDark(theme === 'dark');
-    };
-    
-    checkTheme();
-    
-    const observer = new MutationObserver(checkTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-vi-theme', 'class'] });
-    
-    return () => observer.disconnect();
-  }, []);
-
-  const axisColor = isDark ? '#8398b5' : '#64748b';
-  const gridColor = isDark ? '#294363' : 'rgba(100, 116, 139, 0.2)';
-  const axisLineColor = isDark ? '#294363' : '#cbd5e1';
+  // Always use dark theme colors since chart background is always dark
+  const axisColor = '#8398b5';
+  const gridColor = '#294363';
+  const axisLineColor = '#294363';
   
   const tooltipStyle = {
-    backgroundColor: isDark ? '#0b203d' : 'rgba(255, 255, 255, 0.98)',
-    border: isDark ? '1px solid #24466e' : '1px solid #e2e8f0',
+    backgroundColor: '#0b203d',
+    border: '1px solid #24466e',
     borderRadius: '8px',
     fontSize: '12px',
     padding: '8px 12px',
   };
   
   const tooltipLabelStyle = {
-    color: isDark ? '#f4f8ff' : '#152943',
+    color: '#f4f8ff',
     fontWeight: 600,
     marginBottom: '4px'
   };
   
   const tooltipItemStyle = {
-    color: isDark ? '#8398b5' : '#64748b'
+    color: '#8398b5'
   };
 
   if (!data || data.length === 0) {
     return (
       <div className="chart-panel-navy">
         <div style={{ fontSize: '48px', opacity: 0.3 }}>⌁</div>
-        <div style={{ fontSize: '16px', fontWeight: 600, color: isDark ? '#f4f8ff' : '#152943' }}>
+        <div style={{ fontSize: '16px', fontWeight: 600, color: '#f4f8ff' }}>
           No expenditure data
         </div>
-        <div style={{ fontSize: '13px', color: isDark ? '#8398b5' : '#64748b' }}>
+        <div style={{ fontSize: '13px', color: '#8398b5' }}>
           No fuel purchases recorded for this period
         </div>
       </div>

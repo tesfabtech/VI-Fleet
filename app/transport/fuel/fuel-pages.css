@@ -1178,38 +1178,39 @@ html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="paddingTop"] > div[style
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   CHART PANELS - LIGHT MODE WITH SOLID BACKGROUNDS
+   CHART PANELS - DARK IN LIGHT MODE (same as dark mode)
    ═══════════════════════════════════════════════════════════════ */
 
-/* Chart Panel Navy - Light Mode */
+/* Chart Panel Navy - Always Dark */
 .chart-panel-navy {
-  background: linear-gradient(135deg, 
-    rgba(199, 220, 221, 0.95) 0%, 
-    rgba(226, 237, 239, 0.98) 50%,
-    rgba(199, 220, 221, 0.95) 100%) !important;
-  border: 2px solid #b8d4d9 !important;
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430) !important;
+  border: 1px solid #7fb8ff1f !important;
   border-radius: 14px !important;
   padding: 24px !important;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
   transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
-  box-shadow: 0 2px 12px rgba(18,51,107,0.08) !important;
 }
 
 .chart-panel-navy:hover {
-  transform: translateY(-2px) !important;
-  border-color: #9ac4cc !important;
-  box-shadow: 0 4px 16px rgba(18,51,107,0.12) !important;
+  transform: translateY(-3px) !important;
+  border-color: #5eead480 !important;
+  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
+              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
 }
 
 .chart-title-navy {
-  color: #152943 !important;
+  color: #f2f6ff !important;
   font-size: 16px !important;
   font-weight: 700 !important;
   margin: 0 !important;
 }
 
 .chart-subtitle-navy {
-  color: #64748b !important;
-  font-size: 13px !important;
+  color: #b4c6e6 !important;
+  font-size: 14px !important;
   margin-top: 4px !important;
 }
 
