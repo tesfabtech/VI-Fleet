@@ -39,9 +39,9 @@ export function ModernVehicleDetailHeader({
       {/* Back Navigation */}
       <Link
         href="/transport/vehicles"
-        className="inline-flex items-center gap-2 rounded-xl bg-[#475569] hover:bg-[#3d4a5c] px-5 py-3 text-sm font-semibold text-white shadow-sm transition"
+        className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
       >
-        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
           <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
         </svg>
         Back to Vehicles
@@ -99,7 +99,7 @@ export function ModernVehicleDetailHeader({
           {canViewGps && (
             <Link
               href={`/transport/tracking?vehicleId=${vehicleId}`}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#475569] hover:bg-[#3d4a5c] px-5 py-3 text-sm font-semibold text-white shadow-sm transition"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
             >
               <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
@@ -113,9 +113,9 @@ export function ModernVehicleDetailHeader({
           {canEdit && (
             <Link
               href={`/transport/vehicles/${vehicleId}/edit${fromList ? "?from=list" : ""}`}
-              className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 dark:from-blue-500 dark:to-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/25 dark:shadow-blue-500/30 transition hover:from-blue-700 hover:to-blue-800 dark:hover:from-blue-600 dark:hover:to-blue-700 hover:shadow-xl hover:shadow-blue-600/30 dark:hover:shadow-blue-500/40"
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-[#1d4ed8] to-[#0f766e] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/30"
             >
-              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
               </svg>
               <span className="hidden sm:inline">Edit Vehicle</span>
