@@ -1,24 +1,23 @@
 /* ═══════════════════════════════════════════════════════════════
-   DEVICE MANAGEMENT PANEL - PREMIUM DARK MODE DESIGN
+   DEVICE MANAGEMENT PANEL - MATCHING VEHICLE DETAIL REFERENCE
    ═══════════════════════════════════════════════════════════════ */
 
 .device-management-container {
-  border-radius: 18px;
-  padding: 24px;
+  border-radius: 16px;
+  padding: 32px;
   margin-top: 20px;
 }
 
 :root:not([data-vi-theme="dark"]) .device-management-container {
-  background: #c7dcdd;
-  border: 2px solid rgba(71, 85, 105, 0.3);
-  box-shadow: 0 2px 12px rgba(14, 34, 71, 0.08);
+  background: linear-gradient(135deg, rgba(248, 250, 252, 0.5), rgba(255, 255, 255, 1), rgba(239, 246, 255, 0.3));
+  border: 1px solid rgba(226, 232, 240, 0.6);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }
 
 html[data-vi-theme="dark"] .device-management-container {
-  background: #111f38;
-  border: 1px solid #223658;
-  border-top: 3px solid #4c97ff;
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  background: linear-gradient(135deg, rgba(17, 31, 56, 0.9), rgba(26, 42, 72, 1), rgba(34, 54, 88, 0.6));
+  border: 1px solid rgba(52, 73, 108, 0.6);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
 /* Header Section */
@@ -32,32 +31,32 @@ html[data-vi-theme="dark"] .device-management-container {
 }
 
 .device-management-title-group h3 {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
-  margin: 0 0 6px 0;
+  margin: 0 0 4px 0;
   letter-spacing: -0.02em;
 }
 
 :root:not([data-vi-theme="dark"]) .device-management-title-group h3 {
-  color: #0e2247;
+  color: #1E293B;
 }
 
 html[data-vi-theme="dark"] .device-management-title-group h3 {
-  color: #e8eefb;
+  color: #E8EEFB;
 }
 
 .device-management-title-group p {
-  font-size: 13px;
+  font-size: 14px;
   margin: 0;
-  font-weight: 500;
+  font-weight: 400;
 }
 
 :root:not([data-vi-theme="dark"]) .device-management-title-group p {
-  color: #3b5077;
+  color: #64748B;
 }
 
 html[data-vi-theme="dark"] .device-management-title-group p {
-  color: #94a6c6;
+  color: #94A6C6;
 }
 
 .device-management-title-group p span {
@@ -65,11 +64,11 @@ html[data-vi-theme="dark"] .device-management-title-group p {
 }
 
 :root:not([data-vi-theme="dark"]) .device-management-title-group p span {
-  color: #0e2247;
+  color: #1E293B;
 }
 
 html[data-vi-theme="dark"] .device-management-title-group p span {
-  color: #cbd5e1;
+  color: #E8EEFB;
 }
 
 /* Premium Button Styles - Matching Fullscreen Button */
