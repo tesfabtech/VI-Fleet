@@ -52,7 +52,7 @@ export function ModernVehicleDetailHeader({
         <div className="flex-1">
           <div className="flex items-start gap-4">
             {/* Vehicle Icon */}
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-blue-100 dark:bg-blue-900/30">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-blue-100/40 dark:bg-blue-900/20">
               <svg className="h-8 w-8 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M3 13l2-6h14l2 6v6h-2v-2H5v2H3v-6z" />
                 <path strokeLinecap="round" strokeLinejoin="round" d="M5 13h14M7 17h.01M17 17h.01" />
