@@ -35,7 +35,7 @@ export function ModernVehicleDetailHeader({
   const trackingStyle = trackingStatus ? trackingBadgeStyles[trackingStatus] : null;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:p-8">
+    <div className="rounded-2xl border border-slate-200/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 p-6 shadow-sm lg:p-8">
       {/* Back Navigation */}
       <Link
         href="/transport/vehicles"

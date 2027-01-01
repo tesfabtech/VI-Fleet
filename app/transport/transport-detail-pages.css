@@ -1,231 +1,189 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   VI-FLEET TRANSPORT DETAIL PAGES - LIGHT MODE STYLING
+   VI-FLEET TRANSPORT DETAIL PAGES - PROPER LIGHT/DARK MODE STYLING
    ═══════════════════════════════════════════════════════════════════════════
    
-   Applied to all detail pages in Transport Manager Workspace:
-   - /transport/vehicles/[id]
-   - /transport/drivers/[id]
-   - /transport/trips/[tripId]
-   - /transport/trips/schedule/[requestId]
-   - /transport/fuel/requests/[id]
-   - /transport/fuel/prices/[id]
-   - /transport/fuel/purchase-reports/[id]
-   - /transport/maintenance/records/[id]
-   - /transport/maintenance/requests/[id]
-   - /transport/maintenance/schedules/[id]
-   - /transport/maintenance/cost-reports/[id]
-   - /transport/monitoring/vehicles/[vehicleId]
-   
-   Design: Ice-blue background, dark gradient cards with white text
+   Applied to all detail pages in Transport Manager Workspace
+   Design: Only specific content sections get styling, NOT page or container backgrounds
    ═══════════════════════════════════════════════════════════════════════════ */
 
 /* ───────────────────────────────────────────────────────────────────────────
-   PAGE BACKGROUND - Ice Blue
+   LIGHT MODE - Clean white sections with dark text
    ─────────────────────────────────────────────────────────────────────────── */
 
-[data-vi-theme="light"] main.min-h-screen,
-[data-vi-theme="light"] main.space-y-6,
-[data-vi-theme="light"] main.mx-auto {
-  background: #c7dcdd !important;
+/* IMPORTANT: DO NOT override main, body, or container backgrounds */
+
+/* Target ONLY specific section cards - Light mode */
+[data-vi-theme="light"] section.rounded-xl.bg-white,
+[data-vi-theme="light"] section.rounded-2xl.bg-white {
+  background: #FFFFFF !important;
+  border: 1px solid #E5E9EF !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
+  color: #0F172A !important;
 }
 
-/* Vehicle detail page specific gradient override */
-[data-vi-theme="light"] main.bg-gradient-to-br {
-  background: #c7dcdd !important;
+/* Target specific content cards with border class */
+[data-vi-theme="light"] .bg-white.rounded-2xl.border,
+[data-vi-theme="light"] .bg-white.rounded-xl.border {
+  background: #FFFFFF !important;
+  border: 1px solid #E5E9EF !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1) !important;
 }
 
-/* ───────────────────────────────────────────────────────────────────────────
-   CARD CONTAINERS - Dark Gradient
-   ─────────────────────────────────────────────────────────────────────────── */
-
-/* Main content cards */
-[data-vi-theme="light"] main section.rounded-xl.bg-white,
-[data-vi-theme="light"] main section.rounded-2xl.bg-white,
-[data-vi-theme="light"] main div.rounded-xl.bg-white,
-[data-vi-theme="light"] main div.rounded-2xl.bg-white {
-  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
-  border: 2px solid #2a4a6f !important;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3) !important;
+/* Text Colors - Only inside sections, not page-level */
+[data-vi-theme="light"] section .text-slate-900,
+[data-vi-theme="light"] section .text-slate-950,
+[data-vi-theme="light"] .bg-white.rounded-xl .text-slate-900,
+[data-vi-theme="light"] .bg-white.rounded-xl .text-slate-950 {
+  color: #0F172A !important;
 }
 
-/* Smaller cards (like info cards) */
-[data-vi-theme="light"] main .bg-white.rounded-2xl.border,
-[data-vi-theme="light"] main .bg-white.rounded-xl.border {
-  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
-  border: 2px solid #2a4a6f !important;
+[data-vi-theme="light"] section .text-slate-700,
+[data-vi-theme="light"] .bg-white.rounded-xl .text-slate-700 {
+  color: #334155 !important;
 }
 
-/* ───────────────────────────────────────────────────────────────────────────
-   TEXT COLORS - White and Bright
-   ─────────────────────────────────────────────────────────────────────────── */
-
-/* Headings */
-[data-vi-theme="light"] main .text-slate-900,
-[data-vi-theme="light"] main .text-slate-950 {
-  color: #ffffff !important;
+[data-vi-theme="light"] section .text-slate-600,
+[data-vi-theme="light"] .bg-white.rounded-xl .text-slate-600 {
+  color: #475569 !important;
 }
 
-/* Body text */
-[data-vi-theme="light"] main .text-slate-700 {
-  color: rgba(255, 255, 255, 0.85) !important;
+[data-vi-theme="light"] section .text-slate-500,
+[data-vi-theme="light"] .bg-white.rounded-xl .text-slate-500 {
+  color: #64748B !important;
 }
 
-/* Secondary text */
-[data-vi-theme="light"] main .text-slate-600 {
-  color: rgba(255, 255, 255, 0.75) !important;
+[data-vi-theme="light"] section .text-slate-400,
+[data-vi-theme="light"] .bg-white.rounded-xl .text-slate-400 {
+  color: #94A3B8 !important;
 }
 
-/* Muted text */
-[data-vi-theme="light"] main .text-slate-500 {
-  color: rgba(255, 255, 255, 0.7) !important;
+/* Labels */
+[data-vi-theme="light"] section dt.text-slate-500,
+[data-vi-theme="light"] .bg-white.rounded-xl dt.text-slate-500 {
+  color: #64748B !important;
 }
 
-/* Very muted text */
-[data-vi-theme="light"] main .text-slate-400 {
-  color: rgba(255, 255, 255, 0.6) !important;
+[data-vi-theme="light"] section dd.text-slate-900,
+[data-vi-theme="light"] section dd.text-slate-700,
+[data-vi-theme="light"] .bg-white.rounded-xl dd.text-slate-900,
+[data-vi-theme="light"] .bg-white.rounded-xl dd.text-slate-700 {
+  color: #0F172A !important;
 }
 
-/* Labels in definition lists */
-[data-vi-theme="light"] main dt.text-slate-500 {
-  color: rgba(255, 255, 255, 0.7) !important;
+/* Status Badge Colors - Light mode (inside sections only) */
+[data-vi-theme="light"] section .text-emerald-700,
+[data-vi-theme="light"] section .text-emerald-800,
+[data-vi-theme="light"] section .text-emerald-900 {
+  color: #059669 !important;
 }
 
-[data-vi-theme="light"] main dd.text-slate-900,
-[data-vi-theme="light"] main dd.text-slate-700 {
-  color: #ffffff !important;
+[data-vi-theme="light"] section .text-amber-700,
+[data-vi-theme="light"] section .text-amber-800 {
+  color: #D97706 !important;
 }
 
-/* ───────────────────────────────────────────────────────────────────────────
-   STATUS BADGES - Bright Colors with Borders
-   ─────────────────────────────────────────────────────────────────────────── */
-
-[data-vi-theme="light"] main .text-emerald-700 {
-  color: #10b981 !important;
-  font-weight: 600 !important;
+[data-vi-theme="light"] section .text-red-700,
+[data-vi-theme="light"] section .text-red-800 {
+  color: #DC2626 !important;
 }
 
-[data-vi-theme="light"] main .text-emerald-800 {
-  color: #10b981 !important;
+[data-vi-theme="light"] section .text-blue-700,
+[data-vi-theme="light"] section .text-blue-600 {
+  color: #2563EB !important;
 }
 
-[data-vi-theme="light"] main .text-emerald-900 {
-  color: #10b981 !important;
+[data-vi-theme="light"] section .text-violet-700 {
+  color: #7C3AED !important;
 }
 
-[data-vi-theme="light"] main .text-amber-700 {
-  color: #fbbf24 !important;
-  font-weight: 600 !important;
+[data-vi-theme="light"] section .text-orange-700 {
+  color: #EA580C !important;
 }
 
-[data-vi-theme="light"] main .text-amber-800 {
-  color: #fbbf24 !important;
+/* Badge backgrounds - Light mode (inside sections only) */
+[data-vi-theme="light"] section .bg-emerald-50 {
+  background-color: #D1FAE5 !important;
+  border: 1px solid #10B981 !important;
 }
 
-[data-vi-theme="light"] main .text-red-700 {
-  color: #ef4444 !important;
-  font-weight: 600 !important;
+[data-vi-theme="light"] section .bg-amber-50 {
+  background-color: #FEF3C7 !important;
+  border: 1px solid #F59E0B !important;
 }
 
-[data-vi-theme="light"] main .text-red-800 {
-  color: #ef4444 !important;
+[data-vi-theme="light"] section .bg-red-50 {
+  background-color: #FEE2E2 !important;
+  border: 1px solid #EF4444 !important;
 }
 
-[data-vi-theme="light"] main .text-blue-700 {
-  color: #4c97ff !important;
-  font-weight: 600 !important;
+[data-vi-theme="light"] section .bg-blue-50 {
+  background-color: #DBEAFE !important;
+  border: 1px solid #3B82F6 !important;
 }
 
-[data-vi-theme="light"] main .text-blue-600 {
-  color: #4c97ff !important;
+[data-vi-theme="light"] section .bg-violet-50 {
+  background-color: #EDE9FE !important;
+  border: 1px solid #8B5CF6 !important;
 }
 
-[data-vi-theme="light"] main .text-violet-700 {
-  color: #a78bfa !important;
-  font-weight: 600 !important;
+[data-vi-theme="light"] section .bg-orange-50 {
+  background-color: #FFEDD5 !important;
+  border: 1px solid #F97316 !important;
 }
 
-[data-vi-theme="light"] main .text-orange-700 {
-  color: #fb923c !important;
-  font-weight: 600 !important;
+[data-vi-theme="light"] section .bg-slate-50 {
+  background-color: #F8FAFC !important;
+  border: 1px solid #94A3B8 !important;
 }
 
-/* Badge backgrounds - semi-transparent on dark cards */
-[data-vi-theme="light"] main .bg-emerald-50 {
-  background-color: rgba(16, 185, 129, 0.15) !important;
-  border: 1px solid rgba(16, 185, 129, 0.4) !important;
-}
-
-[data-vi-theme="light"] main .bg-amber-50 {
-  background-color: rgba(251, 191, 36, 0.15) !important;
-  border: 1px solid rgba(251, 191, 36, 0.4) !important;
-}
-
-[data-vi-theme="light"] main .bg-red-50 {
-  background-color: rgba(239, 68, 68, 0.15) !important;
-  border: 1px solid rgba(239, 68, 68, 0.4) !important;
-}
-
-[data-vi-theme="light"] main .bg-blue-50 {
-  background-color: rgba(76, 151, 255, 0.15) !important;
-  border: 1px solid rgba(76, 151, 255, 0.4) !important;
-}
-
-[data-vi-theme="light"] main .bg-violet-50 {
-  background-color: rgba(167, 139, 250, 0.15) !important;
-  border: 1px solid rgba(167, 139, 250, 0.4) !important;
-}
-
-[data-vi-theme="light"] main .bg-orange-50 {
-  background-color: rgba(251, 146, 60, 0.15) !important;
-  border: 1px solid rgba(251, 146, 60, 0.4) !important;
-}
-
-[data-vi-theme="light"] main .bg-slate-50 {
-  background-color: rgba(148, 163, 184, 0.15) !important;
-  border: 1px solid rgba(148, 163, 184, 0.4) !important;
-}
-
-/* ───────────────────────────────────────────────────────────────────────────
-   BUTTONS - Gradient Style
-   ─────────────────────────────────────────────────────────────────────────── */
-
-/* Primary action buttons */
-[data-vi-theme="light"] main a.bg-blue-700,
-[data-vi-theme="light"] main button.bg-blue-700 {
+/* Buttons - Inside sections only */
+[data-vi-theme="light"] section a.bg-blue-700,
+[data-vi-theme="light"] section button.bg-blue-700 {
   background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
   border: none !important;
   color: #ffffff !important;
   font-weight: 600 !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
 }
 
-[data-vi-theme="light"] main a.bg-blue-700:hover,
-[data-vi-theme="light"] main button.bg-blue-700:hover {
-  background: linear-gradient(135deg, #1e40af, #0d9488) !important;
-  opacity: 0.95 !important;
+[data-vi-theme="light"] section a.bg-blue-700:hover,
+[data-vi-theme="light"] section button.bg-blue-700:hover {
+  opacity: 0.9 !important;
 }
 
-/* Success buttons */
-[data-vi-theme="light"] main button.bg-emerald-600,
-[data-vi-theme="light"] main button.bg-emerald-700 {
+[data-vi-theme="light"] section button.bg-emerald-600,
+[data-vi-theme="light"] section button.bg-emerald-700 {
   background: linear-gradient(135deg, #059669, #047857) !important;
   border: none !important;
   color: #ffffff !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
 }
 
-/* Danger buttons */
-[data-vi-theme="light"] main button.bg-red-600,
-[data-vi-theme="light"] main button.bg-red-700 {
+[data-vi-theme="light"] section button.bg-red-600,
+[data-vi-theme="light"] section button.bg-red-700 {
   background: linear-gradient(135deg, #dc2626, #b91c1c) !important;
   border: none !important;
   color: #ffffff !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
 }
 
-/* Secondary/neutral buttons */
-[data-vi-theme="light"] main button.bg-slate-600,
-[data-vi-theme="light"] main button.bg-slate-700 {
-  background: linear-gradient(135deg, #64748b, #475569) !important;
+[data-vi-theme="light"] section button.bg-slate-600,
+[data-vi-theme="light"] section button.bg-slate-700 {
+  background: #475569 !important;
   border: none !important;
   color: #ffffff !important;
+  min-height: 42px !important;
+  height: 42px !important;
+  padding: 0 24px !important;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
@@ -275,77 +233,180 @@
   color: #fbbf24 !important;
 }
 
-/* Border colors on dark cards */
-[data-vi-theme="light"] main .border-slate-200 {
-  border-color: #2a4a6f !important;
-}
-
+/* Border colors - Light mode */
+[data-vi-theme="light"] main .border-slate-200,
 [data-vi-theme="light"] main .border-slate-300 {
-  border-color: #2a4a6f !important;
+  border-color: #E5E9EF !important;
 }
 
 /* Dividers */
 [data-vi-theme="light"] main .divide-slate-200 > * + * {
-  border-color: #2a4a6f !important;
+  border-color: #E5E9EF !important;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────
-   VEHICLE DETAIL HEADER COMPONENT
-   ─────────────────────────────────────────────────────────────────────────── */
-
-/* Header cards in vehicle detail */
-[data-vi-theme="light"] .modern-vehicle-header {
-  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
-  border: 2px solid #2a4a6f !important;
-}
-
-[data-vi-theme="light"] .modern-vehicle-header .text-slate-900,
-[data-vi-theme="light"] .modern-vehicle-header .text-slate-700 {
-  color: #ffffff !important;
-}
-
-[data-vi-theme="light"] .modern-vehicle-header .text-slate-600,
-[data-vi-theme="light"] .modern-vehicle-header .text-slate-500 {
-  color: rgba(255, 255, 255, 0.75) !important;
-}
-
-/* ───────────────────────────────────────────────────────────────────────────
-   GRID CARDS (Vehicle Info Cards, Driver Cards, etc.)
-   ─────────────────────────────────────────────────────────────────────────── */
-
-[data-vi-theme="light"] main .grid .rounded-2xl.bg-white,
-[data-vi-theme="light"] main .grid .rounded-xl.bg-white {
-  background: linear-gradient(135deg, #1a2942 0%, #0f1829 100%) !important;
-  border: 2px solid #2a4a6f !important;
-}
-
-/* ───────────────────────────────────────────────────────────────────────────
-   FORMS AND INPUTS (for edit pages)
+   FORMS AND INPUTS
    ─────────────────────────────────────────────────────────────────────────── */
 
 [data-vi-theme="light"] main input.bg-white,
 [data-vi-theme="light"] main select.bg-white,
 [data-vi-theme="light"] main textarea.bg-white {
-  background: rgba(255, 255, 255, 0.1) !important;
-  border-color: #2a4a6f !important;
-  color: #ffffff !important;
+  background: #FFFFFF !important;
+  border-color: #E5E9EF !important;
+  color: #0F172A !important;
 }
 
 [data-vi-theme="light"] main input::placeholder,
 [data-vi-theme="light"] main textarea::placeholder {
-  color: rgba(255, 255, 255, 0.5) !important;
+  color: #94A3B8 !important;
 }
 
 [data-vi-theme="light"] main input:focus,
 [data-vi-theme="light"] main select:focus,
 [data-vi-theme="light"] main textarea:focus {
-  border-color: #4c97ff !important;
+  border-color: #2563EB !important;
   outline: none !important;
-  box-shadow: 0 0 0 3px rgba(76, 151, 255, 0.2) !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1) !important;
 }
 
 [data-vi-theme="light"] main label {
-  color: rgba(255, 255, 255, 0.85) !important;
+  color: #334155 !important;
+}
+
+/* ───────────────────────────────────────────────────────────────────────────
+   DARK MODE - Proper dark styling
+   ─────────────────────────────────────────────────────────────────────────── */
+
+/* DO NOT override page background - let it use default */
+
+/* Card Containers - Only specific sections */
+html[data-vi-theme="dark"] main section.rounded-xl.bg-white,
+html[data-vi-theme="dark"] main section.rounded-2xl.bg-white,
+html[data-vi-theme="dark"] main div.rounded-xl.bg-white:not(.p-4):not(.p-6),
+html[data-vi-theme="dark"] main div.rounded-2xl.bg-white:not(.p-4):not(.p-6) {
+  background: #111F38 !important;
+  border: 1px solid #223658 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5) !important;
+  color: #E8EEFB !important;
+}
+
+/* Text Colors */
+html[data-vi-theme="dark"] main .text-slate-900,
+html[data-vi-theme="dark"] main .text-slate-950 {
+  color: #E8EEFB !important;
+}
+
+html[data-vi-theme="dark"] main .text-slate-700 {
+  color: #CBD5E1 !important;
+}
+
+html[data-vi-theme="dark"] main .text-slate-600 {
+  color: #94A6C6 !important;
+}
+
+html[data-vi-theme="dark"] main .text-slate-500 {
+  color: #64748B !important;
+}
+
+/* Badge backgrounds - Dark mode */
+html[data-vi-theme="dark"] main .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.15) !important;
+  border: 1px solid rgba(16, 185, 129, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] main .bg-amber-50 {
+  background-color: rgba(251, 191, 36, 0.15) !important;
+  border: 1px solid rgba(251, 191, 36, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] main .bg-red-50 {
+  background-color: rgba(239, 68, 68, 0.15) !important;
+  border: 1px solid rgba(239, 68, 68, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] main .bg-blue-50 {
+  background-color: rgba(59, 130, 246, 0.15) !important;
+  border: 1px solid rgba(59, 130, 246, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] main .bg-violet-50 {
+  background-color: rgba(139, 92, 246, 0.15) !important;
+  border: 1px solid rgba(139, 92, 246, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] main .bg-orange-50 {
+  background-color: rgba(249, 115, 22, 0.15) !important;
+  border: 1px solid rgba(249, 115, 22, 0.4) !important;
+}
+
+html[data-vi-theme="dark"] main .bg-slate-50 {
+  background-color: rgba(148, 163, 184, 0.15) !important;
+  border: 1px solid rgba(148, 163, 184, 0.4) !important;
+}
+
+/* Status Badge Text Colors - Dark mode */
+html[data-vi-theme="dark"] main .text-emerald-700,
+html[data-vi-theme="dark"] main .text-emerald-800 {
+  color: #34D399 !important;
+}
+
+html[data-vi-theme="dark"] main .text-amber-700,
+html[data-vi-theme="dark"] main .text-amber-800 {
+  color: #FBBF24 !important;
+}
+
+html[data-vi-theme="dark"] main .text-red-700,
+html[data-vi-theme="dark"] main .text-red-800 {
+  color: #F87171 !important;
+}
+
+html[data-vi-theme="dark"] main .text-blue-700,
+html[data-vi-theme="dark"] main .text-blue-600 {
+  color: #60A5FA !important;
+}
+
+html[data-vi-theme="dark"] main .text-violet-700 {
+  color: #A78BFA !important;
+}
+
+html[data-vi-theme="dark"] main .text-orange-700 {
+  color: #FB923C !important;
+}
+
+/* Borders - Dark mode */
+html[data-vi-theme="dark"] main .border-slate-200,
+html[data-vi-theme="dark"] main .border-slate-300 {
+  border-color: #223658 !important;
+}
+
+/* Dividers - Dark mode */
+html[data-vi-theme="dark"] main .divide-slate-200 > * + * {
+  border-color: #223658 !important;
+}
+
+/* Forms - Dark mode */
+html[data-vi-theme="dark"] main input.bg-white,
+html[data-vi-theme="dark"] main select.bg-white,
+html[data-vi-theme="dark"] main textarea.bg-white {
+  background: #0A1426 !important;
+  border-color: #223658 !important;
+  color: #E8EEFB !important;
+}
+
+html[data-vi-theme="dark"] main input::placeholder,
+html[data-vi-theme="dark"] main textarea::placeholder {
+  color: #64748B !important;
+}
+
+html[data-vi-theme="dark"] main input:focus,
+html[data-vi-theme="dark"] main select:focus,
+html[data-vi-theme="dark"] main textarea:focus {
+  border-color: #60A5FA !important;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.2) !important;
+}
+
+html[data-vi-theme="dark"] main label {
+  color: #CBD5E1 !important;
 }
 
 /* ───────────────────────────────────────────────────────────────────────────

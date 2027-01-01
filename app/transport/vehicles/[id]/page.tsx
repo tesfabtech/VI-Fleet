@@ -204,7 +204,7 @@ export default async function VehicleDetailsPage({
   const fromList = value(query.from) === "list";
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/20 p-4 pb-12 sm:p-6 lg:p-8">
+    <main className="min-h-screen p-4 pb-12 sm:p-6 lg:p-8">
       <div className="mx-auto max-w-6xl space-y-6">
         {/* Success Messages */}
         {success === "created" && (
