@@ -149,81 +149,87 @@ html[data-vi-theme="dark"] .geofencing-org-name {
 }
 
 /* ═══════════════════════════════════════════════════════════════
-   ACTION BUTTONS - GRADIENT STYLE (MATCHING LIVE TRACKING)
+   ACTION BUTTONS - VI-FLEET DESIGN SYSTEM
    ═══════════════════════════════════════════════════════════════ */
 
+/* Primary button - Blue gradient BOTH themes */
 .geofencing-primary-btn {
-  padding: 8px 16px;
-  border-radius: 10px;
+  padding: 11px 17px;
+  height: 42px;
+  border-radius: 9px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.1px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   text-decoration: none;
   border: none;
-  color: white;
-}
-
-:root:not([data-vi-theme="dark"]) .geofencing-primary-btn {
   background: linear-gradient(135deg, #1d4ed8, #0f766e);
+  color: #ffffff;
   box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
 }
 
-:root:not([data-vi-theme="dark"]) .geofencing-primary-btn:hover {
+.geofencing-primary-btn:hover {
   filter: brightness(1.12);
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.35);
+  box-shadow: 0 4px 12px rgba(29, 78, 216, 0.3);
 }
 
-html[data-vi-theme="dark"] .geofencing-primary-btn {
-  background: linear-gradient(135deg, #17385f, #102746);
-  box-shadow: 0 2px 8px rgba(23, 56, 95, 0.4);
+.geofencing-primary-btn:active {
+  transform: translateY(0);
 }
 
-html[data-vi-theme="dark"] .geofencing-primary-btn:hover {
-  filter: brightness(1.15);
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(23, 56, 95, 0.5);
-}
-
+/* Secondary button - Theme dependent */
 .geofencing-secondary-btn {
-  padding: 8px 16px;
-  border-radius: 10px;
+  padding: 11px 17px;
+  height: 42px;
+  border-radius: 9px;
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.1px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: all 200ms cubic-bezier(0.4, 0, 0.2, 1);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   text-decoration: none;
-  border: none;
-  color: white;
 }
 
+/* Light mode: Solid gray */
 :root:not([data-vi-theme="dark"]) .geofencing-secondary-btn {
-  background: linear-gradient(135deg, #64748b, #475569);
-  box-shadow: 0 2px 6px rgba(100, 116, 139, 0.2);
+  background: #475569;
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 2px 6px rgba(71, 85, 105, 0.3);
 }
 
 :root:not([data-vi-theme="dark"]) .geofencing-secondary-btn:hover {
-  filter: brightness(1.1);
+  background: #334155;
   transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(100, 116, 139, 0.3);
+  box-shadow: 0 4px 10px rgba(71, 85, 105, 0.4);
 }
 
+/* Dark mode: Transparent with blue border */
 html[data-vi-theme="dark"] .geofencing-secondary-btn {
-  background: linear-gradient(135deg, #334155, #1e293b);
-  box-shadow: 0 2px 6px rgba(51, 65, 85, 0.3);
+  background: transparent;
+  border: 2px solid #3B82F6;
+  color: #3B82F6;
+  box-shadow: none;
 }
 
 html[data-vi-theme="dark"] .geofencing-secondary-btn:hover {
-  filter: brightness(1.15);
+  background: rgba(59, 130, 246, 0.1);
+  border-color: #60A5FA;
+  color: #60A5FA;
   transform: translateY(-2px);
-  box-shadow: 0 4px 10px rgba(51, 65, 85, 0.4);
+  box-shadow: 0 4px 12px rgba(59, 130, 246, 0.2);
+}
+
+.geofencing-secondary-btn:active {
+  transform: translateY(0);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -515,7 +521,6 @@ html[data-vi-theme="dark"] .geofencing-tab-btn-active {
 }
 
 .geofencing-map-container {
-  height: 580px;
   width: 100%;
   border-radius: 14px;
   overflow: hidden;
@@ -523,13 +528,13 @@ html[data-vi-theme="dark"] .geofencing-tab-btn-active {
 
 :root:not([data-vi-theme="dark"]) .geofencing-map-container {
   background: #ffffff;
-  border: 3px solid #475569;
+  border: 2px solid rgba(71, 85, 105, 0.4);
   box-shadow: 0 2px 8px rgba(14, 34, 71, 0.08);
 }
 
 html[data-vi-theme="dark"] .geofencing-map-container {
   background: #111f38;
-  border: 1px solid #223658;
+  border: 1px solid rgba(51, 65, 85, 0.6);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
 }
 

@@ -26,6 +26,8 @@ aside[class*="bg-white"] {
   background: #152a45 !important;
   background-color: #152a45 !important;
   border-right-color: #1e3a5f !important;
+  -webkit-tap-highlight-color: transparent !important;
+  tap-highlight-color: transparent !important;
 }
 
 /* Explicit overrides for both mobile and desktop */

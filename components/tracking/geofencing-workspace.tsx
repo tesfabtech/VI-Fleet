@@ -201,7 +201,7 @@ export default function GeofencingWorkspace({
             className={`grid gap-4 ${drawSession ? "lg:grid-cols-12" : "grid-cols-1"}`}
           >
             <div className={drawSession ? "lg:col-span-7" : "col-span-1"}>
-              <div className={drawSession ? "h-[580px] w-full" : "h-[460px] w-full"}>
+              <div className={`geofencing-map-container ${drawSession ? "h-[580px]" : "h-[460px]"}`}>
                 <LiveFleetMap
               vehicles={[]}
               selectedVehicleId={null}

@@ -803,6 +803,18 @@ export default function DashboardSidebar({
                     : "vi-sidebar-link"
                 }`}
                 aria-current={active ? "page" : undefined}
+                style={{
+                  WebkitTapHighlightColor: 'transparent',
+                  outline: 'none',
+                }}
+                onMouseDown={(e) => {
+                  e.currentTarget.style.transform = 'none';
+                  e.currentTarget.style.opacity = '1';
+                }}
+                onMouseUp={(e) => {
+                  e.currentTarget.style.transform = '';
+                  e.currentTarget.style.opacity = '';
+                }}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <span

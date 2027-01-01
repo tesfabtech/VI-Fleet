@@ -990,38 +990,74 @@ export default function LiveTrackingWorkspace({
           <div className="tracking-vehicle-header">
             <div className="tracking-vehicle-info">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="tracking-vehicle-name">
+                <h2 className="tracking-vehicle-name" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  {/* Car Icon */}
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 13l2-6h14l2 6v6h-2v-2H5v2H3v-6z" />
+                    <path d="M5 13h14M7 17h.01M17 17h.01" />
+                  </svg>
                   {selectedVehicle.registrationNumber}
                 </h2>
+                {/* Tracking Status Badge with Glow Dot */}
                 <span
                   className={`tracking-status-badge tracking-status-${selectedVehicle.trackingStatus.toLowerCase()}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
+                  <span style={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '50%',
+                    background: selectedVehicle.trackingStatus === 'LIVE' ? '#10B981' : 
+                               selectedVehicle.trackingStatus === 'STALE' ? '#F59E0B' : 
+                               selectedVehicle.trackingStatus === 'DISCONNECTED' ? '#EF4444' : '#94A3B8',
+                    boxShadow: selectedVehicle.trackingStatus === 'LIVE' ? '0 0 10px #10B981, 0 0 20px rgba(16, 185, 129, 0.5)' : 
+                              selectedVehicle.trackingStatus === 'STALE' ? '0 0 10px #F59E0B, 0 0 20px rgba(245, 158, 11, 0.5)' : 
+                              selectedVehicle.trackingStatus === 'DISCONNECTED' ? '0 0 10px #EF4444, 0 0 20px rgba(239, 68, 68, 0.5)' : 
+                              'none',
+                    flexShrink: 0
+                  }}></span>
                   {selectedVehicle.trackingStatus}
                 </span>
+                {/* Movement Status Badge with Glow Dot */}
                 <span
                   className={`tracking-movement-badge tracking-movement-${selectedVehicle.movementStatus.toLowerCase()}`}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
                 >
+                  <span style={{
+                    width: '8px',
+                    height: '8px',
+                    borderRadius: '50%',
+                    background: selectedVehicle.movementStatus === 'MOVING' ? '#10B981' : 
+                               selectedVehicle.movementStatus === 'STATIONARY' ? '#3B82F6' : '#94A3B8',
+                    boxShadow: selectedVehicle.movementStatus === 'MOVING' ? '0 0 10px #10B981, 0 0 20px rgba(16, 185, 129, 0.5)' : 
+                              selectedVehicle.movementStatus === 'STATIONARY' ? '0 0 10px #3B82F6, 0 0 20px rgba(59, 130, 246, 0.5)' : 
+                              'none',
+                    flexShrink: 0
+                  }}></span>
                   {selectedVehicle.movementStatus}
                 </span>
               </div>
-              <p className="tracking-vehicle-subtitle">
-                Coordinates:{" "}
-                <span className="font-mono font-medium">
+              <p className="tracking-vehicle-subtitle" style={{ opacity: 0.95 }}>
+                <span style={{ opacity: 0.85 }}>Coordinates:</span>{" "}
+                <span className="font-mono font-medium" style={{ opacity: 1 }}>
                   {formatCoordinatePair(
                     selectedVehicle.latitude,
                     selectedVehicle.longitude,
                   )}
                 </span>{" "}
-                • Speed:{" "}
-                <span className="font-medium">
+                <span style={{ opacity: 0.6 }}>•</span>{" "}
+                <span style={{ opacity: 0.85 }}>Speed:</span>{" "}
+                <span className="font-medium" style={{ opacity: 1 }}>
                   {formatSpeedDisplay(selectedVehicle.speedKmh)}
                 </span>{" "}
-                • Heading:{" "}
-                <span className="font-medium">
+                <span style={{ opacity: 0.6 }}>•</span>{" "}
+                <span style={{ opacity: 0.85 }}>Heading:</span>{" "}
+                <span className="font-medium" style={{ opacity: 1 }}>
                   {formatHeadingDisplay(selectedVehicle.headingDeg)}
                 </span>{" "}
-                • Last Fix:{" "}
-                <span className="font-medium">
+                <span style={{ opacity: 0.6 }}>•</span>{" "}
+                <span style={{ opacity: 0.85 }}>Last Fix:</span>{" "}
+                <span className="font-medium" style={{ opacity: 1 }}>
                   {formatRelativeAge(selectedVehicle.lastRecordedAt)}
                 </span>
               </p>

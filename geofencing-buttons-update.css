@@ -2,6 +2,15 @@
    ACTION BUTTONS - MATCHING LIVE TRACKING GRADIENT STYLE
    ═══════════════════════════════════════════════════════════════ */
 
+/* Global reset for all button active/focus states */
+.geofencing-primary-btn,
+.geofencing-secondary-btn {
+  -webkit-tap-highlight-color: transparent !important;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 .geofencing-primary-btn {
   padding: 11px 17px;
   border-radius: 9px;
@@ -30,7 +39,16 @@
 }
 
 :root:not([data-vi-theme="dark"]) .geofencing-primary-btn:active {
-  transform: translateY(-1px);
+  transform: none !important;
+  outline: none !important;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25) !important;
+  background: linear-gradient(135deg, #1d4ed8, #0f766e) !important;
+  filter: none !important;
+  border: none !important;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-primary-btn:focus {
+  outline: none !important;
 }
 
 html[data-vi-theme="dark"] .geofencing-primary-btn {
@@ -48,7 +66,16 @@ html[data-vi-theme="dark"] .geofencing-primary-btn:hover {
 }
 
 html[data-vi-theme="dark"] .geofencing-primary-btn:active {
-  transform: translateY(-1px);
+  transform: none !important;
+  outline: none !important;
+  background: linear-gradient(135deg, #17385f, #102746) !important;
+  border: 1px solid #25496f !important;
+  box-shadow: 0 4px 10px rgba(15, 35, 65, 0.12) !important;
+  filter: none !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-primary-btn:focus {
+  outline: none !important;
 }
 
 .geofencing-secondary-btn {
@@ -78,6 +105,19 @@ html[data-vi-theme="dark"] .geofencing-primary-btn:active {
   box-shadow: 0 4px 12px rgba(43, 127, 240, 0.08);
 }
 
+:root:not([data-vi-theme="dark"]) .geofencing-secondary-btn:active {
+  transform: none !important;
+  outline: none !important;
+  background: white !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 1px 3px rgba(71, 85, 105, 0.06) !important;
+  filter: none !important;
+}
+
+:root:not([data-vi-theme="dark"]) .geofencing-secondary-btn:focus {
+  outline: none !important;
+}
+
 html[data-vi-theme="dark"] .geofencing-secondary-btn {
   background: #1e293b;
   border: 1px solid #334155;
@@ -87,4 +127,17 @@ html[data-vi-theme="dark"] .geofencing-secondary-btn {
 html[data-vi-theme="dark"] .geofencing-secondary-btn:hover {
   background: #334155;
   border-color: #475569;
+}
+
+html[data-vi-theme="dark"] .geofencing-secondary-btn:active {
+  transform: none !important;
+  outline: none !important;
+  background: #1e293b !important;
+  border: 1px solid #334155 !important;
+  box-shadow: none !important;
+  filter: none !important;
+}
+
+html[data-vi-theme="dark"] .geofencing-secondary-btn:focus {
+  outline: none !important;
 }

@@ -1,0 +1,64 @@
+/* ═══════════════════════════════════════════════════════════════
+   GLOBAL BUTTON ACTIVE STATE RESET
+   
+   This file removes all active/pressed state visual effects from buttons
+   Apply this globally to prevent borders/outlines/effects on click
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Remove tap highlight on mobile */
+* {
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+/* Remove all active state effects from buttons and links */
+button:active,
+button:focus,
+button:focus-visible,
+a:active,
+a:focus,
+a:focus-visible,
+input[type="button"]:active,
+input[type="button"]:focus,
+input[type="submit"]:active,
+input[type="submit"]:focus,
+[role="button"]:active,
+[role="button"]:focus {
+  outline: none !important;
+  outline-width: 0 !important;
+  outline-style: none !important;
+  outline-color: transparent !important;
+  -webkit-tap-highlight-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Prevent browser default active states */
+button,
+a,
+input[type="button"],
+input[type="submit"],
+[role="button"] {
+  -webkit-tap-highlight-color: transparent !important;
+  -webkit-touch-callout: none !important;
+  -webkit-user-select: none !important;
+  -moz-user-select: none !important;
+  -ms-user-select: none !important;
+  user-select: none !important;
+}
+
+/* Prevent any transform or filter changes on active */
+button:active,
+a:active,
+input[type="button"]:active,
+input[type="submit"]:active,
+[role="button"]:active {
+  transform: none !important;
+  filter: none !important;
+}
+
+/* Ensure no border changes on click */
+button:active,
+button:focus,
+a:active,
+a:focus {
+  border: inherit !important;
+}
