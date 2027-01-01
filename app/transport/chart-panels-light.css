@@ -27,20 +27,21 @@ html[data-vi-theme="dark"] {
 
 /* ── Navy chart panel (light + dark) ────────────────────────── */
 .chart-panel-navy {
-  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.12), transparent),
-              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.14), transparent),
-              linear-gradient(150deg, rgba(199, 220, 221, 0.4), rgba(199, 220, 221, 0.6));
-  border: 2px solid #b8d4d9;
-  border-radius: 14px;
-  padding: 24px;
-  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
-  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+  background: linear-gradient(135deg, 
+    rgba(199, 220, 221, 0.95) 0%, 
+    rgba(226, 237, 239, 0.98) 50%,
+    rgba(199, 220, 221, 0.95) 100%) !important;
+  border: 2px solid #b8d4d9 !important;
+  border-radius: 14px !important;
+  padding: 24px !important;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
+  box-shadow: 0 2px 12px rgba(18,51,107,0.08) !important;
 }
 
 .chart-panel-navy:hover {
-  transform: translateY(-2px);
-  border-color: #9ac4cc;
-  box-shadow: 0 4px 16px rgba(18,51,107,0.12);
+  transform: translateY(-2px) !important;
+  border-color: #9ac4cc !important;
+  box-shadow: 0 4px 16px rgba(18,51,107,0.12) !important;
 }
 
 html[data-vi-theme="dark"] .chart-panel-navy {
@@ -219,20 +220,21 @@ html[data-vi-theme="dark"] .chart-tooltip-content {
 
 /* ── Generic white/card panel ────────────────────────────────── */
 .chart-panel {
-  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.12), transparent),
-              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.14), transparent),
-              linear-gradient(150deg, rgba(199, 220, 221, 0.4), rgba(199, 220, 221, 0.6));
-  border: 2px solid #b8d4d9;
-  border-radius: 16px;
-  padding: 24px;
-  transition: all 0.3s ease;
-  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+  background: linear-gradient(135deg, 
+    rgba(199, 220, 221, 0.95) 0%, 
+    rgba(226, 237, 239, 0.98) 50%,
+    rgba(199, 220, 221, 0.95) 100%) !important;
+  border: 2px solid #b8d4d9 !important;
+  border-radius: 16px !important;
+  padding: 24px !important;
+  transition: all 0.3s ease !important;
+  box-shadow: 0 2px 12px rgba(18,51,107,0.08) !important;
 }
 
 .chart-panel:hover {
-  border-color: #9ac4cc;
-  box-shadow: 0 4px 16px rgba(18,51,107,0.12);
-  transform: translateY(-2px);
+  border-color: #9ac4cc !important;
+  box-shadow: 0 4px 16px rgba(18,51,107,0.12) !important;
+  transform: translateY(-2px) !important;
 }
 
 html[data-vi-theme="dark"] .chart-panel {

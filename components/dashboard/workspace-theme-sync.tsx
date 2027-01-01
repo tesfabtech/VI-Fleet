@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useLayoutEffect } from "react";
 
 export function applyWorkspaceThemeFromStorage() {
   if (typeof window === "undefined") return;
@@ -15,12 +15,26 @@ export function applyWorkspaceThemeFromStorage() {
       : "light";
 
   const root = document.documentElement;
+  
+  // Add or remove dark class for Tailwind
+  if (resolvedTheme === "dark") {
+    root.classList.add("dark");
+  } else {
+    root.classList.remove("dark");
+  }
+  
   root.setAttribute("data-vi-theme", resolvedTheme);
   root.setAttribute("data-vi-accent", savedAccent);
 }
 
+// Run immediately when module loads (before React renders)
+if (typeof window !== "undefined") {
+  applyWorkspaceThemeFromStorage();
+}
+
 export default function WorkspaceThemeSync() {
-  useEffect(() => {
+  // useLayoutEffect runs synchronously before paint, minimizing FOUC
+  useLayoutEffect(() => {
     applyWorkspaceThemeFromStorage();
 
     const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");

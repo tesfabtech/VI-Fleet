@@ -83,3 +83,79 @@ export async function updateFuelConsumptionConfiguration(
 
   redirect("/transport/fuel/prices?success=fuel-config-updated");
 }
+
+export async function updateFuelPriceAction(formData: FormData): Promise<void> {
+  let context;
+  try {
+    context = await requireAuthorizationContext();
+  } catch {
+    redirect("/login");
+  }
+
+  if (!context.organizationId) {
+    redirect("/transport/fuel/prices?error=Organization%20not%20selected");
+  }
+
+  const canManage =
+    context.isSystemAdministrator ||
+    context.hasPermission(PERMISSIONS.FUEL_PRICE_MANAGE, {
+      organizationId: context.organizationId,
+    });
+
+  if (!canManage) {
+    redirect(
+      "/transport/fuel/prices?error=You%20do%20not%20have%20permission%20to%20update%20fuel%20prices",
+    );
+  }
+
+  const priceId = text(formData, "priceId");
+  const pricePerLiter = text(formData, "pricePerLiter");
+  const effectiveFrom = text(formData, "effectiveFrom");
+  const source = text(formData, "source") || "Manual Entry";
+  const sourceRegion = text(formData, "sourceRegion") || null;
+  const sourceCountry = text(formData, "sourceCountry") || null;
+  const effectiveTo = text(formData, "effectiveTo") || null;
+  const isCurrent = formData.get("isCurrent") === "on";
+
+  // Server-side validation
+  const price = Number(pricePerLiter);
+  if (!Number.isFinite(price) || price <= 0) {
+    redirect("/transport/fuel/prices?error=Invalid%20price%20value");
+  }
+  if (!effectiveFrom) {
+    redirect("/transport/fuel/prices?error=Effective%20date%20is%20required");
+  }
+  const effectiveDate = new Date(effectiveFrom);
+  if (isNaN(effectiveDate.getTime())) {
+    redirect("/transport/fuel/prices?error=Invalid%20effective%20date");
+  }
+
+  const effectiveToDate = effectiveTo ? new Date(effectiveTo) : null;
+  if (effectiveToDate && isNaN(effectiveToDate.getTime())) {
+    redirect("/transport/fuel/prices?error=Invalid%20effective%20to%20date");
+  }
+
+  // Update the fuel price
+  const updated = await prisma.fuelPrice.updateMany({
+    where: {
+      id: priceId,
+      organizationId: context.organizationId,
+    },
+    data: {
+      pricePerLiter: price,
+      source,
+      sourceRegion,
+      sourceCountry,
+      effectiveFrom: effectiveDate,
+      effectiveTo: effectiveToDate,
+      isCurrent,
+      updatedAt: new Date(),
+    },
+  });
+
+  if (updated.count === 0) {
+    redirect("/transport/fuel/prices?error=Price%20not%20found%20or%20update%20failed");
+  }
+
+  redirect("/transport/fuel/prices?success=updated");
+}

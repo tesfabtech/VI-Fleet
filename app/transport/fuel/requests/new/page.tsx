@@ -182,7 +182,7 @@ export default async function NewFuelRequestPage({
   }));
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
+    <main className="mx-auto max-w-4xl space-y-6 bg-[#c7dcdd] dark:bg-[#0b1120] p-4 sm:p-6 min-h-screen">
       <EnergyContextPanel
         isSystemAdministrator={isSystemAdministrator}
         organizationId={organizationId}
@@ -190,17 +190,49 @@ export default async function NewFuelRequestPage({
         organizations={[]}
       />
       <header>
-        <Link href="/transport/fuel/requests" className="text-sm font-semibold text-blue-700 hover:underline">
-          ← Back to Fuel Requests
+        <Link
+          href="/transport/fuel/requests"
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-600 dark:bg-slate-700 px-6 py-3 text-sm font-semibold text-white shadow-md transition-all duration-200 hover:bg-slate-700 dark:hover:bg-slate-600 hover:text-white/80 hover:shadow-lg cursor-pointer"
+        >
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Back to Fuel Requests
         </Link>
-        <h1 className="mt-2 text-2xl font-bold text-slate-950">New Fuel Request</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Select a request type and vehicle to retrieve compatible fuel or energy details.
-        </p>
+        
+        <div className="mt-6 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <div className="flex items-start gap-6">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-slate-100 dark:bg-slate-800/80 border-2 border-slate-300 dark:border-slate-600">
+              <svg className="h-9 w-9 text-slate-700 dark:text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}>
+                <rect x="4" y="4" width="7" height="13" rx="1" strokeLinecap="round" strokeLinejoin="round"/>
+                <path d="M11 8h6l2.5 2.5v4c0 .28-.22.5-.5.5h-1" strokeLinecap="round" strokeLinejoin="round"/>
+                <line x1="6.5" y1="7" x2="8.5" y2="7" strokeLinecap="round"/>
+                <line x1="6.5" y1="9.5" x2="8.5" y2="9.5" strokeLinecap="round"/>
+                <circle cx="7.5" cy="19" r="1.5" fill="currentColor"/>
+                <path d="M11 19h-0.5" strokeLinecap="round"/>
+                <line x1="15" y1="14" x2="15" y2="16" strokeLinecap="round" strokeWidth="2"/>
+              </svg>
+            </div>
+            <div className="flex-1">
+              <h1 className="text-2xl font-bold text-slate-950 dark:text-slate-50">New Fuel Request</h1>
+              <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400">
+                Select a request type and vehicle to retrieve compatible fuel or energy details
+              </p>
+            </div>
+          </div>
+        </div>
       </header>
       {shouldShowRequestError(value(params.error)) && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-sm text-red-800">{value(params.error)}</p>
+        <div className="rounded-lg border border-red-200 dark:border-red-700/60 bg-red-50 dark:bg-red-900/20 px-4 py-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <svg className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div>
+              <p className="text-sm font-semibold text-red-900 dark:text-red-200">Error</p>
+              <p className="text-sm text-red-800 dark:text-red-300 mt-0.5">{value(params.error)}</p>
+            </div>
+          </div>
         </div>
       )}
       <FuelRequestForm

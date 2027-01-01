@@ -1178,6 +1178,42 @@ html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="paddingTop"] > div[style
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   CHART PANELS - LIGHT MODE WITH SOLID BACKGROUNDS
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Chart Panel Navy - Light Mode */
+.chart-panel-navy {
+  background: linear-gradient(135deg, 
+    rgba(199, 220, 221, 0.95) 0%, 
+    rgba(226, 237, 239, 0.98) 50%,
+    rgba(199, 220, 221, 0.95) 100%) !important;
+  border: 2px solid #b8d4d9 !important;
+  border-radius: 14px !important;
+  padding: 24px !important;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
+  box-shadow: 0 2px 12px rgba(18,51,107,0.08) !important;
+}
+
+.chart-panel-navy:hover {
+  transform: translateY(-2px) !important;
+  border-color: #9ac4cc !important;
+  box-shadow: 0 4px 16px rgba(18,51,107,0.12) !important;
+}
+
+.chart-title-navy {
+  color: #152943 !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  margin: 0 !important;
+}
+
+.chart-subtitle-navy {
+  color: #64748b !important;
+  font-size: 13px !important;
+  margin-top: 4px !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
    CHART PANELS - DARK MODE WITH NAVY GRADIENT & GLOW
    ═══════════════════════════════════════════════════════════════ */
 
