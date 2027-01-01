@@ -75,8 +75,9 @@ test("Phase 2B: VerificationStatus schema and migration include REJECTED", () =>
   assert.ok(migration.includes(`ALTER TYPE "VerificationStatus" ADD VALUE IF NOT EXISTS 'REJECTED';`));
 });
 
-test("Phase 2B: createFuelPurchaseReport keeps PURCHASED and verifyFuelPurchaseReport transitions to FULFILLED on VERIFY", () => {
+test("Phase 2B: createFuelPurchaseReport keeps PURCHASED and verifyFuelPurchaseReport delegates to decideExpenditureRevision (Task 3)", () => {
   const src = readRepoFile("lib/fuel/purchase-report-service.ts");
+  const revisionSrc = readRepoFile("lib/evidence/report-revision-service.ts");
 
   const createBody = extractFunctionBody(src, "export async function createFuelPurchaseReport(");
   assert.ok(
@@ -90,22 +91,36 @@ test("Phase 2B: createFuelPurchaseReport keeps PURCHASED and verifyFuelPurchaseR
   );
 
   const verifyBody = extractFunctionBody(src, "export async function verifyFuelPurchaseReport(");
-  assert.ok(verifyBody.includes("if (existing.submittedById === actor.userId)"));
-  assert.ok(verifyBody.includes('newVerificationStatus = "VERIFIED"'));
-  assert.ok(verifyBody.includes('newVerificationStatus = "RETURNED"'));
-  assert.ok(verifyBody.includes('newVerificationStatus = "REJECTED"'));
-  assert.ok(verifyBody.includes('if (input.action === "VERIFY")'));
-  assert.ok(verifyBody.includes('status: "FULFILLED"'));
+  assert.ok(verifyBody.includes("decideExpenditureRevision("), "Must delegate to immutable revision decision service");
+  assert.ok(verifyBody.includes("PERMISSIONS.FUEL_PURCHASE_REPORT_VERIFY"));
+  assert.ok(verifyBody.includes("if (!latestRevision)"), "Must fail closed when no submitted revision exists");
+  assert.equal(
+    verifyBody.includes('status: "FULFILLED"'),
+    false,
+    "Task 3 must NOT prematurely set FuelRequest.status to FULFILLED on verification",
+  );
+
+  const decideBody = extractFunctionBody(revisionSrc, "export async function decideExpenditureRevision(");
+  assert.ok(decideBody.includes("evaluateEvidenceVerifierEligibility("), "Must enforce verifier eligibility & non-self-verification");
+  assert.ok(decideBody.includes('"EVIDENCE_VERIFIED"'));
+  assert.ok(decideBody.includes('"EVIDENCE_RETURNED"'));
+  assert.ok(decideBody.includes('"REJECTED"'));
 });
 
-test("Phase 2B: verifyMaintenanceCostReport uses REJECTED (not RETURNED) on REJECT action", () => {
+test("Phase 2B: verifyMaintenanceCostReport delegates to decideExpenditureRevision and preserves REJECTED semantics", () => {
   const src = readRepoFile("lib/maintenance/cost-report-service.ts");
   const verifyBody = extractFunctionBody(src, "export async function verifyMaintenanceCostReport(");
+  const inTxBody = extractFunctionBody(src, "export async function verifyMaintenanceCostReportInTx(");
 
-  assert.ok(verifyBody.includes("if (existing.submittedById === actor.userId)"));
-  assert.ok(verifyBody.includes('newVerificationStatus = "VERIFIED"'));
-  assert.ok(verifyBody.includes('newVerificationStatus = "RETURNED"'));
-  assert.ok(verifyBody.includes('newVerificationStatus = "REJECTED"'));
+  assert.ok(verifyBody.includes("decideExpenditureRevision("), "Must delegate to immutable revision decision service");
+  assert.ok(verifyBody.includes("PERMISSIONS.MAINTENANCE_COST_REPORT_VERIFY"));
+  assert.ok(verifyBody.includes("if (!latestRevision)"), "Must fail closed when no submitted revision exists");
+
+  assert.ok(inTxBody.includes("if (existing.currentRevisionNumber > 0)"), "Legacy internal tx helper must block revision-managed reports");
+  assert.ok(inTxBody.includes("if (existing.submittedById === actor.userId)"), "Legacy internal tx helper retains self-verification guard");
+  assert.ok(inTxBody.includes('newVerificationStatus = "VERIFIED"'));
+  assert.ok(inTxBody.includes('newVerificationStatus = "RETURNED"'));
+  assert.ok(inTxBody.includes('newVerificationStatus = "REJECTED"'));
 });
 
 // ============================================================

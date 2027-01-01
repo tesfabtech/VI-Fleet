@@ -125,9 +125,16 @@ export default function FuelPurchaseReportForm({
           </div>
 
           <TextInput
-            label="Station Provider (optional)"
+            label="Station / Supplier Name *"
             name="stationProvider"
             placeholder="e.g., Shell, Total"
+            required
+          />
+          <TextInput
+            label="Supplier Phone Number *"
+            name="supplierPhone"
+            placeholder="e.g., +251911223344"
+            required
           />
           <TextInput
             label="Receipt Number (optional)"
@@ -154,7 +161,7 @@ export default function FuelPurchaseReportForm({
           disabled={!selectedRequest}
           className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Submit Purchase Report
+          Save Draft &amp; Continue to Evidence
         </button>
       </div>
     </form>
@@ -176,10 +183,12 @@ function TextInput({
   label,
   name,
   placeholder,
+  required,
 }: {
   label: string;
   name: string;
   placeholder?: string;
+  required?: boolean;
 }) {
   return (
     <div>
@@ -188,6 +197,7 @@ function TextInput({
       </label>
       <input
         name={name}
+        required={required}
         placeholder={placeholder}
         className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
       />

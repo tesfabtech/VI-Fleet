@@ -419,17 +419,22 @@ test("DB integration: checkUserApprovalsAccess and resolveApprovalsShellConfig p
     const customCtxRevoked = await resolveAuthorizationContextForUser(customUser.id);
     assert.equal(await checkUserApprovalsAccess(customCtxRevoked), false);
   } finally {
-    await prisma.approvalDecision.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
-    await prisma.approvalWorkflow.deleteMany({
-      where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+    // Respect database-level ApprovalDecision immutability (Issue #87 Task 4.1).
+    const decisionCount = await prisma.approvalDecision.count({
+      where: { organizationId: org.id },
     });
-    await prisma.userRoleAssignment.deleteMany({ where: { organizationId: org.id } });
-    await prisma.organizationRole.deleteMany({
-      where: { organizationId: org.id, roleType: "CUSTOM" },
-    });
-    await prisma.user.deleteMany({ where: { organizationId: org.id } });
-    await prisma.department.deleteMany({ where: { organizationId: org.id } });
+    if (decisionCount === 0) {
+      await prisma.approvalWorkflowEvent.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflowInstance.deleteMany({ where: { organizationId: org.id } });
+      await prisma.approvalWorkflow.deleteMany({
+        where: { organizationId: org.id, ownershipType: "ORGANIZATION" },
+      });
+      await prisma.userRoleAssignment.deleteMany({ where: { organizationId: org.id } });
+      await prisma.organizationRole.deleteMany({
+        where: { organizationId: org.id, roleType: "CUSTOM" },
+      });
+      await prisma.user.deleteMany({ where: { organizationId: org.id } });
+      await prisma.department.deleteMany({ where: { organizationId: org.id } });
+    }
   }
 });

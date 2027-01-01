@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
+import { assertCurrentCycleConfirmedFinishInTx } from "@/lib/maintenance/execution-event-service";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -131,6 +132,13 @@ export async function completeMaintenanceScheduleAction(
         throw new Error("Vehicle not found or does not belong to your organization.");
       }
 
+      // 1b. Require an authorized preventive occurrence on the CURRENT cycle with confirmed FINISHED event
+      await assertCurrentCycleConfirmedFinishInTx({
+        tx,
+        organizationId,
+        scheduleId,
+      });
+
       // 2. Atomically claim the SCHEDULED maintenance schedule inside this transaction.
       //    Prevents concurrent requests from both completing the same schedule.
       const claim = await tx.maintenanceSchedule.updateMany({
@@ -205,7 +213,7 @@ export async function completeMaintenanceScheduleAction(
         },
       });
 
-      // 6. Create MaintenanceCostReport linked to request (PENDING verification)
+      // 6. Create MaintenanceCostReport as DRAFT (evidence & revision submitted separately)
       await tx.maintenanceCostReport.create({
         data: {
           organizationId,
@@ -220,9 +228,10 @@ export async function completeMaintenanceScheduleAction(
           description: completionNotes,
           serviceDate: parsedCompletionDate,
           odometer: odometerDecimal,
-          status: "SUBMITTED",
+          status: "DRAFT",
           submittedById: context.userId,
           verificationStatus: "PENDING",
+          currentRevisionNumber: 0,
         },
       });
     });

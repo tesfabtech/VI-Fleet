@@ -2,6 +2,7 @@ import "server-only";
 
 import { Prisma, type FuelRequestStatus, type FuelRequestType, type FuelType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { issueApprovalCertificateInTx } from "@/lib/workflow/approval-certificate-service";
 import {
   ConflictError,
   ForbiddenError,
@@ -606,7 +607,23 @@ export async function createFuelRequest(
       requestType: input.requestType,
       fuelType: requestedFuelType,
       estimatedLiters: estimatedLiters.toString(),
+      estimatedUnitPrice:
+        created.estimatedUnitPrice !== null
+          ? created.estimatedUnitPrice.toString()
+          : null,
       estimatedTotalCost: estimatedTotalCost.toString(),
+      currentOdometer:
+        created.currentOdometer !== null
+          ? created.currentOdometer.toString()
+          : null,
+      distanceKm:
+        created.distanceKm !== null ? created.distanceKm.toString() : null,
+      consumptionRate:
+        created.consumptionRate !== null
+          ? created.consumptionRate.toString()
+          : null,
+      consumptionRateSource: created.consumptionRateSource ?? null,
+      calculationSnapshot: created.calculationSnapshot ?? null,
       purpose: input.purpose.trim(),
       requestedDate: created.requestedDate.toISOString(),
     };
@@ -688,6 +705,19 @@ export async function createFuelRequest(
           approvedAt: started.instance.completedAt ?? new Date(),
           rejectionReason: null,
         },
+      });
+
+      await issueApprovalCertificateInTx({
+        tx,
+        organizationId,
+        domain: "FUEL_REQUEST",
+        requestId: created.id,
+        workflowInstanceId: started.instance.id,
+        cycleNumber: started.cycle.cycleNumber,
+        issuedById: null,
+        approvalMode: "AUTO_APPROVED",
+        issuedAt: approved.approvedAt ?? new Date(),
+        issuerNote: "Automatic approval (all stages skipped / self-approval prevention)",
       });
 
       await notifyOperationalWorkflowApproved({
@@ -850,6 +880,18 @@ export async function approveFuelRequest(
           approvedAt: now,
           rejectionReason: null,
         },
+      });
+
+      await issueApprovalCertificateInTx({
+        tx,
+        organizationId,
+        domain: "FUEL_REQUEST",
+        requestId: existing.id,
+        workflowInstanceId: wfInstance.id,
+        cycleNumber: decisionResult.stageInstance.cycleNumber,
+        issuedById: actor.userId,
+        approvalMode: "HUMAN_APPROVAL",
+        issuedAt: now,
       });
 
       await notifyOperationalWorkflowApproved({
@@ -1303,6 +1345,19 @@ export async function resubmitFuelRequestInTx(params: {
       },
     });
 
+    await issueApprovalCertificateInTx({
+      tx,
+      organizationId,
+      domain: "FUEL_REQUEST",
+      requestId: existing.id,
+      workflowInstanceId: resubmitted.instance.id,
+      cycleNumber: resubmitted.cycle.cycleNumber,
+      issuedById: null,
+      approvalMode: "AUTO_APPROVED",
+      issuedAt: updated.approvedAt ?? new Date(),
+      issuerNote: "Automatic approval on resubmission",
+    });
+
     await notifyOperationalWorkflowApproved({
       tx,
       organizationId,
@@ -1412,6 +1467,12 @@ export async function cancelFuelRequest(
     if (!canManageOrApprove && existing.requestedById !== actor.userId) {
       throw new ForbiddenError(
         "You can only cancel fuel requests that you submitted.",
+      );
+    }
+
+    if (existing.lifecycleStage === "CLOSED") {
+      throw new ConflictError(
+        "Cannot cancel a fuel request that is already CLOSED.",
       );
     }
 
