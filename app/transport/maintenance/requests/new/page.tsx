@@ -115,34 +115,61 @@ export default async function NewMaintenanceRequestPage({
   ]);
 
   return (
-    <main className="mx-auto max-w-4xl space-y-6 p-4 sm:p-6">
-      <EnergyContextPanel
-        isSystemAdministrator={isSystemAdministrator}
-        organizationId={organizationId}
-        organizationName={undefined}
-        organizations={[]}
-      />
-      <header>
-        <Link
-          href="/transport/maintenance/requests"
-          className="text-sm font-semibold text-blue-700 hover:underline"
-        >
-          ← Back to Maintenance Requests
-        </Link>
-        <h1 className="mt-2 text-2xl font-bold text-slate-950">
-          New Maintenance Request
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Select a vehicle and maintenance type to retrieve relevant vehicle data.
-        </p>
-      </header>
-      {value(params.error) && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-sm text-red-800">{value(params.error)}</p>
+    <main className="min-h-screen bg-[#c7dcdd] dark:bg-[#0b1120] p-4 sm:p-6">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <EnergyContextPanel
+          isSystemAdministrator={isSystemAdministrator}
+          organizationId={organizationId}
+          organizationName={undefined}
+          organizations={[]}
+        />
+
+        {/* ── Page header ──────────────────────────────────────────────────────── */}
+        <div className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <Link
+            href="/transport/maintenance/requests"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 cursor-pointer hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+            Back to Maintenance Requests
+          </Link>
+
+          <div className="mt-6">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800/80 border-2 border-slate-300 dark:border-slate-600">
+                <svg className="h-8 w-8 text-slate-700 dark:text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+              </div>
+              <div>
+                <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">
+                  New Maintenance Request
+                </h1>
+                <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+                  Select a vehicle and maintenance type to retrieve relevant vehicle data
+                </p>
+              </div>
+            </div>
+          </div>
         </div>
-      )}
-      <MaintenanceRequestForm
-        vehicles={vehicles.map((vehicle) => ({
+
+        {/* ── Error message ─────────────────────────────────────────────────────── */}
+        {value(params.error) && (
+          <div className="rounded-2xl border border-red-200 dark:border-red-700/60 bg-red-50 dark:bg-red-900/20 p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <svg className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <p className="text-sm text-red-800 dark:text-red-300">{value(params.error)}</p>
+            </div>
+          </div>
+        )}
+
+        {/* ── Form ──────────────────────────────────────────────────────────────── */}
+        <MaintenanceRequestForm
+          vehicles={vehicles.map((vehicle) => ({
           id: vehicle.id,
           registrationNumber: vehicle.registrationNumber,
           make: vehicle.make,
@@ -185,19 +212,19 @@ export default async function NewMaintenanceRequestPage({
             status: schedule.status,
           })),
         }))}
-        drivers={drivers.map((driver) => ({
+          drivers={drivers.map((driver) => ({
           id: driver.id,
           name: [driver.firstName, driver.lastName].filter(Boolean).join(" "),
           preferredVehicleId: driver.preferredVehicleId,
         }))}
-        beneficiaries={beneficiaries.map((user) => ({
+          beneficiaries={beneficiaries.map((user) => ({
           id: user.id,
           name:
             [user.firstName, user.lastName].filter(Boolean).join(" ") ||
             user.email ||
             "Unknown",
         }))}
-        loggedInDriver={loggedInDriver
+          loggedInDriver={loggedInDriver
           ? {
               id: loggedInDriver.id,
               name: [loggedInDriver.firstName, loggedInDriver.lastName]
@@ -214,9 +241,10 @@ export default async function NewMaintenanceRequestPage({
               ),
             }
           : null}
-        requesterName={context.userName || context.userEmail || "Requester"}
-        defaultMaintenanceType={defaultMaintenanceType}
-      />
+          requesterName={context.userName || context.userEmail || "Requester"}
+          defaultMaintenanceType={defaultMaintenanceType}
+        />
+      </div>
     </main>
   );
 }

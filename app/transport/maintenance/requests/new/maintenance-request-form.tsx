@@ -162,17 +162,18 @@ export default function MaintenanceRequestForm({
   }, [maintenanceType]);
 
   return (
-    <form action={createMaintenanceRequestAction} className="space-y-4">
+    <form action={createMaintenanceRequestAction} className="space-y-6">
       <input type="hidden" name="driverId" value={effectiveDriverId} />
 
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <h2 className="mb-4 text-lg font-semibold text-slate-900">
+      {/* ── Request Details ──────────────────────────────────────────────────── */}
+      <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+        <h2 className="mb-6 text-base font-semibold text-slate-800 dark:text-slate-100">
           Request Details
         </h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Vehicle *
+            <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Vehicle <span className="text-red-500">*</span>
             </label>
             <select
               name="vehicleId"
@@ -185,7 +186,7 @@ export default function MaintenanceRequestForm({
                 setDescription("");
                 setPreferredServiceDate("");
               }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
             >
               <option value="">Select a vehicle...</option>
               {vehicles.map((item) => (
@@ -196,16 +197,16 @@ export default function MaintenanceRequestForm({
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">
-              Maintenance Type *
+            <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+              Maintenance Type <span className="text-red-500">*</span>
             </label>
             {isMaintenanceTypeLocked ? (
               <>
                 <input type="hidden" name="maintenanceType" value={maintenanceType} />
-                <div className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-700">
+                <div className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 text-sm font-medium text-slate-700 dark:text-slate-300">
                   {maintenanceType === "CORRECTIVE" ? "Corrective" : "Preventive"}
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                   Maintenance type is pre-selected for this request
                 </p>
               </>
@@ -215,7 +216,7 @@ export default function MaintenanceRequestForm({
                 required
                 value={maintenanceType}
                 onChange={(event) => setMaintenanceType(event.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
               >
                 <option value="">Select maintenance type...</option>
                 <option value="CORRECTIVE">Corrective</option>
@@ -235,11 +236,11 @@ export default function MaintenanceRequestForm({
         </div>
 
         {vehicle && serviceCondition !== null && maintenanceType === "PREVENTIVE" && (
-          <div className="mt-4 rounded-lg border px-4 py-3 bg-slate-50">
-            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          <div className="mt-4 rounded-lg border border-slate-200 dark:border-slate-700 px-4 py-3 bg-slate-50 dark:bg-slate-800/50">
+            <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
               Service Condition
             </p>
-            <p className="mt-1 text-sm font-medium">
+            <p className="mt-1 text-sm font-medium text-slate-700 dark:text-slate-300">
               {serviceConditionLabel(serviceCondition)}
             </p>
           </div>
@@ -248,8 +249,9 @@ export default function MaintenanceRequestForm({
 
       {vehicle && maintenanceType && (
         <>
-          <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-            <h2 className="mb-4 text-lg font-semibold text-slate-900">
+          {/* ── Vehicle Information ──────────────────────────────────────────────── */}
+          <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <h2 className="mb-6 text-base font-semibold text-slate-800 dark:text-slate-100">
               Vehicle Information
             </h2>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -301,14 +303,15 @@ export default function MaintenanceRequestForm({
 
           {maintenanceType === "PREVENTIVE" ? (
             <>
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-                <h2 className="mb-4 text-lg font-semibold text-slate-900">
+              {/* ── Preventive Maintenance Details ─────────────────────────────────── */}
+              <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+                <h2 className="mb-6 text-base font-semibold text-slate-800 dark:text-slate-100">
                   Preventive Maintenance Details
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Maintenance Description *
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Maintenance Description <span className="text-red-500">*</span>
                     </label>
                     <textarea
                       name="description"
@@ -317,12 +320,12 @@ export default function MaintenanceRequestForm({
                       minLength={3}
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                       placeholder="Describe the preventive service to be performed (e.g., oil change, filter replacement, inspection)"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Scheduled Service Date
                     </label>
                     <input
@@ -332,14 +335,15 @@ export default function MaintenanceRequestForm({
                       onChange={(event) =>
                         setPreferredServiceDate(event.target.value)
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     />
                   </div>
                 </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-                <h2 className="mb-4 text-lg font-semibold text-slate-900">
+              {/* ── Requester and Driver (Preventive) ──────────────────────────────── */}
+              <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+                <h2 className="mb-6 text-base font-semibold text-slate-800 dark:text-slate-100">
                   Requester and Driver
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -353,7 +357,7 @@ export default function MaintenanceRequestForm({
                     />
                   ) : (
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Driver (optional)
                       </label>
                       <select
@@ -361,7 +365,7 @@ export default function MaintenanceRequestForm({
                         onChange={(event) =>
                           setSelectedDriverId(event.target.value)
                         }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                       >
                         <option value="">No driver assigned</option>
                         {eligibleDrivers.map((driver) => (
@@ -377,24 +381,25 @@ export default function MaintenanceRequestForm({
             </>
           ) : (
             <>
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-                <h2 className="mb-4 text-lg font-semibold text-slate-900">
+              {/* ── Maintenance Problem (Corrective) ───────────────────────────────── */}
+              <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+                <h2 className="mb-6 text-base font-semibold text-slate-800 dark:text-slate-100">
                   Maintenance Problem
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Problem Title *
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Problem Title <span className="text-red-500">*</span>
                     </label>
                     <input
                       name="title"
                       required
                       minLength={3}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Description
                     </label>
                     <textarea
@@ -402,26 +407,26 @@ export default function MaintenanceRequestForm({
                       rows={3}
                       value={description}
                       onChange={(event) => setDescription(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Issue Category
                     </label>
                     <input
                       name="issueCategory"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Urgency
                     </label>
                     <select
                       name="urgency"
                       defaultValue="MEDIUM"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     >
                       <option value="LOW">Low</option>
                       <option value="MEDIUM">Medium</option>
@@ -430,8 +435,8 @@ export default function MaintenanceRequestForm({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
-                      Current Odometer *
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Current Odometer <span className="text-red-500">*</span>
                     </label>
                     <input
                       name="odometer"
@@ -441,11 +446,11 @@ export default function MaintenanceRequestForm({
                       required
                       value={odometer}
                       onChange={(event) => setOdometer(event.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Preferred Service Date
                     </label>
                     <input
@@ -455,16 +460,16 @@ export default function MaintenanceRequestForm({
                       onChange={(event) =>
                         setPreferredServiceDate(event.target.value)
                       }
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-slate-700">
+                    <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                       Beneficiary (optional)
                     </label>
                     <select
                       name="beneficiaryId"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                      className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                     >
                       <option value="">Same as requester</option>
                       {beneficiaries.map((beneficiary) => (
@@ -477,8 +482,9 @@ export default function MaintenanceRequestForm({
                 </div>
               </section>
 
-              <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-                <h2 className="mb-4 text-lg font-semibold text-slate-900">
+              {/* ── Requester and Driver (Corrective) ──────────────────────────────── */}
+              <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+                <h2 className="mb-6 text-base font-semibold text-slate-800 dark:text-slate-100">
                   Requester and Driver
                 </h2>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -492,7 +498,7 @@ export default function MaintenanceRequestForm({
                     />
                   ) : (
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300">
                         Driver (optional)
                       </label>
                       <select
@@ -500,7 +506,7 @@ export default function MaintenanceRequestForm({
                         onChange={(event) =>
                           setSelectedDriverId(event.target.value)
                         }
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                        className="w-full rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 dark:focus:ring-blue-400"
                       >
                         <option value="">No driver assigned</option>
                         {eligibleDrivers.map((driver) => (
@@ -516,30 +522,31 @@ export default function MaintenanceRequestForm({
             </>
           )}
 
-          <details className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-            <summary className="cursor-pointer text-sm font-semibold text-slate-800">
+          {/* ── Vehicle History ──────────────────────────────────────────────────── */}
+          <details className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+            <summary className="cursor-pointer text-sm font-semibold text-slate-800 dark:text-slate-100">
               Vehicle maintenance history and schedules
             </summary>
             <div className="mt-4 space-y-4 text-sm">
               <div>
-                <p className="font-medium">Recent maintenance records</p>
+                <p className="font-medium text-slate-700 dark:text-slate-300">Recent maintenance records</p>
                 {vehicle.maintenanceRecords.length ? (
                   vehicle.maintenanceRecords.map((record) => (
-                    <p key={record.id} className="mt-1 text-slate-600">
+                    <p key={record.id} className="mt-1 text-slate-600 dark:text-slate-400">
                       {record.title} · {record.maintenanceType} ·{" "}
                       {new Date(record.maintenanceDate).toLocaleDateString()}
                       {record.odometer ? ` · ${record.odometer} km` : ""}
                     </p>
                   ))
                 ) : (
-                  <p className="mt-1 text-slate-500">No maintenance records found.</p>
+                  <p className="mt-1 text-slate-500 dark:text-slate-400">No maintenance records found.</p>
                 )}
               </div>
               <div>
-                <p className="font-medium">Maintenance schedules</p>
+                <p className="font-medium text-slate-700 dark:text-slate-300">Maintenance schedules</p>
                 {vehicle.maintenanceSchedules.length ? (
                   vehicle.maintenanceSchedules.map((schedule) => (
-                    <p key={schedule.id} className="mt-1 text-slate-600">
+                    <p key={schedule.id} className="mt-1 text-slate-600 dark:text-slate-400">
                       {schedule.title} · {schedule.status}
                       {schedule.nextServiceDate
                         ? ` · ${new Date(schedule.nextServiceDate).toLocaleDateString()}`
@@ -547,7 +554,7 @@ export default function MaintenanceRequestForm({
                     </p>
                   ))
                 ) : (
-                  <p className="mt-1 text-slate-500">No maintenance schedules found.</p>
+                  <p className="mt-1 text-slate-500 dark:text-slate-400">No maintenance schedules found.</p>
                 )}
               </div>
             </div>
@@ -555,15 +562,22 @@ export default function MaintenanceRequestForm({
         </>
       )}
 
+      {/* ── Form Actions ──────────────────────────────────────────────────────── */}
       {vehicle && maintenanceType && (
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
           <Link
             href="/transport/maintenance/requests"
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 cursor-pointer hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
           >
             Cancel
           </Link>
-          <button type="submit" className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white">
+          <button
+            type="submit"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 hover:text-white/80 hover:shadow-md"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
             Create Maintenance Request
           </button>
         </div>
@@ -575,8 +589,8 @@ export default function MaintenanceRequestForm({
 function ReadOnly({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="mb-1 text-xs font-medium text-slate-700">{label}</p>
-      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+      <p className="mb-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">{label}</p>
+      <div className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-3 py-2 text-sm text-slate-700 dark:text-slate-300">
         {value}
       </div>
     </div>
