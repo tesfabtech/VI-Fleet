@@ -313,10 +313,7 @@ html[data-vi-theme="dark"] .mx-kpi-icon {
 }
 
 .mx-chart-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(94, 234, 212, 0.5);
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
-              0 0 24px -6px rgba(46, 230, 201, 0.4);
+  /* No container hover effect - only chart elements glow */
 }
 
 /* Dark Mode - Enhanced Navy Gradient */
@@ -329,10 +326,7 @@ html[data-vi-theme="dark"] .mx-chart-card {
 }
 
 html[data-vi-theme="dark"] .mx-chart-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(94, 234, 212, 0.6);
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.8),
-              0 0 24px -6px rgba(46, 230, 201, 0.5);
+  /* No container hover effect - only chart elements glow */
 }
 
 .mx-chart-card h3 {

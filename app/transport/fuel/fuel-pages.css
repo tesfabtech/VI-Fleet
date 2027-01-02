@@ -1195,10 +1195,7 @@ html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="paddingTop"] > div[style
 }
 
 .chart-panel-navy:hover {
-  transform: translateY(-3px) !important;
-  border-color: #5eead480 !important;
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
-              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+  /* No container hover effect */
 }
 
 .chart-title-navy {
@@ -1232,10 +1229,7 @@ html[data-vi-theme="dark"] .chart-panel-navy {
 }
 
 html[data-vi-theme="dark"] .chart-panel-navy:hover {
-  transform: translateY(-3px) !important;
-  border-color: #5eead480 !important;
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
-              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+  /* No hover effect in dark mode */
 }
 
 /* Chart Typography */
@@ -1264,10 +1258,7 @@ html[data-vi-theme="dark"] .chart-panel-light {
 }
 
 html[data-vi-theme="dark"] .chart-panel-light:hover {
-  transform: translateY(-3px) !important;
-  border-color: #5eead480 !important;
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
-              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+  /* No hover effect in dark mode */
 }
 
 html[data-vi-theme="dark"] .chart-title-light {
@@ -1365,8 +1356,7 @@ html[data-vi-theme="dark"] .recharts-tooltip-item {
 }
 
 .fuel-price-panel:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  /* No hover effect on container */
 }
 
 .fuel-price-panel-petrol {
@@ -1409,7 +1399,7 @@ html[data-vi-theme="dark"] .recharts-tooltip-item {
 }
 
 .fuel-price-panel:hover .fuel-price-icon-container {
-  transform: scale(1.05);
+  /* No scale effect on icon */
 }
 
 .fuel-price-icon-petrol {
@@ -1628,8 +1618,7 @@ html[data-vi-theme="dark"] .fuel-price-panel {
 }
 
 html[data-vi-theme="dark"] .fuel-price-panel:hover {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8);
-  border-color: #4c97ff;
+  /* No hover effect in dark mode */
 }
 
 html[data-vi-theme="dark"] .fuel-price-panel-petrol {

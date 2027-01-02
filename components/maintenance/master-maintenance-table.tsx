@@ -219,20 +219,19 @@ export function MasterMaintenanceTable({ records, currency }: MasterMaintenanceT
         <>
           <thead className="master-table-header">
             <tr>
-              <th className="master-table-th" style={{ width: "15%" }}>Vehicle</th>
-              <th className="master-table-th" style={{ width: "15%" }}>Type</th>
+              <th className="master-table-th" style={{ width: "17%" }}>Vehicle</th>
+              <th className="master-table-th" style={{ width: "17%" }}>Type</th>
               <th className="master-table-th" style={{ width: "15%", textAlign: "center" }}>Status</th>
-              <th className="master-table-th" style={{ width: "15%" }}>Requested Date</th>
-              <th className="master-table-th" style={{ width: "15%", textAlign: "right" }}>Est. Cost</th>
-              <th className="master-table-th" style={{ width: "15%" }}>Requested By</th>
-              <th className="master-table-th" style={{ width: "10%", textAlign: "center" }}>Actions</th>
+              <th className="master-table-th" style={{ width: "17%" }}>Requested Date</th>
+              <th className="master-table-th" style={{ width: "17%", textAlign: "right" }}>Est. Cost</th>
+              <th className="master-table-th" style={{ width: "17%" }}>Requested By</th>
             </tr>
           </thead>
 
           <tbody className="master-table-body">
             {currentRecords.length === 0 ? (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={6}>
                   <EmptyState
                     message={
                       searchQuery || typeFilter || statusFilter
@@ -290,48 +289,6 @@ export function MasterMaintenanceTable({ records, currency }: MasterMaintenanceT
                       {record.estimatedCost ? `${currency} ${formatCurrencyAmount(record.estimatedCost)}` : '—'}
                     </td>
                     <td className="master-table-td">{record.requestedByName || '—'}</td>
-                    <td className="master-table-td" style={{ textAlign: 'center' }}>
-                      <Link
-                        href={`/transport/maintenance/requests/${record.id}`}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
-                          padding: '6px 12px',
-                          fontSize: '12px',
-                          fontWeight: 600,
-                          color: '#60A5FA',
-                          backgroundColor: 'rgba(59, 130, 246, 0.1)',
-                          border: '1px solid rgba(59, 130, 246, 0.2)',
-                          borderRadius: '6px',
-                          textDecoration: 'none',
-                          transition: 'all 0.2s ease',
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor = 'rgba(59, 130, 246, 0.15)';
-                          e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.3)';
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = 'rgba(59, 130, 246, 0.1)';
-                          e.currentTarget.style.borderColor = 'rgba(59, 130, 246, 0.2)';
-                        }}
-                      >
-                        <svg
-                          width="14"
-                          height="14"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                        >
-                          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                          <circle cx="12" cy="12" r="3" />
-                        </svg>
-                        View
-                      </Link>
-                    </td>
                   </tr>
                 );
               })
