@@ -348,7 +348,7 @@ export default function VehicleForm({
       {/* Main Edit Form */}
       <form
         action={formAction}
-        className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30 space-y-6"
+        className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-6 shadow-sm dark:shadow-lg dark:shadow-black/30 space-y-6"
       >
         {values.id && <input type="hidden" name="id" value={values.id} />}
         {returnFrom && (
@@ -382,8 +382,8 @@ export default function VehicleForm({
         {/* Vehicle Identification Section */}
         <section className="space-y-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
-              Vehicle identification
+            <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">
+              Vehicle Identification
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Primary identifiers and registration details
@@ -436,8 +436,8 @@ export default function VehicleForm({
         {/* Vehicle Specifications Section */}
         <section className="space-y-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
-              Vehicle specifications
+            <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">
+              Vehicle Specifications
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Make, model, and physical characteristics
@@ -565,8 +565,8 @@ export default function VehicleForm({
         {/* Fuel and Maintenance Section */}
         <section className="space-y-4">
           <div>
-            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
-              Fuel and maintenance
+            <h2 className="text-lg font-bold text-slate-800 dark:text-slate-100">
+              Fuel and Maintenance
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
               Fuel type, odometer readings, and service intervals

@@ -9,6 +9,29 @@ type MonthlyExpenditureChartProps = {
 };
 
 export function MonthlyExpenditureChart({ data, currency = 'ETB' }: MonthlyExpenditureChartProps) {
+  // Always use dark theme colors since chart background is always dark
+  const axisColor = '#8398b5';
+  const gridColor = '#294363';
+  const axisLineColor = '#294363';
+  
+  const tooltipStyle = {
+    backgroundColor: '#0b203d',
+    border: '1px solid #24466e',
+    borderRadius: '8px',
+    fontSize: '12px',
+    padding: '8px 12px',
+  };
+  
+  const tooltipLabelStyle = {
+    color: '#f4f8ff',
+    fontWeight: 600,
+    marginBottom: '4px'
+  };
+  
+  const tooltipItemStyle = {
+    color: '#8398b5'
+  };
+
   if (!data || data.length === 0) {
     return (
       <div className="chart-panel-navy">
@@ -50,26 +73,21 @@ export function MonthlyExpenditureChart({ data, currency = 'ETB' }: MonthlyExpen
               <stop offset="95%" stopColor="#27cdbd" stopOpacity={0.05}/>
             </linearGradient>
           </defs>
-          <CartesianGrid strokeDasharray="3 3" stroke="#294363" opacity={0.5} />
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} opacity={1} />
           <XAxis 
             dataKey="month" 
-            tick={{ fill: '#8398b5', fontSize: 11 }}
-            axisLine={{ stroke: '#294363' }}
+            tick={{ fill: axisColor, fontSize: 11 }}
+            axisLine={{ stroke: axisLineColor }}
           />
           <YAxis 
-            tick={{ fill: '#8398b5', fontSize: 11 }}
-            axisLine={{ stroke: '#294363' }}
+            tick={{ fill: axisColor, fontSize: 11 }}
+            axisLine={{ stroke: axisLineColor }}
             tickFormatter={(value) => `${(value / 1000).toFixed(0)}k`}
           />
           <Tooltip
-            contentStyle={{
-              backgroundColor: '#0b203d',
-              border: '1px solid #24466e',
-              borderRadius: '8px',
-              fontSize: '12px',
-              padding: '8px 12px',
-            }}
-            labelStyle={{ color: '#f4f8ff', fontWeight: 600, marginBottom: '4px' }}
+            contentStyle={tooltipStyle}
+            labelStyle={tooltipLabelStyle as any}
+            itemStyle={tooltipItemStyle as any}
             formatter={(value: number, name: string) => {
               const label = name === 'total' ? 'Total' : name === 'petrol' ? 'Petrol' : 'Diesel';
               return [`${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`, label];

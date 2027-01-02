@@ -10,7 +10,6 @@ import { getApprovalCertificatesForRequest } from "@/lib/workflow/approval-certi
 import { requireAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { formatCurrencyAmount } from "@/components/energy/energy-badges";
 import { prisma } from "@/lib/prisma";
-import "../../../transport-detail-pages.css";
 
 export const dynamic = "force-dynamic";
 
@@ -201,7 +200,8 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
     : "/transport/maintenance/requests?tab=preventive";
 
   return (
-    <main className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
+    <main className="min-h-screen bg-[#c7dcdd] dark:bg-[#0b1120] p-4 sm:p-6">
+      <div className="mx-auto max-w-5xl space-y-6">
       <EnergyContextPanel
         isSystemAdministrator={isSystemAdministrator}
         organizationId={organizationId}
@@ -211,22 +211,26 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
 
       {/* ── Toast feedback ──────────────────────────────────────────────────── */}
       {success === "approved" && (
-        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/20 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none"><path d="M3 8l3.5 3.5L13 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
           Maintenance request approved successfully.
         </div>
       )}
       {success === "rejected" && (
-        <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-amber-200 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 px-4 py-3 text-sm text-amber-800 dark:text-amber-300">
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3"/><path d="M8 5v3.5M8 10.5h.01" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
           Maintenance request returned for correction.
         </div>
       )}
       {success === "completed" && (
-        <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-emerald-200 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-900/20 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300">
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none"><path d="M3 8l3.5 3.5L13 5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
           Maintenance completion recorded successfully.
         </div>
       )}
       {success === "cancelled" && (
-        <div role="status" className="rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        <div role="status" className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 px-4 py-3 text-sm text-slate-700 dark:text-slate-300">
+          <svg className="h-4 w-4 shrink-0" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.3"/></svg>
           Maintenance request cancelled.
         </div>
       )}
@@ -247,43 +251,67 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
       )}
 
       {/* ── Page header ──────────────────────────────────────────────────────── */}
-      <header className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
-        <div>
-          <Link href={backHref} className="text-sm font-semibold text-blue-700 hover:underline">
-            ← Back to Maintenance Requests
-          </Link>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-bold text-slate-950">{request.title}</h1>
-            <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${statusBadgeCls(request.status)}`}>
-              {request.status}
-            </span>
-            <span className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-              {request.maintenanceType}
-            </span>
+      <div className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-6 shadow-sm dark:shadow-lg dark:shadow-black/30">
+        <Link href={backHref} className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 cursor-pointer hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40">
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Back to Maintenance Requests
+        </Link>
+        
+        <div className="mt-6 flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex-1">
+            <div className="flex items-center gap-3 mb-2">
+              <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-slate-100 dark:bg-slate-800/80 border-2 border-slate-300 dark:border-slate-600">
+                <svg className="h-8 w-8 text-slate-700 dark:text-slate-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+                </svg>
+              </div>
+              <div>
+                <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100">{request.title}</h1>
+                {request.description && (
+                  <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{request.description}</p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2 mt-4">
+              <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${statusBadgeCls(request.status)}`}>
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {request.status}
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 dark:border-blue-700/60 bg-blue-50 dark:bg-blue-900/30 px-3 py-1 text-xs font-semibold text-blue-800 dark:text-blue-300">
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                {request.maintenanceType}
+              </span>
+            </div>
           </div>
-          {request.description && (
-            <p className="mt-1 text-sm text-slate-600">{request.description}</p>
-          )}
+          
+          <div className="flex flex-wrap gap-3">
+            {hasCostReport && (
+              <Link
+                href={`/transport/maintenance/cost-reports/${request.costReport.id}`}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 hover:text-white/80 hover:shadow-md"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                View Cost Report
+              </Link>
+            )}
+            {request.linkedRecordId && (
+              <Link
+                href={`/transport/maintenance/records/${request.linkedRecordId}`}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 cursor-pointer hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
+              >
+                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                </svg>
+                View Maintenance Record
+              </Link>
+            )}
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {hasCostReport && (
-            <Link
-              href={`/transport/maintenance/cost-reports/${request.costReport.id}`}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              View Cost Report
-            </Link>
-          )}
-          {request.linkedRecordId && (
-            <Link
-              href={`/transport/maintenance/records/${request.linkedRecordId}`}
-              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              View Maintenance Record
-            </Link>
-          )}
-        </div>
-      </header>
+      </div>
 
       {approvalCertificates.length > 0 && (
         <section className="rounded-lg border border-slate-200 bg-white p-4 shadow-sm space-y-2">
@@ -958,6 +986,7 @@ export default async function MaintenanceRequestDetailPage({ params, searchParam
           </form>
         </section>
       )}
+      </div>
     </main>
   );
 }

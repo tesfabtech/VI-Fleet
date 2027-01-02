@@ -413,7 +413,7 @@ export default async function DriverDetailPage({
           {/* Back Navigation */}
           <Link
             href="/transport/drivers"
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#475569] px-6 py-3 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 hover:bg-[#334155] hover:-translate-y-0.5 hover:shadow-lg hover:shadow-slate-600/40 cursor-pointer"
           >
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
@@ -426,8 +426,8 @@ export default async function DriverDetailPage({
             <div className="flex-1">
               <div className="flex items-start gap-4">
                 {/* Driver Icon */}
-                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-blue-100/40 dark:bg-blue-900/20">
-                  <svg className="h-8 w-8 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-slate-100/60 dark:bg-slate-800/60">
+                  <svg className="h-10 w-10 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
                   </svg>
                 </div>
@@ -460,7 +460,7 @@ export default async function DriverDetailPage({
               <div className="flex flex-wrap items-center gap-3">
                 <Link
                   href={`/transport/drivers/${driver.id}/edit`}
-                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-[#1d4ed8] to-[#0f766e] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/30"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-[#1d4ed8] to-[#0f766e] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/30 cursor-pointer"
                 >
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
@@ -480,42 +480,42 @@ export default async function DriverDetailPage({
               <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Personal & Contact</h2>
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Driver identification and contact details</p>
             </div>
-            <dl className="space-y-5">
-              <div className="rounded-lg bg-indigo-50 dark:bg-indigo-900/20 border-2 border-indigo-200 dark:border-indigo-800/60 p-4">
-                <dt className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-400 mb-2">
+            <dl className="space-y-4">
+              <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-2 py-2 shadow-md dark:shadow-lg dark:shadow-black/20">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                   Full name
                 </dt>
-                <dd className="text-lg font-bold text-indigo-900 dark:text-indigo-100">{displayName}</dd>
+                <dd className="text-base font-bold text-slate-900 dark:text-slate-50">{displayName}</dd>
               </div>
-              <div className="rounded-lg bg-teal-50 dark:bg-teal-900/20 border-2 border-teal-200 dark:border-teal-800/60 p-4">
-                <dt className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 mb-2">
+              <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-2 py-2 shadow-md dark:shadow-lg dark:shadow-black/20">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                   Email address
                 </dt>
-                <dd className="text-base font-semibold text-teal-900 dark:text-teal-100">
+                <dd className="text-sm font-semibold text-slate-900 dark:text-slate-50 flex items-center gap-2 flex-nowrap">
                   {driver.user?.email ? (
-                    <span className="flex items-center gap-2">
-                      <span className="break-all">{driver.user.email}</span>
-                      <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/30 border border-emerald-300 dark:border-emerald-700/60 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                    <>
+                      <span className="truncate">{driver.user.email}</span>
+                      <span className="rounded-full bg-emerald-100 dark:bg-emerald-900/40 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap shrink-0">
                         Verified
                       </span>
-                    </span>
+                    </>
                   ) : driver.user?.pendingEmail ? (
-                    <span className="flex items-center gap-2">
-                      <span className="break-all">{driver.user.pendingEmail}</span>
-                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700/60 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                    <>
+                      <span className="truncate">{driver.user.pendingEmail}</span>
+                      <span className="rounded-full bg-amber-100 dark:bg-amber-900/40 px-2 py-0.5 text-[10px] font-semibold text-amber-700 dark:text-amber-400 whitespace-nowrap shrink-0">
                         Unverified
                       </span>
-                    </span>
+                    </>
                   ) : (
                     <span className="text-slate-400 dark:text-slate-500">No email registered</span>
                   )}
                 </dd>
               </div>
-              <div className="rounded-lg bg-violet-50 dark:bg-violet-900/20 border-2 border-violet-200 dark:border-violet-800/60 p-4">
-                <dt className="text-xs font-bold uppercase tracking-wider text-violet-700 dark:text-violet-400 mb-2">
+              <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-2 py-2 shadow-md dark:shadow-lg dark:shadow-black/20">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                   Phone number
                 </dt>
-                <dd className="text-base font-bold font-mono text-violet-900 dark:text-violet-100">
+                <dd className="text-sm font-bold font-mono text-slate-900 dark:text-slate-50">
                   {driver.phone || driver.user?.phone || "—"}
                 </dd>
               </div>
@@ -534,12 +534,12 @@ export default async function DriverDetailPage({
                 {licenseValidity.label}
               </span>
             </div>
-            <dl className="space-y-5">
+            <dl className="space-y-4">
               <div>
                 <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                   License number
                 </dt>
-                <dd className="font-mono text-lg font-bold text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-900/20 px-4 py-3 rounded-lg border-2 border-blue-200 dark:border-blue-800/60">
+                <dd className="font-mono text-base font-bold text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800/80 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-600">
                   {driver.licenseNumber}
                 </dd>
               </div>
@@ -547,20 +547,20 @@ export default async function DriverDetailPage({
                 <dt className="text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-2">
                   Expiry date
                 </dt>
-                <dd className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                <dd className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                   {formatDate(driver.licenseExpiryDate)}
                 </dd>
               </div>
               
               {/* Separate Compliance Status Section */}
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 border-2 border-slate-200 dark:border-slate-700 p-5 mt-6">
-                <dt className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-3 flex items-center gap-2">
-                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <div className="rounded-lg bg-slate-100 dark:bg-slate-800/80 px-3 py-3 mt-4 border border-slate-300 dark:border-slate-600">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2 flex items-center gap-2">
+                  <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
                   Compliance status
                 </dt>
-                <dd className="text-sm leading-relaxed text-slate-700 dark:text-slate-300 font-medium">
+                <dd className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 font-medium">
                   {licenseValidity.status === "VALID" &&
                     "✓ License is current and authorized for trip assignments."}
                   {licenseValidity.status === "EXPIRING_SOON" &&
@@ -582,42 +582,45 @@ export default async function DriverDetailPage({
             </div>
 
             {canUpdate ? (
-              <form action={updateDriverStatus} className="space-y-5">
+              <form action={updateDriverStatus} className="space-y-4">
                 <input type="hidden" name="driverId" value={driver.id} />
                 <input type="hidden" name="returnTo" value={returnTo} />
 
-                <div className="rounded-lg bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-200 dark:border-amber-800/60 p-4">
+                <div>
                   <label
                     htmlFor="status"
-                    className="block text-xs font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300 mb-3"
+                    className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2"
                   >
                     Driver operational state
                   </label>
-                  <select
-                    id="status"
-                    name="status"
-                    defaultValue={driver.status}
-                    className="block w-full rounded-lg border-3 border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 px-4 py-3 text-sm font-semibold text-slate-900 dark:text-slate-100 shadow-sm focus:border-amber-500 dark:focus:border-amber-400 focus:outline-none focus:ring-3 focus:ring-amber-500/30 transition-all"
-                  >
-                    <option value="ACTIVE">ACTIVE (Available for trips)</option>
-                    <option value="INACTIVE">
-                      INACTIVE (Temporarily off-duty / on leave)
-                    </option>
-                    <option value="SUSPENDED">
-                      SUSPENDED (Disqualified from driving)
-                    </option>
-                  </select>
+                  <div className="relative">
+                    <select
+                      id="status"
+                      name="status"
+                      defaultValue={driver.status}
+                      className="block w-full rounded-lg border border-blue-400 dark:border-blue-500 bg-slate-100 dark:bg-slate-800 px-4 py-3 pr-10 text-sm font-medium text-slate-900 dark:text-slate-100 shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 dark:focus:border-blue-400 transition-all cursor-pointer appearance-none"
+                    >
+                      <option value="ACTIVE">ACTIVE (Available for trips)</option>
+                      <option value="INACTIVE">INACTIVE (Temporarily off-duty / on leave)</option>
+                      <option value="SUSPENDED">SUSPENDED (Disqualified from driving)</option>
+                    </select>
+                    <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                      <svg className="h-5 w-5 text-slate-900 dark:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
+                  </div>
                 </div>
 
                 <button
                   type="submit"
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-[#1d4ed8] to-[#0f766e] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 hover:brightness-110 hover:-translate-y-0.5 hover:shadow-xl hover:shadow-blue-600/30"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 dark:shadow-blue-500/30 transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 dark:hover:from-blue-500/50 dark:hover:to-teal-500/50 hover:text-white/80 hover:shadow-md"
                 >
                   Update operational status
                 </button>
               </form>
             ) : (
-              <div className="rounded-lg bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 p-4">
+              <div className="rounded-lg bg-slate-100 dark:bg-slate-800/60 px-3 py-3">
                 <p className="text-sm text-slate-600 dark:text-slate-400">
                   Current operational status: <strong className="text-slate-900 dark:text-slate-100">{driver.status}</strong> (read-only view).
                 </p>
@@ -629,59 +632,63 @@ export default async function DriverDetailPage({
         {/* Account & Onboarding Management Section */}
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Onboarding Stage & System Account Control */}
-        <div className="rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
-          <div className="flex items-center justify-between">
-            <h2 className="text-base font-semibold text-gray-900">
-              Account onboarding & system access
-            </h2>
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <div className="mb-6 flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">
+                Account onboarding & system access
+              </h2>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Login account lifecycle and access control</p>
+            </div>
             <span
-              className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${accountStage.cls}`}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold ${accountStage.cls}`}
             >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
               {accountStage.label}
             </span>
           </div>
 
-          <div className="mt-4 rounded-lg bg-gray-50 p-3.5 text-xs text-gray-600">
-            <p className="font-semibold text-gray-800">
+          <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-4 py-3 shadow-md dark:shadow-lg dark:shadow-black/20">
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-3">
               Account activation lifecycle:
             </p>
-            <div className="mt-2 flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${accountStage.step >= 1
-                  ? "bg-green-600 text-white"
-                  : "bg-gray-300 text-gray-700"
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${accountStage.step >= 1
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-slate-300 dark:bg-slate-600 text-slate-700 dark:text-slate-300"
                   }`}
               >
                 1
               </span>
-              <span>Invited</span>
-              <span className="text-gray-400">→</span>
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Invited</span>
+              <span className="text-slate-400 dark:text-slate-500">→</span>
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.passwordHash
-                  ? "bg-green-600 text-white"
-                  : "bg-gray-300 text-gray-700"
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.passwordHash
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-slate-300 dark:bg-slate-600 text-slate-700 dark:text-slate-300"
                   }`}
               >
                 2
               </span>
-              <span>Password set</span>
-              <span className="text-gray-400">→</span>
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Password set</span>
+              <span className="text-slate-400 dark:text-slate-500">→</span>
               <span
-                className={`flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.email && !driver.user?.pendingEmail
-                  ? "bg-green-600 text-white"
-                  : "bg-gray-300 text-gray-700"
+                className={`flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ${driver.user?.email && !driver.user?.pendingEmail
+                  ? "bg-emerald-600 text-white shadow-sm"
+                  : "bg-slate-300 dark:bg-slate-600 text-slate-700 dark:text-slate-300"
                   }`}
               >
                 3
               </span>
-              <span>Email verified</span>
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Email verified</span>
             </div>
           </div>
 
-          <div className="mt-5 space-y-4">
+          <div className="mt-6 space-y-4">
             {accountStage.stage === "PASSWORD" ? (
-              <div>
-                <p className="text-xs text-amber-800">
+              <div className="rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-600 px-4 py-3">
+                <p className="text-sm text-slate-800 dark:text-slate-200">
                   The driver has not set up their password yet. If they did not
                   receive or misplaced their setup link, you can resend an
                   invitation email.
@@ -692,7 +699,7 @@ export default async function DriverDetailPage({
                     <input type="hidden" name="returnTo" value={returnTo} />
                     <button
                       type="submit"
-                      className="inline-flex items-center justify-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-amber-700"
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 dark:hover:from-blue-500/50 dark:hover:to-teal-500/50 hover:text-white/80 hover:shadow-md"
                     >
                       Resend password setup invitation
                     </button>
@@ -700,8 +707,8 @@ export default async function DriverDetailPage({
                 )}
               </div>
             ) : accountStage.stage === "VERIFY" ? (
-              <div>
-                <p className="text-xs text-blue-800">
+              <div className="rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-600 px-4 py-3">
+                <p className="text-sm text-slate-800 dark:text-slate-200">
                   Password has been created, but email verification is pending.
                   You can resend a verification link to{" "}
                   <strong>{driver.user?.pendingEmail}</strong>.
@@ -712,7 +719,7 @@ export default async function DriverDetailPage({
                     <input type="hidden" name="returnTo" value={returnTo} />
                     <button
                       type="submit"
-                      className="inline-flex items-center justify-center rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-blue-700"
+                      className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 dark:hover:from-blue-500/50 dark:hover:to-teal-500/50 hover:text-white/80 hover:shadow-md"
                     >
                       Resend verification email
                     </button>
@@ -720,38 +727,50 @@ export default async function DriverDetailPage({
                 )}
               </div>
             ) : accountStage.stage === "NO_ACCOUNT" ? (
-              <p className="text-sm text-gray-500">
+              <p className="text-sm text-slate-600 dark:text-slate-400 px-2">
                 No system login account is currently linked to this driver
                 record.
               </p>
             ) : (
               <div>
-                <p className="text-xs text-gray-600">
+                <p className="text-sm text-slate-700 dark:text-slate-300 px-2 mb-4">
                   Onboarding complete. {canUpdate ? "You can modify login privileges for this account below:" : "Login account is managed by authorized staff."}
                 </p>
                 {canUpdate && (
                   <form
                     action={updateDriverAccountStatus}
-                    className="mt-3 flex flex-col gap-2 sm:flex-row"
+                    className="space-y-3"
                   >
                     <input type="hidden" name="driverId" value={driver.id} />
                     <input type="hidden" name="returnTo" value={returnTo} />
-                    <select
-                      name="userStatus"
-                      defaultValue={driver.user?.status}
-                      className="flex-1 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none"
-                    >
-                      <option value="ACTIVE">ACTIVE (Can log in)</option>
-                      <option value="INACTIVE">
-                        INACTIVE (Login disabled)
-                      </option>
-                      <option value="SUSPENDED">
-                        SUSPENDED (Account locked)
-                      </option>
-                    </select>
+                    <div>
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300 mb-2">
+                        Account login status
+                      </label>
+                      <div className="relative">
+                        <select
+                          name="userStatus"
+                          defaultValue={driver.user?.status}
+                          className="block w-full rounded-lg border border-blue-400 dark:border-blue-500 bg-slate-100 dark:bg-slate-800 px-4 py-3 pr-10 text-sm font-medium text-slate-900 dark:text-slate-100 shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 dark:focus:border-blue-400 transition-all cursor-pointer appearance-none"
+                        >
+                          <option value="ACTIVE">ACTIVE (Can log in)</option>
+                          <option value="INACTIVE">
+                            INACTIVE (Login disabled)
+                          </option>
+                          <option value="SUSPENDED">
+                            SUSPENDED (Account locked)
+                          </option>
+                        </select>
+                        <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                          <svg className="h-5 w-5 text-slate-900 dark:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                          </svg>
+                        </div>
+                      </div>
+                    </div>
                     <button
                       type="submit"
-                      className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-slate-800"
+                      className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-6 py-3 text-sm font-bold text-white shadow-lg shadow-blue-600/25 dark:shadow-blue-500/30 transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 dark:hover:from-blue-500/50 dark:hover:to-teal-500/50 hover:text-white/80 hover:shadow-md"
                     >
                       Save account status
                     </button>
@@ -760,7 +779,7 @@ export default async function DriverDetailPage({
               </div>
             )}
           </div>
-        </div>
+        </section>
 
         {/* Invitation & Security Audit Card */}
         <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
@@ -769,37 +788,41 @@ export default async function DriverDetailPage({
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Account activation attempts and invitation tokens</p>
           </div>
 
-          <dl className="mt-4 space-y-3 text-sm">
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
+          <dl className="space-y-4">
+            <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-2 py-2 shadow-md dark:shadow-lg dark:shadow-black/20">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                 Latest invitation sent
               </dt>
-              <dd className="mt-1 text-gray-900">
+              <dd className="text-sm font-bold text-slate-900 dark:text-slate-50">
                 {latestInvitation
                   ? formatDateTime(latestInvitation.createdAt)
                   : "No invitation records on file"}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
+            <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-2 py-2 shadow-md dark:shadow-lg dark:shadow-black/20">
+              <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                 Invitation validity
               </dt>
-              <dd className="mt-1 text-gray-900">
+              <dd className="text-sm font-bold text-slate-900 dark:text-slate-50">
                 {latestInvitation ? (
                   latestInvitation.consumedAt ? (
-                    <span className="text-green-700">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
                       Consumed on {formatDateTime(latestInvitation.consumedAt)}
                     </span>
                   ) : latestInvitation.revokedAt ? (
-                    <span className="text-gray-500">
+                    <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
                       Revoked (superseded by newer link)
                     </span>
                   ) : isInvitationExpired ? (
-                    <span className="text-red-700">
+                    <span className="inline-flex items-center gap-1.5 text-red-700 dark:text-red-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
                       Expired on {formatDateTime(latestInvitation.expiresAt)}
                     </span>
                   ) : (
-                    <span className="text-blue-700">
+                    <span className="inline-flex items-center gap-1.5 text-blue-700 dark:text-blue-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
                       Pending (expires{" "}
                       {formatDateTime(latestInvitation.expiresAt)})
                     </span>
@@ -810,11 +833,11 @@ export default async function DriverDetailPage({
               </dd>
             </div>
             {driver.notes && (
-              <div className="border-t border-gray-100 pt-3">
-                <dt className="text-xs font-medium uppercase tracking-wider text-gray-500">
+              <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 px-2 py-2 shadow-md dark:shadow-lg dark:shadow-black/20">
+                <dt className="text-[10px] font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-1">
                   Manager notes
                 </dt>
-                <dd className="mt-1 rounded-lg bg-gray-50 p-3 text-sm text-gray-700 whitespace-pre-wrap">
+                <dd className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap mt-1">
                   {driver.notes}
                 </dd>
               </div>
@@ -850,29 +873,29 @@ export default async function DriverDetailPage({
         {/* Current Assignment Details */}
         <div className="mt-4">
           {driver.preferredVehicle ? (
-            <div className="rounded-lg border border-gray-200 bg-gray-50 p-4">
+            <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 p-4 shadow-md dark:shadow-lg dark:shadow-black/20">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
                       href={`/transport/vehicles/${driver.preferredVehicle.id}`}
-                      className="font-mono text-base font-bold text-blue-600 hover:text-blue-800 hover:underline"
+                      className="font-mono text-base font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline"
                     >
                       {driver.preferredVehicle.registrationNumber}
                     </Link>
                     <span
                       className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold ${driver.preferredVehicle.status === "ACTIVE"
-                        ? "bg-green-100 text-green-800"
-                        : "bg-amber-100 text-amber-800"
+                        ? "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-300"
+                        : "bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300"
                         }`}
                     >
                       {driver.preferredVehicle.status}
                     </span>
-                    <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                    <span className="inline-flex rounded-full bg-slate-100 dark:bg-slate-700 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                       {driver.preferredVehicle.availability}
                     </span>
                   </div>
-                  <p className="mt-1 text-sm text-gray-700">
+                  <p className="mt-1 text-sm text-slate-700 dark:text-slate-300">
                     {[
                       driver.preferredVehicle.year,
                       driver.preferredVehicle.make,
@@ -887,8 +910,12 @@ export default async function DriverDetailPage({
                 <div className="flex items-center gap-2">
                   <Link
                     href={`/transport/vehicles/${driver.preferredVehicle.id}`}
-                    className="inline-flex items-center rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50"
+                    className="inline-flex h-[42px] items-center justify-center gap-2 rounded-lg bg-[#475569] px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-slate-600/30 transition-all duration-200 cursor-pointer hover:bg-[#475569]/70 hover:text-white/80 hover:shadow-sm"
                   >
+                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                    </svg>
                     View vehicle
                   </Link>
 
@@ -898,7 +925,7 @@ export default async function DriverDetailPage({
                       <input type="hidden" name="returnTo" value={returnTo} />
                       <button
                         type="submit"
-                        className="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                        className="inline-flex h-[42px] items-center justify-center rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/20 px-4 py-2.5 text-sm font-semibold text-red-700 dark:text-red-400 shadow-md transition-all duration-200 cursor-pointer hover:bg-red-50/70 dark:hover:bg-red-900/10 hover:text-red-700/80 dark:hover:text-red-400/80 hover:shadow-sm"
                       >
                         Remove preference
                       </button>
@@ -908,17 +935,17 @@ export default async function DriverDetailPage({
               </div>
 
               {driver.preferredVehicle.status !== "ACTIVE" && (
-                <p className="mt-3 text-xs text-amber-800 font-medium">
+                <p className="mt-3 text-xs text-amber-800 dark:text-amber-300 font-medium">
                   Note: This vehicle is currently {driver.preferredVehicle.status}. You may change the preferred vehicle to an active vehicle below.
                 </p>
               )}
             </div>
           ) : (
-            <div className="rounded-lg border border-dashed border-gray-300 p-6 text-center">
-              <p className="text-sm font-medium text-gray-700">
+            <div className="rounded-lg border border-dashed border-slate-300 dark:border-slate-600 bg-slate-50/50 dark:bg-slate-800/30 p-6 text-center">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
                 No preferred vehicle currently assigned
               </p>
-              <p className="mx-auto mt-1 max-w-md text-xs text-gray-500">
+              <p className="mx-auto mt-1 max-w-md text-xs text-slate-600 dark:text-slate-400">
                 A preferred vehicle serves as a recommendation for future trip assignments. You can assign any active vehicle from your organization&apos;s fleet.
               </p>
             </div>
@@ -927,8 +954,8 @@ export default async function DriverDetailPage({
 
         {/* Change / Assign Form */}
         {canUpdate && (
-          <div className="mt-5 border-t border-gray-100 pt-5">
-          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-gray-500">
+          <div className="mt-6 border-t border-slate-200 dark:border-slate-700 pt-6">
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300">
             {driver.preferredVehicle ? "Change preferred vehicle" : "Assign preferred vehicle"}
           </h3>
 
@@ -939,34 +966,41 @@ export default async function DriverDetailPage({
             <div className="flex-1">
               <label
                 htmlFor="vehicleId"
-                className="mb-1 block text-xs font-medium text-gray-700"
+                className="mb-2 block text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-300"
               >
                 Select active vehicle
               </label>
-              <select
-                id="vehicleId"
-                name="vehicleId"
-                required
-                defaultValue=""
-                className="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
-              >
-                <option value="" disabled>
-                  {activeVehicles.length === 0
-                    ? "No active vehicles available"
-                    : "Choose an active vehicle..."}
-                </option>
-                {activeVehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registrationNumber} — {[v.make, v.model].filter(Boolean).join(" ")} ({v.vehicleType || "Vehicle"})
+              <div className="relative">
+                <select
+                  id="vehicleId"
+                  name="vehicleId"
+                  required
+                  defaultValue=""
+                  className="block w-full h-[42px] rounded-lg border border-blue-400 dark:border-blue-500 bg-slate-100 dark:bg-slate-800 px-4 py-2 pr-10 text-sm font-medium text-slate-900 dark:text-slate-100 shadow-lg focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-600 dark:focus:border-blue-400 transition-all cursor-pointer appearance-none"
+                >
+                  <option value="" disabled>
+                    {activeVehicles.length === 0
+                      ? "No active vehicles available"
+                      : "Choose an active vehicle..."}
                   </option>
-                ))}
-              </select>
+                  {activeVehicles.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.registrationNumber} — {[v.make, v.model].filter(Boolean).join(" ")} ({v.vehicleType || "Vehicle"})
+                    </option>
+                  ))}
+                </select>
+                <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                  <svg className="h-5 w-5 text-slate-900 dark:text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </div>
+              </div>
             </div>
 
             <button
               type="submit"
               disabled={activeVehicles.length === 0}
-              className="inline-flex items-center justify-center rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="inline-flex h-[42px] items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-6 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 dark:hover:from-blue-500/50 dark:hover:to-teal-500/50 hover:text-white/80 hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:from-blue-600/75 disabled:hover:to-teal-600/75 dark:disabled:hover:from-blue-500/75 dark:disabled:hover:to-teal-500/75 disabled:hover:text-white disabled:hover:shadow-lg"
             >
               {driver.preferredVehicle ? "Update preference" : "Assign preference"}
             </button>
@@ -1018,13 +1052,15 @@ export default async function DriverDetailPage({
         </div>
 
         {driver.trips.length === 0 ? (
-          <div className="px-8 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
-            No trips have been assigned to this driver yet.
+          <div className="px-8 py-10 text-center">
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              No trips have been assigned to this driver yet.
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-700 text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+              <thead className="bg-[#c7dcdd]/50 dark:bg-slate-700/80 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:text-slate-200">
                 <tr>
                   <th className="px-8 py-4">Purpose / Route</th>
                   <th className="px-8 py-4">Vehicle</th>
@@ -1032,35 +1068,35 @@ export default async function DriverDetailPage({
                   <th className="px-8 py-4">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-900/40">
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-700">
                 {driver.trips.map((trip) => (
-                  <tr key={trip.id} className="hover:bg-gray-50">
-                    <td className="px-6 py-4">
-                      <p className="font-medium text-gray-900">
+                  <tr key={trip.id} className="bg-slate-50/50 dark:bg-slate-800/40 hover:bg-blue-50/50 dark:hover:bg-slate-700/60 transition-all duration-200">
+                    <td className="px-8 py-4">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">
                         {trip.transportationRequest?.purpose || "Trip assignment"}
                       </p>
-                      <p className="mt-0.5 text-xs text-gray-500">
+                      <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
                         {trip.transportationRequest?.origin} →{" "}
                         {trip.transportationRequest?.destination} (
                         {trip.transportationRequest?.passengerCount}{" "}
                         passengers)
                       </p>
                     </td>
-                    <td className="px-6 py-4 text-gray-700">
-                      <p className="font-mono text-xs font-semibold text-gray-900">
+                    <td className="px-8 py-4">
+                      <p className="font-mono text-sm font-bold text-blue-700 dark:text-blue-400">
                         {trip.vehicle?.registrationNumber || "Unassigned"}
                       </p>
-                      <p className="text-xs text-gray-500">
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
                         {[trip.vehicle?.make, trip.vehicle?.model]
                           .filter(Boolean)
                           .join(" ")}
                       </p>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-xs text-gray-600">
+                    <td className="whitespace-nowrap px-8 py-4 text-sm text-slate-700 dark:text-slate-300">
                       {formatDateTime(trip.scheduledStart)}
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4">
-                      <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                    <td className="whitespace-nowrap px-8 py-4">
+                      <span className="inline-flex rounded-full bg-slate-100 dark:bg-slate-700 border border-slate-200 dark:border-slate-600 px-3 py-1 text-xs font-semibold text-slate-800 dark:text-slate-200">
                         {trip.status}
                       </span>
                     </td>

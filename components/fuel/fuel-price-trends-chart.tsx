@@ -2,7 +2,6 @@
 
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import type { PriceHistoryPoint } from '@/lib/fuel/price-analytics-data';
-import { useEffect, useState } from 'react';
 import "../../app/transport/fuel/fuel-pages.css";
 
 type FuelPriceTrendsChartProps = {
@@ -11,43 +10,19 @@ type FuelPriceTrendsChartProps = {
 };
 
 export function FuelPriceTrendsChart({ data, currency = 'ETB' }: FuelPriceTrendsChartProps) {
-  const [isDark, setIsDark] = useState(false);
+  // Always use dark theme colors since chart background is always dark
+  const tooltipStyle = {
+    backgroundColor: '#172844',
+    border: '1px solid #223658',
+    borderRadius: '8px',
+    fontSize: '12px',
+    padding: '12px',
+    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
+  };
 
-  useEffect(() => {
-    const checkTheme = () => {
-      setIsDark(document.documentElement.classList.contains('dark'));
-    };
-    checkTheme();
-    const observer = new MutationObserver(checkTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, []);
+  const tooltipLabelStyle = { color: '#e8eefb', fontWeight: 600, marginBottom: '8px', display: 'block' };
 
-  const tooltipStyle = isDark
-    ? {
-        backgroundColor: '#172844',
-        border: '1px solid #223658',
-        borderRadius: '8px',
-        fontSize: '12px',
-        padding: '12px',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
-      }
-    : {
-        backgroundColor: '#ffffff',
-        border: '1px solid #e5e9ef',
-        borderRadius: '8px',
-        fontSize: '12px',
-        padding: '12px',
-        boxShadow: '0 4px 12px rgba(0, 0, 0, 0.1)',
-      };
-
-  const tooltipLabelStyle = isDark
-    ? { color: '#e8eefb', fontWeight: 600, marginBottom: '8px', display: 'block' }
-    : { color: '#152943', fontWeight: 600, marginBottom: '8px', display: 'block' };
-
-  const tooltipItemStyle = isDark
-    ? { color: '#94a6c6' }
-    : { color: '#64748b' };
+  const tooltipItemStyle = { color: '#94a6c6' };
 
   if (!data || data.length === 0) {
     return (
@@ -101,19 +76,19 @@ export function FuelPriceTrendsChart({ data, currency = 'ETB' }: FuelPriceTrends
             </linearGradient>
           </defs>
           
-          <CartesianGrid strokeDasharray="3 3" stroke="#e5e9ef" opacity={0.6} />
+          <CartesianGrid strokeDasharray="3 3" stroke="#294363" opacity={0.5} />
           
           <XAxis 
             dataKey="date" 
-            tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }}
-            axisLine={{ stroke: '#e5e9ef' }}
-            tickLine={{ stroke: '#e5e9ef' }}
+            tick={{ fill: '#8398b5', fontSize: 12, fontWeight: 600 }}
+            axisLine={{ stroke: '#294363' }}
+            tickLine={{ stroke: '#294363' }}
           />
           
           <YAxis 
-            tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }}
-            axisLine={{ stroke: '#e5e9ef' }}
-            tickLine={{ stroke: '#e5e9ef' }}
+            tick={{ fill: '#8398b5', fontSize: 12, fontWeight: 600 }}
+            axisLine={{ stroke: '#294363' }}
+            tickLine={{ stroke: '#294363' }}
             tickFormatter={(value) => value.toFixed(2)}
           />
           
@@ -121,7 +96,7 @@ export function FuelPriceTrendsChart({ data, currency = 'ETB' }: FuelPriceTrends
             contentStyle={tooltipStyle}
             labelStyle={tooltipLabelStyle}
             itemStyle={tooltipItemStyle}
-            cursor={{ stroke: isDark ? '#223658' : '#e5e9ef', strokeWidth: 1 }}
+            cursor={{ stroke: '#223658', strokeWidth: 1 }}
             formatter={(value: number | null, name: string) => {
               if (value === null) return ['—', name === 'petrol' ? 'Petrol' : 'Diesel'];
               const label = name === 'petrol' ? 'Petrol' : 'Diesel';

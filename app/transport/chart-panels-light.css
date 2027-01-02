@@ -25,22 +25,21 @@ html[data-vi-theme="dark"] {
   background: var(--bg);
 }
 
-/* ── Navy chart panel (light + dark) ────────────────────────── */
+/* ── Navy chart panel (always dark in light mode) ────────────────────────── */
 .chart-panel-navy {
-  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.12), transparent),
-              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.14), transparent),
-              linear-gradient(150deg, rgba(199, 220, 221, 0.4), rgba(199, 220, 221, 0.6));
-  border: 2px solid #b8d4d9;
-  border-radius: 14px;
-  padding: 24px;
-  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
-  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430) !important;
+  border: 1px solid #7fb8ff1f !important;
+  border-radius: 14px !important;
+  padding: 24px !important;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
 }
 
 .chart-panel-navy:hover {
-  transform: translateY(-2px);
-  border-color: #9ac4cc;
-  box-shadow: 0 4px 16px rgba(18,51,107,0.12);
+  /* No border or container effects - only inner elements glow */
 }
 
 html[data-vi-theme="dark"] .chart-panel-navy {
@@ -50,19 +49,18 @@ html[data-vi-theme="dark"] .chart-panel-navy {
 }
 
 html[data-vi-theme="dark"] .chart-panel-navy:hover {
-  border-color: #3d5a7f;
-  box-shadow: 0 6px 24px rgba(10, 20, 45, 0.35);
+  /* No hover effect in dark mode */
 }
 
 .chart-title-navy {
-  color: #152943;
+  color: #f2f6ff !important;
   font-size: 16px;
   font-weight: 700;
   margin: 0;
 }
 
 .chart-subtitle-navy {
-  color: #64748b;
+  color: #b4c6e6 !important;
   font-size: 13px;
   margin-top: 4px;
 }
@@ -217,22 +215,21 @@ html[data-vi-theme="dark"] .chart-tooltip-content {
   color: #f4f8ff;
 }
 
-/* ── Generic white/card panel ────────────────────────────────── */
+/* ── Generic white/card panel (always dark) ────────────────────────────────── */
 .chart-panel {
-  background: radial-gradient(ellipse 60% 80% at 100% 100%, rgba(20, 184, 166, 0.12), transparent),
-              radial-gradient(ellipse 60% 80% at 0 0, rgba(59, 130, 246, 0.14), transparent),
-              linear-gradient(150deg, rgba(199, 220, 221, 0.4), rgba(199, 220, 221, 0.6));
-  border: 2px solid #b8d4d9;
-  border-radius: 16px;
-  padding: 24px;
-  transition: all 0.3s ease;
-  box-shadow: 0 2px 12px rgba(18,51,107,0.08);
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430) !important;
+  border: 1px solid #7fb8ff1f !important;
+  border-radius: 16px !important;
+  padding: 24px !important;
+  transition: all 0.3s ease !important;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
 }
 
 .chart-panel:hover {
-  border-color: #9ac4cc;
-  box-shadow: 0 4px 16px rgba(18,51,107,0.12);
-  transform: translateY(-2px);
+  /* No border or container effects - only inner elements glow */
 }
 
 html[data-vi-theme="dark"] .chart-panel {
@@ -242,8 +239,7 @@ html[data-vi-theme="dark"] .chart-panel {
 }
 
 html[data-vi-theme="dark"] .chart-panel:hover {
-  border-color: #3d5a7f;
-  box-shadow: 0 6px 24px rgba(10, 20, 45, 0.35);
+  /* No hover effect in dark mode */
 }
 
 .chart-panel-title {
@@ -399,4 +395,81 @@ html[data-vi-theme="dark"] .chart-panel-subtitle {
   fill: #152943 !important;
   font-weight: 700 !important;
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   CHART ELEMENT HOVER GLOW EFFECTS
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Bar chart bars - glow on hover */
+.recharts-bar-rectangle:hover {
+  filter: drop-shadow(0 0 12px currentColor) brightness(1.2) !important;
+  transition: filter 0.2s ease !important;
+}
+
+/* Line chart lines - glow effect */
+.recharts-line-curve {
+  transition: filter 0.2s ease !important;
+}
+
+.recharts-layer.recharts-line:hover .recharts-line-curve {
+  filter: drop-shadow(0 0 8px currentColor) brightness(1.15) !important;
+}
+
+/* Area chart areas - subtle glow */
+.recharts-area-curve {
+  transition: filter 0.2s ease !important;
+}
+
+.recharts-layer.recharts-area:hover .recharts-area-curve {
+  filter: drop-shadow(0 0 6px currentColor) brightness(1.1) !important;
+}
+
+/* Pie/Donut chart slices - glow on hover */
+.recharts-pie-sector:hover {
+  filter: drop-shadow(0 0 16px currentColor) brightness(1.25) !important;
+  transition: filter 0.2s ease !important;
+  cursor: pointer !important;
+}
+
+/* Active dots on line/area charts - enhanced glow */
+.recharts-active-dot circle {
+  filter: drop-shadow(0 0 8px currentColor) !important;
+}
+
+/* Dots on hover - pulse glow */
+.recharts-dot:hover {
+  filter: drop-shadow(0 0 10px currentColor) !important;
+  transition: filter 0.2s ease !important;
+}
+
+/* Legend items hover - subtle highlight */
+.recharts-legend-item:hover {
+  opacity: 0.8 !important;
+  transition: opacity 0.2s ease !important;
+}
+
+/* Reference lines - glow on hover */
+.recharts-reference-line-line:hover {
+  filter: drop-shadow(0 0 4px currentColor) !important;
+  stroke-width: 2 !important;
+  transition: filter 0.2s ease, stroke-width 0.2s ease !important;
+}
+
+/* Dark mode specific glows - more intense */
+html[data-vi-theme="dark"] .recharts-bar-rectangle:hover {
+  filter: drop-shadow(0 0 16px currentColor) brightness(1.3) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-layer.recharts-line:hover .recharts-line-curve {
+  filter: drop-shadow(0 0 12px currentColor) brightness(1.2) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-pie-sector:hover {
+  filter: drop-shadow(0 0 20px currentColor) brightness(1.35) !important;
+}
+
+html[data-vi-theme="dark"] .recharts-dot:hover {
+  filter: drop-shadow(0 0 14px currentColor) !important;
+}
+
 

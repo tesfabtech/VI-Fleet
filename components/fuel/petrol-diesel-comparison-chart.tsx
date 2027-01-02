@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import {
   BarChart,
   Bar,
@@ -24,37 +23,16 @@ type PetrolDieselComparisonProps = {
 };
 
 export function PetrolDieselComparisonChart({ data }: PetrolDieselComparisonProps) {
-  const [isDark, setIsDark] = useState(false);
+  // Always use dark theme colors since chart background is always dark
+  const tooltipStyle = {
+    backgroundColor: '#0b203d',
+    border: '1px solid #24466e',
+    borderRadius: '8px',
+    fontSize: '12px',
+    padding: '12px',
+  };
 
-  useEffect(() => {
-    const checkTheme = () => {
-      setIsDark(document.documentElement.classList.contains('dark'));
-    };
-    checkTheme();
-    const observer = new MutationObserver(checkTheme);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, []);
-
-  const tooltipStyle = isDark
-    ? {
-        backgroundColor: '#0b203d',
-        border: '1px solid #24466e',
-        borderRadius: '8px',
-        fontSize: '12px',
-        padding: '12px',
-      }
-    : {
-        backgroundColor: '#0b203d',
-        border: '1px solid #24466e',
-        borderRadius: '8px',
-        fontSize: '12px',
-        padding: '12px',
-      };
-
-  const tooltipLabelStyle = isDark
-    ? { color: '#e8eefb', fontWeight: 600 }
-    : { color: '#e8eefb', fontWeight: 600 };
+  const tooltipLabelStyle = { color: '#e8eefb', fontWeight: 600 };
 
   return (
     <div className="fuel-chart-container" style={{ minHeight: '340px' }}>

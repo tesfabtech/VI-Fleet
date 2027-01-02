@@ -9,6 +9,16 @@ type FuelTypeComparisonProps = {
 };
 
 export function FuelTypeComparisonChart({ data, currency = 'ETB' }: FuelTypeComparisonProps) {
+  // Always use dark theme colors since chart background is always dark
+  const tooltipStyle = {
+    backgroundColor: '#0b203d',
+    border: '1px solid #24466e',
+    borderRadius: '8px',
+    fontSize: '12px',
+    padding: '12px',
+  };
+
+  const tooltipLabelStyle = { color: '#e8eefb', fontWeight: 600 };
   const formatCurrency = (value: number) => {
     return value.toLocaleString('en-US', {
       minimumFractionDigits: 2,
@@ -67,10 +77,11 @@ export function FuelTypeComparisonChart({ data, currency = 'ETB' }: FuelTypeComp
                 ))}
               </Pie>
               <Tooltip
-                className="chart-tooltip"
+                contentStyle={tooltipStyle}
+                labelStyle={tooltipLabelStyle}
                 formatter={(value: number, name: string, props: any) => {
                   return [
-                    <div key="tooltip" className="chart-tooltip-content">
+                    <div key="tooltip" style={{ color: '#e8eefb' }}>
                       <div><strong>Cost:</strong> {formatCurrency(value)} {currency}</div>
                       <div><strong>Liters:</strong> {formatCurrency(props.payload.liters)}</div>
                       <div><strong>Share:</strong> {props.payload.percentage.toFixed(1)}%</div>

@@ -7,7 +7,7 @@ type FuelRequestSummaryCardsProps = {
   pendingApproval: number; // Changed from 'pending' to match main backend
   approved: number;
   purchased: number; // Added to match main backend
-  rejected: number;
+  rejected: number; // Not displayed but kept for backward compatibility
 };
 
 export function FuelRequestSummaryCards({
@@ -15,7 +15,6 @@ export function FuelRequestSummaryCards({
   pendingApproval,
   approved,
   purchased,
-  rejected,
 }: FuelRequestSummaryCardsProps) {
   const cards = [
     {
@@ -65,19 +64,6 @@ export function FuelRequestSummaryCards({
         <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#10B981" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
           <path d="M9 11l3 3L22 4" />
           <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-        </svg>
-      ),
-    },
-    {
-      label: 'Rejected',
-      value: rejected,
-      description: 'Not approved',
-      colorClass: 'fuel-kpi-value-white',
-      icon: (
-        <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <line x1="15" y1="9" x2="9" y2="15" />
-          <line x1="9" y1="9" x2="15" y2="15" />
         </svg>
       ),
     },

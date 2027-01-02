@@ -1178,6 +1178,40 @@ html[data-vi-theme="dark"] .fuel-kpi-card > div[style*="paddingTop"] > div[style
 }
 
 /* ═══════════════════════════════════════════════════════════════
+   CHART PANELS - DARK IN LIGHT MODE (same as dark mode)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Chart Panel Navy - Always Dark */
+.chart-panel-navy {
+  background: radial-gradient(ellipse 80% 60% at 100% 100%, #14b8a62e, transparent),
+              radial-gradient(ellipse 70% 60% at 0 0, #3b82f633, transparent),
+              linear-gradient(150deg, #132c5c, #0a1a3c 60%, #081430) !important;
+  border: 1px solid #7fb8ff1f !important;
+  border-radius: 14px !important;
+  padding: 24px !important;
+  box-shadow: 0 18px 34px -18px rgba(0, 0, 0, 0.7),
+              inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease !important;
+}
+
+.chart-panel-navy:hover {
+  /* No container hover effect */
+}
+
+.chart-title-navy {
+  color: #f2f6ff !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  margin: 0 !important;
+}
+
+.chart-subtitle-navy {
+  color: #b4c6e6 !important;
+  font-size: 14px !important;
+  margin-top: 4px !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
    CHART PANELS - DARK MODE WITH NAVY GRADIENT & GLOW
    ═══════════════════════════════════════════════════════════════ */
 
@@ -1195,10 +1229,7 @@ html[data-vi-theme="dark"] .chart-panel-navy {
 }
 
 html[data-vi-theme="dark"] .chart-panel-navy:hover {
-  transform: translateY(-3px) !important;
-  border-color: #5eead480 !important;
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
-              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+  /* No hover effect in dark mode */
 }
 
 /* Chart Typography */
@@ -1227,10 +1258,7 @@ html[data-vi-theme="dark"] .chart-panel-light {
 }
 
 html[data-vi-theme="dark"] .chart-panel-light:hover {
-  transform: translateY(-3px) !important;
-  border-color: #5eead480 !important;
-  box-shadow: 0 22px 40px -18px rgba(0, 0, 0, 0.6),
-              0 0 24px -6px rgba(46, 230, 201, 0.4) !important;
+  /* No hover effect in dark mode */
 }
 
 html[data-vi-theme="dark"] .chart-title-light {
@@ -1328,8 +1356,7 @@ html[data-vi-theme="dark"] .recharts-tooltip-item {
 }
 
 .fuel-price-panel:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 20px 40px -18px rgba(18,51,107,0.5), inset 0 1px 0 #fff;
+  /* No hover effect on container */
 }
 
 .fuel-price-panel-petrol {
@@ -1372,7 +1399,7 @@ html[data-vi-theme="dark"] .recharts-tooltip-item {
 }
 
 .fuel-price-panel:hover .fuel-price-icon-container {
-  transform: scale(1.05);
+  /* No scale effect on icon */
 }
 
 .fuel-price-icon-petrol {
@@ -1591,8 +1618,7 @@ html[data-vi-theme="dark"] .fuel-price-panel {
 }
 
 html[data-vi-theme="dark"] .fuel-price-panel:hover {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.8);
-  border-color: #4c97ff;
+  /* No hover effect in dark mode */
 }
 
 html[data-vi-theme="dark"] .fuel-price-panel-petrol {

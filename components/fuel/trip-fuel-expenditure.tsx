@@ -9,6 +9,19 @@ type TripFuelExpenditureProps = {
 };
 
 export function TripFuelExpenditure({ data, currency = 'ETB' }: TripFuelExpenditureProps) {
+  // Always use dark theme colors since chart background is always dark
+  const axisColor = '#8398b5';
+  const gridColor = '#294363';
+  const axisLineColor = '#294363';
+  
+  const tooltipStyle = {
+    backgroundColor: '#0b203d',
+    border: '1px solid #24466e',
+    borderRadius: '8px',
+    fontSize: '12px',
+    padding: '12px',
+  };
+
   const { totalExpenditure, tripCount, averagePerTrip, topTrips } = data;
 
   const formatCurrency = (value: number) => {
@@ -111,29 +124,25 @@ export function TripFuelExpenditure({ data, currency = 'ETB' }: TripFuelExpendit
           </div>
           <ResponsiveContainer width="100%" height={260}>
             <BarChart data={chartData} layout="vertical" margin={{ top: 5, right: 20, left: 100, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#294363" opacity={0.5} />
+              <CartesianGrid strokeDasharray="3 3" stroke={gridColor} opacity={1} />
               <XAxis 
                 type="number" 
-                tick={{ fill: '#8398b5', fontSize: 11 }}
-                axisLine={{ stroke: '#294363' }}
+                tick={{ fill: axisColor, fontSize: 11 }}
+                axisLine={{ stroke: axisLineColor }}
               />
               <YAxis 
                 type="category" 
                 dataKey="name" 
-                tick={{ fill: '#8398b5', fontSize: 11 }}
-                axisLine={{ stroke: '#294363' }}
+                tick={{ fill: axisColor, fontSize: 11 }}
+                axisLine={{ stroke: axisLineColor }}
               />
               <Tooltip
-                contentStyle={{
-                  backgroundColor: '#0b203d',
-                  border: '1px solid #24466e',
-                  borderRadius: '8px',
-                  fontSize: '12px',
-                  padding: '12px',
-                }}
+                contentStyle={tooltipStyle}
+                labelStyle={{ color: isDark ? '#f4f8ff' : '#152943', fontWeight: 600 } as any}
+                itemStyle={{ color: isDark ? '#8398b5' : '#64748b' } as any}
                 formatter={(value: number, name: string, props: any) => {
                   return [
-                    <div key="tooltip" style={{ display: 'flex', flexDirection: 'column', gap: '4px', color: '#f4f8ff' }}>
+                    <div key="tooltip" style={{ display: 'flex', flexDirection: 'column', gap: '4px', color: isDark ? '#f4f8ff' : '#152943' }}>
                       <div><strong>Route:</strong> {props.payload.route}</div>
                       <div><strong>Vehicle:</strong> {props.payload.vehicle}</div>
                       <div><strong>Fuel:</strong> {props.payload.fuelType} - {props.payload.liters.toFixed(2)}L</div>

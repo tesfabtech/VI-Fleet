@@ -222,7 +222,7 @@ export default async function MaintenanceCostReportsPage({
           value={formatCurrency(kpis.preventiveCost, currency)}
           note={`${kpis.preventivePercent.toFixed(1)}% of total`}
           icon={
-            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
             </svg>
           }
@@ -233,7 +233,7 @@ export default async function MaintenanceCostReportsPage({
           value={formatCurrency(kpis.correctiveCost, currency)}
           note={`${kpis.correctivePercent.toFixed(1)}% of total`}
           icon={
-            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
               <line x1="12" y1="9" x2="12" y2="13" />
               <line x1="12" y1="17" x2="12.01" y2="17" />
@@ -246,7 +246,7 @@ export default async function MaintenanceCostReportsPage({
           value={formatCurrency(kpis.totalVerified, currency)}
           note="Total verified expenditure"
           icon={
-            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <line x1="12" y1="1" x2="12" y2="23" />
               <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
             </svg>
@@ -258,7 +258,7 @@ export default async function MaintenanceCostReportsPage({
           value={kpis.verifiedCount.toString()}
           note="Maintenance records"
           icon={
-            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
               <polyline points="22 4 12 14.01 9 11.01" />
             </svg>
@@ -323,35 +323,51 @@ export default async function MaintenanceCostReportsPage({
 
       {/* Vehicle Rankings Table */}
       {vehicleRankings.length > 0 && (
-        <div className="premium-table-card">
-          <div className="premium-table-header">
-            <h3 className="premium-table-title">Vehicle Maintenance Cost Analysis</h3>
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm shadow-sm dark:shadow-lg dark:shadow-black/30 overflow-hidden">
+          <div className="p-6 border-b border-slate-200 dark:border-slate-700">
+            <h3 className="text-base font-semibold text-slate-800 dark:text-slate-100">Vehicle Maintenance Cost Analysis</h3>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">Verified maintenance costs ranked by vehicle</p>
           </div>
-          <div className="premium-table-container">
-            <table className="premium-table">
-              <thead>
+          <div className="overflow-x-auto">
+            <table className="master-table">
+              <thead className="master-table-header bg-gradient-to-r from-teal-50 via-cyan-50 to-teal-50 dark:from-slate-800 dark:via-slate-700 dark:to-slate-800">
                 <tr>
-                  <th>Vehicle</th>
-                  <th>Category</th>
-                  <th>Preventive</th>
-                  <th>Corrective</th>
-                  <th>Total Verified</th>
-                  <th></th>
+                  <th className="master-table-th">Vehicle</th>
+                  <th className="master-table-th">Category</th>
+                  <th className="master-table-th" style={{ textAlign: 'right' }}>Preventive</th>
+                  <th className="master-table-th" style={{ textAlign: 'right' }}>Corrective</th>
+                  <th className="master-table-th" style={{ textAlign: 'right' }}>Total Verified</th>
+                  <th className="master-table-th" style={{ textAlign: 'center' }}>Actions</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="master-table-body">
                 {vehicleRankings.map((vehicle) => (
-                  <tr key={vehicle.vehicleId}>
-                    <td className="font-semibold">{vehicle.registration}</td>
-                    <td>{vehicle.category}</td>
-                    <td>{formatCurrency(vehicle.preventiveCost, currency)}</td>
-                    <td>{formatCurrency(vehicle.correctiveCost, currency)}</td>
-                    <td className="font-semibold">{formatCurrency(vehicle.totalCost, currency)}</td>
-                    <td>
-                      <Link href={`/transport/vehicles/${vehicle.vehicleId}`}>
-                        <button className="premium-view-button">
-                          👁️ View
-                        </button>
+                  <tr key={vehicle.vehicleId} className="master-table-row">
+                    <td className="master-table-td">
+                      <p className="font-semibold text-slate-900 dark:text-slate-100">{vehicle.registration}</p>
+                    </td>
+                    <td className="master-table-td">
+                      <span className="text-slate-700 dark:text-slate-300">{vehicle.category}</span>
+                    </td>
+                    <td className="master-table-td" style={{ textAlign: 'right' }}>
+                      <span className="text-slate-700 dark:text-slate-300">{formatCurrency(vehicle.preventiveCost, currency)}</span>
+                    </td>
+                    <td className="master-table-td" style={{ textAlign: 'right' }}>
+                      <span className="text-slate-700 dark:text-slate-300">{formatCurrency(vehicle.correctiveCost, currency)}</span>
+                    </td>
+                    <td className="master-table-td" style={{ textAlign: 'right' }}>
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">{formatCurrency(vehicle.totalCost, currency)}</span>
+                    </td>
+                    <td className="master-table-td" style={{ textAlign: 'center' }}>
+                      <Link
+                        href={`/transport/vehicles/${vehicle.vehicleId}`}
+                        className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-br from-blue-600/75 to-teal-600/75 dark:from-blue-500/75 dark:to-teal-500/75 px-4 py-2 text-sm font-bold text-white shadow-lg shadow-blue-600/25 transition-all duration-200 cursor-pointer hover:from-blue-600/50 hover:to-teal-600/50 hover:text-white/80 hover:shadow-md"
+                      >
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                        View
                       </Link>
                     </td>
                   </tr>
@@ -359,18 +375,22 @@ export default async function MaintenanceCostReportsPage({
               </tbody>
             </table>
           </div>
-        </div>
+        </section>
       )}
 
       {/* Empty State */}
       {kpis.verifiedCount === 0 && (
-        <div className="premium-empty">
-          <div className="premium-empty-icon">📋</div>
-          <h3 className="premium-empty-title">No Verified Cost Records</h3>
-          <p className="premium-empty-description">
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm p-12 shadow-sm dark:shadow-lg dark:shadow-black/30 text-center">
+          <div className="flex h-20 w-20 mx-auto items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-900/30 border-2 border-amber-300 dark:border-amber-700 mb-4">
+            <svg className="h-10 w-10 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">No Verified Cost Records</h3>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
             There are no verified maintenance cost records for the selected period. Cost records must be submitted and verified by a manager before they appear in this report.
           </p>
-        </div>
+        </section>
       )}
     </main>
   );

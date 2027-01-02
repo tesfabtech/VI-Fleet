@@ -63,7 +63,7 @@ export default async function EditFuelConsumptionConfigurationPage({
     : null;
 
   return (
-    <main className="space-y-5 p-4 sm:space-y-6 sm:p-6">
+    <main className="mx-auto max-w-5xl space-y-6 bg-[#c7dcdd] dark:bg-[#0b1120] p-4 sm:p-6 min-h-screen">
       <EnergyContextPanel
         isSystemAdministrator={context.isSystemAdministrator}
         organizationId={context.organizationId}
@@ -74,90 +74,154 @@ export default async function EditFuelConsumptionConfigurationPage({
       <header>
         <Link
           href="/transport/fuel/prices"
-          className="text-sm font-semibold text-blue-700 hover:underline"
+          className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-600 dark:bg-slate-700 px-6 py-3 text-sm font-semibold text-white shadow-md transition-all duration-200 hover:bg-slate-700 dark:hover:bg-slate-600 hover:text-white/80 hover:shadow-lg cursor-pointer"
         >
-          ← Back to Fuel Prices
+          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+          Back to Fuel Prices
         </Link>
-        <h1 className="mt-2 text-2xl font-bold text-slate-950">
-          Edit Fuel Consumption Configuration
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Update the organization-specific values used for fuel request calculations.
-        </p>
+        
+        <div className="mt-6 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <div className="flex items-start gap-6">
+            <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-500/10 to-orange-500/10 dark:from-amber-500/20 dark:to-orange-500/20 border-2 border-amber-500/20 dark:border-amber-500/30">
+              <svg className="h-10 w-10 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </div>
+            <div className="flex-1">
+              <h1 className="text-3xl font-bold text-slate-950 dark:text-slate-50">Fuel Consumption Settings</h1>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+                Configure vehicle consumption rates and reserve allowances for fuel calculations
+              </p>
+              {updatedBy && (
+                <div className="mt-3 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span>Last updated {new Date(configuration.updatedAt).toLocaleDateString()} by {updatedBy}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </header>
 
       {value(params.error) && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-4">
-          <p className="text-sm text-red-800">{value(params.error)}</p>
+        <div className="rounded-lg border border-red-200 dark:border-red-700/60 bg-red-50 dark:bg-red-900/20 px-4 py-4 shadow-sm">
+          <div className="flex items-start gap-3">
+            <svg className="h-5 w-5 shrink-0 text-red-600 dark:text-red-400 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <div>
+              <p className="text-sm font-semibold text-red-900 dark:text-red-200">Error</p>
+              <p className="text-sm text-red-800 dark:text-red-300 mt-0.5">{value(params.error)}</p>
+            </div>
+          </div>
         </div>
       )}
 
-      <form
-        action={updateFuelConsumptionConfiguration}
-        className="rounded-xl border border-slate-200 bg-white p-6 shadow-xs"
-      >
-        <div className="grid gap-5 md:grid-cols-3">
-          <div>
-            <label
-              htmlFor="smallVehicleConsumption"
-              className="block text-sm font-semibold text-slate-800"
-            >
-              Small Vehicle Consumption Rate
-            </label>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Estimated average fuel consumption for vehicles with fewer than 20 seats.
-            </p>
-            <div className="mt-3 flex items-center gap-2">
-              <input
-                id="smallVehicleConsumption"
-                name="smallVehicleConsumption"
-                type="number"
-                min="0.001"
-                step="0.001"
-                required
-                defaultValue={configuration.smallVehicleConsumptionLPer100Km.toString()}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <span className="text-xs font-medium text-slate-500">L/100 km</span>
-            </div>
+      <form action={updateFuelConsumptionConfiguration} className="space-y-6">
+        {/* Consumption Rates Section */}
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <div className="mb-6">
+            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Vehicle Consumption Rates</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Average fuel consumption by vehicle size category</p>
           </div>
 
-          <div>
-            <label
-              htmlFor="largeVehicleConsumption"
-              className="block text-sm font-semibold text-slate-800"
-            >
-              Large Vehicle Consumption Rate
-            </label>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Estimated average fuel consumption for vehicles with 20 or more seats.
-            </p>
-            <div className="mt-3 flex items-center gap-2">
-              <input
-                id="largeVehicleConsumption"
-                name="largeVehicleConsumption"
-                type="number"
-                min="0.001"
-                step="0.001"
-                required
-                defaultValue={configuration.largeVehicleConsumptionLPer100Km.toString()}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-              <span className="text-xs font-medium text-slate-500">L/100 km</span>
+          <div className="grid gap-6 md:grid-cols-2">
+            {/* Small Vehicle */}
+            <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 p-5 shadow-md dark:shadow-lg dark:shadow-black/20">
+              <div className="flex items-start gap-3 mb-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-100 dark:bg-blue-900/40">
+                  <svg className="h-6 w-6 text-blue-600 dark:text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h.01M12 7h.01M16 7h.01M7 12h10M9 17h6m-3 4c7 0 10-10 10-10H4s3 10 10 10z" />
+                  </svg>
+                </div>
+                <div className="flex-1">
+                  <label htmlFor="smallVehicleConsumption" className="block text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Small Vehicles
+                  </label>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    Vehicles with fewer than 20 seats
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="smallVehicleConsumption"
+                  name="smallVehicleConsumption"
+                  type="number"
+                  min="0.001"
+                  step="0.001"
+                  required
+                  defaultValue={configuration.smallVehicleConsumptionLPer100Km.toString()}
+                  className="flex-1 h-[42px] rounded-lg border border-blue-400 dark:border-blue-500 bg-slate-100 dark:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 dark:focus:border-blue-400 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-400"
+                />
+                <span className="text-sm font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap">L/100 km</span>
+              </div>
+            </div>
+
+            {/* Large Vehicle */}
+            <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 p-5 shadow-md dark:shadow-lg dark:shadow-black/20">
+              <div className="flex items-start gap-3 mb-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-teal-100 dark:bg-teal-900/40">
+                  <svg className="h-6 w-6 text-teal-600 dark:text-teal-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 7h.01M12 7h.01M16 7h.01M7 12h10M9 17h6m-3 4c9 0 12-10 12-10H2s3 10 10 10z" />
+                    <rect x="3" y="9" width="18" height="2" rx="1" />
+                  </svg>
+                </div>
+                <div className="flex-1">
+                  <label htmlFor="largeVehicleConsumption" className="block text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Large Vehicles
+                  </label>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                    Vehicles with 20 or more seats
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  id="largeVehicleConsumption"
+                  name="largeVehicleConsumption"
+                  type="number"
+                  min="0.001"
+                  step="0.001"
+                  required
+                  defaultValue={configuration.largeVehicleConsumptionLPer100Km.toString()}
+                  className="flex-1 h-[42px] rounded-lg border border-blue-400 dark:border-blue-500 bg-slate-100 dark:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 dark:focus:border-blue-400 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-400"
+                />
+                <span className="text-sm font-bold text-slate-600 dark:text-slate-400 whitespace-nowrap">L/100 km</span>
+              </div>
             </div>
           </div>
+        </section>
 
-          <div>
-            <label
-              htmlFor="fuelReservePercent"
-              className="block text-sm font-semibold text-slate-800"
-            >
-              Reserve Allowance
-            </label>
-            <p className="mt-1 text-xs leading-5 text-slate-500">
-              Additional percentage of the base fuel quantity for operational variations.
-            </p>
-            <div className="mt-3 flex items-center gap-2">
+        {/* Reserve Allowance Section */}
+        <section className="rounded-2xl border border-slate-200/60 dark:border-slate-700/60 bg-gradient-to-br from-slate-50/50 via-white to-blue-50/30 dark:from-slate-900/90 dark:via-slate-800 dark:to-slate-900/60 p-8 shadow-sm dark:shadow-lg dark:shadow-black/30">
+          <div className="mb-6">
+            <h2 className="text-xl font-bold text-slate-800 dark:text-slate-100">Reserve Fuel Allowance</h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Safety buffer for operational variations and unexpected delays</p>
+          </div>
+
+          <div className="rounded-lg bg-[#c7dcdd]/50 dark:bg-slate-700/80 p-5 shadow-md dark:shadow-lg dark:shadow-black/20">
+            <div className="flex items-start gap-3 mb-4">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-amber-100 dark:bg-amber-900/40">
+                <svg className="h-6 w-6 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+              </div>
+              <div className="flex-1">
+                <label htmlFor="fuelReservePercent" className="block text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Reserve Percentage
+                </label>
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Additional percentage added to base fuel quantity
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
               <input
                 id="fuelReservePercent"
                 name="fuelReservePercent"
@@ -167,39 +231,47 @@ export default async function EditFuelConsumptionConfigurationPage({
                 step="0.01"
                 required
                 defaultValue={configuration.fuelReservePercent.toString()}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                className="flex-1 h-[42px] rounded-lg border border-blue-400 dark:border-blue-500 bg-slate-100 dark:bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:border-blue-500 dark:focus:border-blue-400 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:focus:ring-blue-400"
               />
-              <span className="text-xs font-medium text-slate-500">%</span>
+              <span className="text-sm font-bold text-slate-600 dark:text-slate-400">%</span>
             </div>
           </div>
-        </div>
 
-        <div className="mt-5 rounded-lg bg-slate-50 p-4">
-          <p className="text-xs font-semibold text-slate-700">Reserve Fuel Quantity</p>
-          <p className="mt-1 text-xs text-slate-500">
-            Automatically calculated for each fuel request: Base Fuel Quantity × Reserve
-            Allowance Percentage ÷ 100. It is not manually configured.
-          </p>
-        </div>
+          {/* Info Box */}
+          <div className="mt-5 rounded-lg bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700/60 px-4 py-4">
+            <div className="flex items-start gap-3">
+              <svg className="h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <div>
+                <p className="text-xs font-bold text-blue-900 dark:text-blue-200">How Reserve is Calculated</p>
+                <p className="mt-1 text-xs text-blue-800 dark:text-blue-300">
+                  Reserve Fuel = Base Fuel Quantity × Reserve Allowance ÷ 100. This is automatically calculated for each fuel request and cannot be manually configured.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
 
-        {updatedBy && (
-          <p className="mt-4 text-xs text-slate-500">
-            Last updated {configuration.updatedAt.toLocaleString()} by {updatedBy}.
-          </p>
-        )}
-
-        <div className="mt-5 flex justify-end gap-3">
+        {/* Action Buttons */}
+        <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3 pt-2">
           <Link
             href="/transport/fuel/prices"
-            className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+            className="inline-flex items-center justify-center gap-2 rounded-lg border-2 border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-6 py-3 text-sm font-semibold text-slate-700 dark:text-slate-300 shadow-sm transition-all hover:bg-slate-50 dark:hover:bg-slate-700 hover:shadow-md"
           >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
             Cancel
           </Link>
           <button
             type="submit"
-            className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600/75 to-orange-600/75 dark:from-amber-500/75 dark:to-orange-500/75 px-8 py-3 text-base font-bold text-white shadow-lg transition-all hover:from-amber-600/50 hover:to-orange-600/50 dark:hover:from-amber-500/50 dark:hover:to-orange-500/50 hover:text-white/80 hover:shadow-md"
           >
-            Update Configuration
+            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+            Save Configuration
           </button>
         </div>
       </form>
