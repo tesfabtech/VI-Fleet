@@ -1,6 +1,6 @@
 'use client';
 
-import '@/app/transport/trips/trips-page.css';
+import '@/styles/kpi-cards-master.css';
 
 type KPICardsProps = {
   readyToSchedule: number;
@@ -10,6 +10,38 @@ type KPICardsProps = {
   completed: number;
 };
 
+// SVG Icon Components - 20x20px, currentColor for theming
+const ReadyToScheduleIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V8h14v11zM7 10h5v5H7z" fill="currentColor"/>
+  </svg>
+);
+
+const ScheduledIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z" fill="currentColor"/>
+    <path d="M12.5 7H11v6l5.25 3.15.75-1.23-4.5-2.67z" fill="currentColor"/>
+  </svg>
+);
+
+const InProgressIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M18 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-9H17V12h4.46L19.5 9.5zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM20 8l3 4v5h-2c0 1.66-1.34 3-3 3s-3-1.34-3-3H9c0 1.66-1.34 3-3 3s-3-1.34-3-3H1V6c0-1.1.9-2 2-2h14v4h3z" fill="currentColor"/>
+  </svg>
+);
+
+const CompletedIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z" fill="currentColor"/>
+  </svg>
+);
+
+/**
+ * TripsKPICards - Master Design Implementation v2.1
+ * 
+ * Structure: Label (top) → Value (middle) → Note (bottom) → Icon (top-right)
+ * Follows KPI-MASTER-DESIGN-SPEC.md v2.1 (Compact)
+ */
 export function TripsKPICards({
   readyToSchedule,
   scheduled,
@@ -21,68 +53,41 @@ export function TripsKPICards({
     {
       label: 'Ready to schedule',
       value: readyToSchedule,
-      description: 'Awaiting vehicle and driver',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-          <line x1="16" y1="2" x2="16" y2="6"/>
-          <line x1="8" y1="2" x2="8" y2="6"/>
-          <line x1="3" y1="10" x2="21" y2="10"/>
-        </svg>
-      ),
+      note: 'Awaiting assignment',
+      icon: <ReadyToScheduleIcon />,
     },
     {
       label: 'Scheduled',
       value: scheduled,
-      description: 'Awaiting departure',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10"/>
-          <polyline points="12 6 12 12 16 14"/>
-        </svg>
-      ),
+      note: 'Awaiting departure',
+      icon: <ScheduledIcon />,
     },
     {
       label: 'In progress',
       value: inProgress,
-      description: 'On the road',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <rect x="1" y="3" width="15" height="13"/>
-          <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
-          <circle cx="5.5" cy="18.5" r="2.5"/>
-          <circle cx="18.5" cy="18.5" r="2.5"/>
-        </svg>
-      ),
+      note: 'On road',
+      icon: <InProgressIcon />,
     },
     {
       label: 'Completed',
       value: completed,
-      description: 'Closeout reports',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="20 6 9 17 4 12"/>
-        </svg>
-      ),
+      note: 'Closeout reports',
+      icon: <CompletedIcon />,
     },
   ];
 
   return (
-    <section className="trips-kpi-section">
-      <div className="trips-kpi-strip">
-        {kpis.map((kpi) => (
-          <div key={kpi.label} className="trips-kpi-card">
-            <div className="trips-kpi-icon">
-              {kpi.icon}
-            </div>
-            <div className="trips-kpi-content">
-              <div className="trips-kpi-label">{kpi.label}</div>
-              <div className="trips-kpi-value">{kpi.value}</div>
-              <div className="trips-kpi-description">{kpi.description}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
+    <div className="stats">
+      {kpis.map((kpi) => (
+        <div key={kpi.label} className="kpi">
+          <small>{kpi.label}</small>
+          <b>{kpi.value}</b>
+          <em>{kpi.note}</em>
+          <i>
+            <span className="icon">{kpi.icon}</span>
+          </i>
+        </div>
+      ))}
+    </div>
   );
 }

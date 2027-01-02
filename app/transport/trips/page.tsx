@@ -24,6 +24,7 @@ import { DashboardView } from "./dashboard-view";
 import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
 import { MasterTripTable, type MasterTripListItem } from "@/components/trips/master-trip-table";
 import "@/styles/master-table.css";
+import "@/styles/kpi-cards-master.css";
 import "@/app/transport/trips/trips-page.css";
 
 const TRIP_STATUSES: TripStatus[] = [
@@ -468,100 +469,54 @@ export default async function TransportTripsPage({ searchParams }: PageProps) {
         <div className="space-y-6">
 
       {/* KPI Strip */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <Link
-          href="/transport/trips?tab=queue"
-          className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-amber-300"
-        >
-          <p className="text-xs font-semibold text-slate-500 uppercase">
-            Ready to Schedule
-          </p>
-          <p className="mt-1 text-2xl font-bold text-amber-600">
-            {readyToSchedule.length}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Approved requests awaiting vehicle & driver
-          </p>
+      <div className="stats">
+        <Link href="/transport/trips?tab=queue" className="kpi">
+          <small>Ready to Schedule</small>
+          <b>{readyToSchedule.length}</b>
+          <em>Approved requests awaiting vehicle & driver</em>
+          <i>→</i>
         </Link>
 
-        <Link
-          href="/transport/trips?tab=trips&status=SCHEDULED"
-          className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-blue-300"
-        >
-          <p className="text-xs font-semibold text-slate-500 uppercase">
-            Scheduled Trips
-          </p>
-          <p className="mt-1 text-2xl font-bold text-blue-600">
-            {scheduledCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Assigned and awaiting driver departure
-          </p>
+        <Link href="/transport/trips?tab=trips&status=SCHEDULED" className="kpi">
+          <small>Scheduled Trips</small>
+          <b>{scheduledCount}</b>
+          <em>Assigned and awaiting driver departure</em>
+          <i>→</i>
         </Link>
 
-        <Link
-          href="/transport/trips?tab=trips&status=IN_PROGRESS"
-          className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs transition hover:border-emerald-300"
-        >
-          <p className="text-xs font-semibold text-slate-500 uppercase">
-            In Progress Now
-          </p>
-          <p className="mt-1 text-2xl font-bold text-emerald-600">
-            {inProgressCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Vehicles actively on the road
-          </p>
+        <Link href="/transport/trips?tab=trips&status=IN_PROGRESS" className="kpi">
+          <small>In Progress Now</small>
+          <b>{inProgressCount}</b>
+          <em>Vehicles actively on the road</em>
+          <i>→</i>
         </Link>
 
-        <Link
-          href="/transport/trips?tab=interruptions"
-          className={`rounded-xl border p-4 shadow-2xs transition hover:border-rose-300 ${pendingInterruptionsCount > 0
-              ? "border-rose-200 bg-rose-50/40"
-              : "border-slate-200 bg-white"
-            }`}
-        >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-slate-500 uppercase">
-              Interruptions
-            </p>
+        <Link href="/transport/trips?tab=interruptions" className="kpi">
+          <small>
+            Interruptions
             {pendingInterruptionsCount > 0 && (
-              <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
+              <span className="kpi-badge kpi-badge-alert" style={{ marginLeft: '6px' }}>
                 {pendingInterruptionsCount} Pending
               </span>
             )}
-          </div>
-          <p className="mt-1 text-2xl font-bold text-rose-700">
-            {interruptionReportsCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Driver incident & delay reports
-          </p>
+          </small>
+          <b>{interruptionReportsCount}</b>
+          <em>Driver incident & delay reports</em>
+          <i>→</i>
         </Link>
 
-        <Link
-          href="/transport/trips?tab=completions"
-          className={`rounded-xl border p-4 shadow-2xs transition hover:border-blue-300 ${pendingCompletionsCount > 0
-              ? "border-amber-200 bg-amber-50/40"
-              : "border-slate-200 bg-white"
-            }`}
-        >
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-slate-500 uppercase">
-              Completions
-            </p>
+        <Link href="/transport/trips?tab=completions" className="kpi">
+          <small>
+            Completions
             {pendingCompletionsCount > 0 && (
-              <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[10px] font-bold text-white">
+              <span className="kpi-badge kpi-badge-pending" style={{ marginLeft: '6px' }}>
                 {pendingCompletionsCount} Pending
               </span>
             )}
-          </div>
-          <p className="mt-1 text-2xl font-bold text-slate-900">
-            {completionReportsCount}
-          </p>
-          <p className="mt-0.5 text-[11px] text-slate-500">
-            Driver trip closeout reports
-          </p>
+          </small>
+          <b>{completionReportsCount}</b>
+          <em>Driver trip closeout reports</em>
+          <i>→</i>
         </Link>
       </div>
 

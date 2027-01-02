@@ -105,6 +105,14 @@ html[data-vi-theme="dark"] .vf-kpi.is-selected {
   box-shadow: 0 7px 18px rgba(37, 99, 184, 0.4);
 }
 
+/* Disable hover effects on selected KPI (dark mode) */
+html[data-vi-theme="dark"] .vf-kpi.is-selected:hover {
+  transform: translateY(0) !important;
+  box-shadow: 0 7px 18px rgba(37, 99, 184, 0.4) !important;
+  border-color: #2563b8 !important;
+  cursor: default !important;
+}
+
 html[data-vi-theme="dark"] .vf-kpi.is-selected .vf-kpi-label {
   color: #c8d3e1;
 }

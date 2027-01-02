@@ -216,7 +216,7 @@ export default async function MaintenanceCostReportsPage({
       </section>
 
       {/* KPI Cards */}
-      <div className="fuel-kpi-grid">
+      <div className="stats">
         <PremiumKPICard
           label="Preventive Cost"
           value={formatCurrency(kpis.preventiveCost, currency)}

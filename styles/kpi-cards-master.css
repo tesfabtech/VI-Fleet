@@ -1,0 +1,234 @@
+/* ═══════════════════════════════════════════════════════════════
+   VI-FLEET KPI CARDS - MASTER DESIGN (OFFICIAL)
+   Single consistent style for ALL KPI cards across workspace
+   ═══════════════════════════════════════════════════════════════
+   
+   Source: kpi-card-design.md
+   Structure: Label at top, Value in middle, Note at bottom, Arrow icon top-right
+   No active/selected/highlighted variants
+   ═══════════════════════════════════════════════════════════════ */
+
+/* Grid Container for KPI Cards */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 16px;
+}
+
+/* KPI Card Base */
+.kpi {
+  position: relative;
+  min-height: 100px;
+  padding: 16px 20px;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: linear-gradient(155deg, #edf7f2, #d6ece2);
+  border: 1px solid rgba(37, 99, 235, .24);
+  border-top: 3px solid #2563eb;
+  border-radius: 18px;
+  box-shadow: 0 14px 28px -18px rgba(20, 87, 67, .5);
+  transition: transform .2s, box-shadow .2s;
+}
+
+.kpi:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 22px 38px -18px rgba(18, 51, 107, .5), 0 0 0 1px rgba(59, 130, 246, .4);
+}
+
+/* Label (top) */
+.kpi small {
+  display: block;
+  padding-right: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #3b5077;
+  line-height: 1.4;
+  min-height: 20px;
+}
+
+/* Value (middle) */
+.kpi b {
+  display: block;
+  margin-top: 6px;
+  margin-bottom: 6px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  color: #0e2247;
+  min-height: 34px;
+}
+
+/* Note/Description (bottom) */
+.kpi em {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  font-style: normal;
+  color: #3b5077;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 44px);
+  min-height: 16px;
+}
+
+/* Arrow Icon (top-right) */
+.kpi i {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.4);
+  color: #2563EB;
+  font-size: 20px;
+  font-style: normal;
+  line-height: 1;
+}
+
+.kpi i .icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DARK MODE
+   ═══════════════════════════════════════════════════════════════ */
+
+html[data-vi-theme="dark"] .kpi {
+  background: linear-gradient(155deg, #0d1b2a, #111f38) !important;
+  border: 1px solid rgba(59, 130, 246, .24) !important;
+  border-top: 3px solid #3b82f6 !important;
+  box-shadow: 0 14px 28px -18px rgba(0, 0, 0, .6) !important;
+}
+
+html[data-vi-theme="dark"] .kpi:hover {
+  box-shadow: 0 22px 38px -18px rgba(0, 0, 0, .8), 0 0 0 1px rgba(96, 165, 250, .4);
+}
+
+html[data-vi-theme="dark"] .kpi small {
+  color: #e2e8f0;
+}
+
+html[data-vi-theme="dark"] .kpi b {
+  color: #e8eefb;
+}
+
+html[data-vi-theme="dark"] .kpi em {
+  color: #94a6c6;
+}
+
+html[data-vi-theme="dark"] .kpi i {
+  background: rgba(37, 99, 235, 0.15);
+  color: #60a5fa;
+}
+
+html[data-vi-theme="dark"] .kpi i .icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RESPONSIVE ADJUSTMENTS
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (max-width: 768px) {
+  .stats {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+  }
+  
+  .kpi {
+    min-height: 95px;
+    padding: 14px 18px;
+  }
+  
+  .kpi small {
+    font-size: 13px;
+    padding-right: 40px;
+  }
+  
+  .kpi b {
+    margin-top: 5px;
+    font-size: 30px;
+  }
+  
+  .kpi em {
+    font-size: 12px;
+  }
+  
+  .kpi i {
+    width: 34px;
+    height: 34px;
+    font-size: 18px;
+    top: 14px;
+    right: 14px;
+  }
+}
+
+@media (max-width: 480px) {
+  .stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ACCESSIBILITY
+   ═══════════════════════════════════════════════════════════════ */
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi {
+    transition: none;
+  }
+}
+
+.kpi:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   UTILITY CLASSES (for dynamic content)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* If KPI needs to be a link */
+a.kpi {
+  text-decoration: none;
+  cursor: pointer;
+}
+
+/* Badge variants for special states */
+.kpi-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  margin-left: 6px;
+  border-radius: 12px;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.kpi-badge-pending {
+  background: rgba(251, 191, 36, 0.2);
+  color: #92400e;
+}
+
+.kpi-badge-alert {
+  background: rgba(239, 68, 68, 0.2);
+  color: #991b1b;
+}
+
+html[data-vi-theme="dark"] .kpi-badge-pending {
+  background: rgba(251, 191, 36, 0.15);
+  color: #fbbf24;
+}
+
+html[data-vi-theme="dark"] .kpi-badge-alert {
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+}

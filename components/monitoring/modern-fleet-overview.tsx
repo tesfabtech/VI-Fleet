@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import "./monitoring-master.css";
+import '@/styles/kpi-cards-master.css';
 
 interface ModernFleetOverviewProps {
   totalVehicles: number;
@@ -11,6 +10,32 @@ interface ModernFleetOverviewProps {
   inactiveVehicles: number;
   openAlerts: number;
 }
+
+// SVG Icon Components - 20x20px, currentColor for theming
+const ActiveVehicleIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M18 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm1.5-9H17V12h4.46L19.5 9.5zM6 18.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM20 8l3 4v5h-2c0 1.66-1.34 3-3 3s-3-1.34-3-3H9c0 1.66-1.34 3-3 3s-3-1.34-3-3H1V6c0-1.1.9-2 2-2h14v4h3z" fill="currentColor"/>
+  </svg>
+);
+
+const IdleVehicleIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z" fill="currentColor"/>
+    <circle cx="12" cy="12" r="3" fill="currentColor"/>
+  </svg>
+);
+
+const OfflineVehicleIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z" fill="currentColor"/>
+  </svg>
+);
+
+const InactiveVehicleIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm5 11H7v-2h10v2z" fill="currentColor"/>
+  </svg>
+);
 
 export function ModernFleetOverview({
   totalVehicles,
@@ -22,62 +47,41 @@ export function ModernFleetOverview({
 }: ModernFleetOverviewProps) {
   const cards = [
     {
-      title: "Active Vehicles",
+      label: "Active Vehicles",
       value: activeVehicles,
-      description: "Currently operating or moving",
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-        </svg>
-      ),
+      note: "Currently operating",
+      icon: <ActiveVehicleIcon />,
     },
     {
-      title: "Idle Vehicles",
+      label: "Idle Vehicles",
       value: idleVehicles,
-      description: "Stationary with operation evidence",
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <polyline points="12 6 12 12 16 14" />
-        </svg>
-      ),
+      note: "Stationary operation",
+      icon: <IdleVehicleIcon />,
     },
     {
-      title: "Offline Vehicles",
+      label: "Offline Vehicles",
       value: offlineVehicles,
-      description: "GPS communication unavailable",
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <line x1="1" y1="1" x2="23" y2="23" />
-          <path strokeLinecap="round" strokeLinejoin="round" d="M16.72 11.06A10.94 10.94 0 0119 12.55M5 12.55a10.94 10.94 0 015.17-2.39M10.71 5.05A16 16 0 0119.07 10.5M12 12l.01.01M8 16H9a4 4 0 004-4V6" />
-        </svg>
-      ),
+      note: "GPS unavailable",
+      icon: <OfflineVehicleIcon />,
     },
     {
-      title: "Inactive Vehicles",
+      label: "Inactive Vehicles",
       value: inactiveVehicles,
-      description: "Prolonged non-operation",
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-          <circle cx="12" cy="12" r="10" />
-          <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
-        </svg>
-      ),
+      note: "Prolonged non-operation",
+      icon: <InactiveVehicleIcon />,
     },
   ];
 
   return (
-    <div className="monitoring-kpi-grid">
+    <div className="stats">
       {cards.map((card) => (
-        <div key={card.title} className="monitoring-kpi-card">
-          <div className="monitoring-kpi-icon">
-            {card.icon}
-          </div>
-          <div className="monitoring-kpi-content">
-            <div className="monitoring-kpi-label">{card.title}</div>
-            <div className="monitoring-kpi-value">{card.value}</div>
-            <div className="monitoring-kpi-description">{card.description}</div>
-          </div>
+        <div key={card.label} className="kpi">
+          <small>{card.label}</small>
+          <b>{card.value}</b>
+          <em>{card.note}</em>
+          <i>
+            <span className="icon">{card.icon}</span>
+          </i>
         </div>
       ))}
     </div>

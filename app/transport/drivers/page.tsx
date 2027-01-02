@@ -4,6 +4,7 @@ import { getAuthorizationContext, PERMISSIONS } from "@/lib/rbac";
 import { MasterPageNavigation } from "@/components/shared/master-page-navigation";
 import { MasterDriverTable } from "@/components/drivers/master-driver-table";
 import "@/styles/master-table.css";
+import "@/styles/kpi-cards-master.css";
 import "@/app/transport/drivers/drivers-page.css";
 
 type DriversPageProps = {
@@ -259,65 +260,58 @@ export default async function DriversPage({
           )}
 
           {/* KPI Cards */}
-          <div className="drivers-metrics-grid">
-            <div className="drivers-metric-card">
-              <div className="drivers-metric-icon">
-                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                  <circle cx="9" cy="7" r="4" />
-                  <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-                  <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-              </div>
-              <div className="drivers-metric-content">
-                <div className="drivers-metric-label">Total Drivers</div>
-                <div className="drivers-metric-value">{totalOrgDrivers}</div>
-                <div className="drivers-metric-description">All registered drivers</div>
-              </div>
+          <div className="stats">
+            <div className="kpi">
+              <small>Total Drivers</small>
+              <b>{totalOrgDrivers}</b>
+              <em>All registered</em>
+              <i>
+                <span className="icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z" fill="currentColor"/>
+                  </svg>
+                </span>
+              </i>
             </div>
 
-            <div className="drivers-metric-card">
-              <div className="drivers-metric-icon">
-                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                  <polyline points="22 4 12 14.01 9 11.01" />
-                </svg>
-              </div>
-              <div className="drivers-metric-content">
-                <div className="drivers-metric-label">Active</div>
-                <div className="drivers-metric-value">{activeCount}</div>
-                <div className="drivers-metric-description">Ready for assignment</div>
-              </div>
+            <div className="kpi">
+              <small>Active</small>
+              <b>{activeCount}</b>
+              <em>Ready now</em>
+              <i>
+                <span className="icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" fill="currentColor"/>
+                  </svg>
+                </span>
+              </i>
             </div>
 
-            <div className="drivers-metric-card">
-              <div className="drivers-metric-icon">
-                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <circle cx="12" cy="12" r="10" />
-                  <line x1="12" y1="8" x2="12" y2="12" />
-                  <line x1="12" y1="16" x2="12.01" y2="16" />
-                </svg>
-              </div>
-              <div className="drivers-metric-content">
-                <div className="drivers-metric-label">Inactive</div>
-                <div className="drivers-metric-value">{inactiveCount}</div>
-                <div className="drivers-metric-description">Off duty</div>
-              </div>
+            <div className="kpi">
+              <small>Inactive</small>
+              <b>{inactiveCount}</b>
+              <em>Off duty</em>
+              <i>
+                <span className="icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z" fill="currentColor"/>
+                    <path d="M7 11h10v2H7z" fill="currentColor"/>
+                  </svg>
+                </span>
+              </i>
             </div>
 
-            <div className="drivers-metric-card">
-              <div className="drivers-metric-icon">
-                <svg className="w-full h-full" viewBox="0 0 24 24" fill="none" stroke="#EFAE48" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" />
-                  <line x1="12" y1="9" x2="12" y2="13" />
-                  <line x1="12" y1="17" x2="12.01" y2="17" />
-                </svg>
-              </div>
-              <div className="drivers-metric-content">
-                <div className="drivers-metric-label">Suspended</div>
-                <div className="drivers-metric-value">{suspendedCount}</div>
-                <div className="drivers-metric-description">Under review</div>
-              </div>
+            <div className="kpi">
+              <small>Suspended</small>
+              <b>{suspendedCount}</b>
+              <em>Under review</em>
+              <i>
+                <span className="icon">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zM4 12c0-4.42 3.58-8 8-8 1.85 0 3.55.63 4.9 1.69L5.69 16.9C4.63 15.55 4 13.85 4 12zm8 8c-1.85 0-3.55-.63-4.9-1.69L18.31 7.1C19.37 8.45 20 10.15 20 12c0 4.42-3.58 8-8 8z" fill="currentColor"/>
+                  </svg>
+                </span>
+              </i>
             </div>
           </div>
 

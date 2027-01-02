@@ -32,7 +32,6 @@ import { TrackingKPICards } from "./tracking-kpi-cards";
 import { TrackingInfoCards } from "./tracking-info-cards";
 import { TrackingVehicleCards } from "./tracking-vehicle-cards";
 import { TrackingWorkspaceSection } from "./tracking-workspace-section";
-import "./tracking-kpi-cards.css";
 import "./tracking-info-cards.css";
 import "./tracking-vehicle-cards.css";
 import "./tracking-workspace-section.css";

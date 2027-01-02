@@ -71,12 +71,10 @@
               0 0 20px rgba(37, 99, 184, 0.15);
 }
 
-/* Selected card hover - brighter glow */
+/* Selected card hover - DISABLED */
 .vf-kpi.is-selected:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 32px rgba(37, 99, 235, 0.6),
-              0 0 0 1px rgba(37, 99, 235, 0.5),
-              0 0 24px rgba(37, 99, 235, 0.4);
+  transform: none !important;
+  box-shadow: 0 1px 3px rgba(10, 20, 45, 0.08) !important;
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -90,6 +88,11 @@
 
 .vf-kpi:hover .vf-kpi-icon {
   transform: scale(1.1);
+}
+
+/* Disable icon hover on selected KPI */
+.vf-kpi.is-selected:hover .vf-kpi-icon {
+  transform: none !important;
 }
 
 /* Icon hover animation - removed invalid :contains selector */

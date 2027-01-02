@@ -230,9 +230,18 @@ html[data-vi-theme="dark"] .vf-kpi:active {
   transform: translateY(0);
 }
 
+/* Disable hover effects on selected KPI */
 :root:not([data-vi-theme="dark"]) .vf-kpi.is-selected:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(10, 20, 45, 0.3);
+  transform: translateY(0) !important;
+  box-shadow: 0 1px 3px rgba(10, 20, 45, 0.08) !important;
+  border-color: #3b82f6 !important;
+  cursor: default !important;
+}
+
+/* Disable hover effects on selected KPI icon */
+:root:not([data-vi-theme="dark"]) .vf-kpi.is-selected:hover .vf-kpi-icon {
+  transform: none !important;
+  background: rgba(231, 163, 60, 0.15) !important;
 }
 
 :root:not([data-vi-theme="dark"]) .vf-kpi.is-selected .vf-kpi-label,
