@@ -601,7 +601,7 @@ html[data-vi-theme="dark"] .premium-kpi-icon {
 }
 
 .premium-kpi-card:hover .premium-kpi-icon {
-  transform: scale(1.1) rotate(5deg);
+  /* Removed scale and rotate transform */
 }
 
 /* Chart Section - Navy Gradient Panels */
@@ -634,11 +634,10 @@ html[data-vi-theme="dark"] .premium-kpi-icon {
   min-height: 400px;
   box-shadow: 0 20px 40px -20px rgba(0, 0, 0, 0.7),
               inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+  transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
 .chart-panel-navy:hover {
-  transform: translateY(-4px);
   border-color: rgba(94, 234, 212, 0.5);
   box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.6),
               0 0 32px -8px rgba(46, 230, 201, 0.4);
